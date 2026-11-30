@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { nomePortal, linkDisputa, portalDe, htmlPortal } = require("./portal-origem.js");
+const { nomePortal, linkDisputa, portalDe, htmlPortal, rotuloFonte } = require("./portal-origem.js");
 
 test("nomePortal normaliza as variações vistas no PNCP", () => {
   const casos = {
@@ -40,4 +40,18 @@ test("htmlPortal: vazio sem dados, escapa o nome e abre em nova aba", () => {
   assert.match(html, /href="https:\/\/x\.gov\.br\/\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"/);
   assert.doesNotMatch(html, /undefined|null/);
   assert.doesNotMatch(htmlPortal({ usuarioNome: "BNC", linkSistemaOrigem: "javascript:alert(1)" }), /href/);
+});
+
+test("rotuloFonte: selo curto da fonte fora do PNCP pelo fonteId ou pela chave", () => {
+  const generico = "Portal do órgão, fora do PNCP";
+  assert.equal(rotuloFonte({ fonte: generico, fonteId: "faepi_cotacoes" }), "FAEPI");
+  assert.equal(rotuloFonte({ fonte: generico, numeroControlePNCP: "fonte:aadc:PP-014/2026" }), "AADC");
+  assert.equal(rotuloFonte({ fonte: generico, numeroControlePNCP: "fonte:sebrae:123" }), "SEBRAE");
+  assert.equal(rotuloFonte({ fonte: generico, fonteId: "diario-doe-am" }), "Diário Oficial");
+  assert.equal(rotuloFonte({ fonte: generico, fonteId: "qd" }), "Diário Oficial");
+  assert.equal(rotuloFonte({ fonte: generico, fonteId: "dou" }), "Diário Oficial da União");
+  assert.equal(rotuloFonte({ fonte: generico, fonteId: "nova" }), generico); // fonte nova ainda sem selo curto
+  assert.equal(rotuloFonte({ fonte: "SENAC/AM", numeroControlePNCP: "123/2026" }), "SENAC/AM");
+  assert.equal(rotuloFonte({ numeroControlePNCP: "04312401000110-1-000123/2026" }), null);
+  assert.equal(rotuloFonte(null), null);
 });

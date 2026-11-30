@@ -501,6 +501,14 @@ def test_somar_fontes_fora_pncp_converte_e_respeita_uf(monkeypatch):
     assert be.filtrar_por_palavra_chave(be.filtrar_por_uf_exata(be.filtrar_por_publicacao_recente([e]), ["AM"]), ["pirotecnico"]) == [e]
     assert be.link_pncp(e) == "https://space/aviso.pdf"
     assert be.itens_prospecta([e], ["pirotecnico"]) == []  # Prospecta segue só com processo do PNCP
+    # Portal fora do PNCP casa também pelo órgão (painel faz igual); PNCP e diário (órgão genérico) só pelo objeto.
+    assert e["fonteId"] == "qd"  # sem dado.fonteId, vem da chave
+    portal = dict(e, fonteId="aadc")
+    assert be.filtrar_por_palavra_chave([portal], ["agencia amazonense"]) == [portal]
+    assert be.filtrar_por_palavra_chave([dict(portal, fonte=None)], ["agencia amazonense"]) == []
+    for fonte_id in ("qd", "dou", "diario-aam"):
+        diario = dict(e, fonteId=fonte_id, orgaoEntidade={"razaoSocial": "Secretaria Municipal de Saúde"})
+        assert be.filtrar_por_palavra_chave([diario], ["saude"]) == [], fonte_id
 
 
 def test_somar_fontes_fora_pncp_pagina_alem_de_mil_linhas(monkeypatch):

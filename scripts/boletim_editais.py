@@ -555,6 +555,7 @@ def edital_fora_do_pncp(dado):
         "linkSistemaOrigem": dado.get("linkSistemaOrigem"),
         "link": dado.get("link"),
         "fonte": dado.get("fonte"),
+        "fonteId": dado.get("fonteId") or (re.match(r"^fonte:([^:]+):", dado.get("numeroControlePNCP") or "") or [None, None])[1],
     }
 
 
@@ -604,6 +605,9 @@ def filtrar_por_palavra_chave(editais, palavras):
     resultado = []
     for e in editais:
         objeto = _normalizar(e.get("objetoCompra") or "")
+        # Fora do PNCP casa tambem pelo orgao, como o painel (textoBuscaFonte); diario nao: orgao generico ("Secretaria de Saude").
+        if e.get("fonte") and not re.match(r"^(diario-|qd$|dou$)", e.get("fonteId") or ""):
+            objeto += " " + _normalizar((e.get("orgaoEntidade") or {}).get("razaoSocial") or "")
         for p in palavras:
             if _normalizar(p) in objeto:
                 resultado.append(e)

@@ -56,7 +56,18 @@
     return `<div class="portal-origem">${selo}${a}</div>`;
   }
 
-  const api = { nomePortal, linkDisputa, portalDe, htmlPortal };
+  // Selo das licitações fora do PNCP (scripts/fontes): o id da fonte vem em dado.fonteId ou no prefixo da chave
+  // "fonte:<id>:...". Linhas antigas só têm o rótulo genérico em r.fonte; Sistema S traz o próprio nome em r.fonte.
+  const ROTULOS_FONTE = { faepi: "FAEPI", faepi_cotacoes: "FAEPI", aadc: "AADC", sebrae: "SEBRAE", bll: "BLL Compras", dou: "Diário Oficial da União" };
+  function rotuloFonte(r) {
+    if (!r || typeof r !== "object") return null;
+    const id = String(r.fonteId || (/^fonte:([^:]+):/.exec(r.numeroControlePNCP || "") || [])[1] || "");
+    if (ROTULOS_FONTE[id]) return ROTULOS_FONTE[id];
+    if (/^diario-/.test(id) || id === "qd") return "Diário Oficial";
+    return r.fonte || null;
+  }
+
+  const api = { nomePortal, linkDisputa, portalDe, htmlPortal, rotuloFonte };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.PortalOrigem = api;
 })(globalThis);

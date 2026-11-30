@@ -26,6 +26,9 @@ const ADAPTADORES = {
   faepi_cotacoes: require("./fontes/faepi_cotacoes"),
   bll: require("./fontes/bll"),
   sebrae: require("./fontes/sebrae"),
+  senac_am: require("./fontes/senac_am"),
+  senar_am: require("./fontes/senar_am"),
+  sest_senat: require("./fontes/sest_senat"),
 };
 
 const SIMULAR = process.env.SIMULAR === "1";
@@ -76,7 +79,8 @@ async function completarDetalhes(adaptador, itens, anteriores, ctx) {
   for (const item of itens) {
     const antes = anteriores.get(chaveFonte(adaptador.FONTE.id, item.idExterno));
     if (antes && antes.versao === item.versao) {
-      saida.push({ ...item, encerramento: antes.encerramento, modalidade: antes.modalidadeNome || item.modalidade, pdfSemTexto: antes.pdfSemTexto });
+      // Publicação e anexos que só o detalhe acha (SENAC/AM, SENAR/AM) ficam os da primeira leitura.
+      saida.push({ ...item, publicacao: item.publicacao || antes.publicacao, anexos: item.anexos || antes.anexos, encerramento: antes.encerramento, modalidade: antes.modalidadeNome || item.modalidade, pdfSemTexto: antes.pdfSemTexto });
       continue;
     }
     if (lidos >= MAX_DETALHES || tempoRestanteMs() < 30000) { saida.push(item); continue; }

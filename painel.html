@@ -4602,7 +4602,7 @@
   // Monta o link público do processo no Portal PNCP a partir do numeroControlePNCP
   // Formato: {cnpjOrgao}-{tipoInstrumento}-{sequencial}/{ano}
   function linkPncp(numeroControlePNCP) {
-    if (!numeroControlePNCP) return null;
+    if (!numeroControlePNCP || String(numeroControlePNCP).startsWith("fonte:")) return null;
     try {
       const partes = numeroControlePNCP.split("-");
       if (partes.length < 3) return null;
@@ -5434,7 +5434,7 @@
     const seloHtml = selo ? `<span class="kanban-card-prazo kanban-card-esteira ${selo[0]}">${selo[1]}</span>` : "";
     const prazoHtml = edital.encerramento
       ? `<span class="kanban-card-prazo ${classePrazo || ""}"><svg class='icone-ph'><use href='#ph-timer'></use></svg> ${escapeHtml([textoPrazo(edital.encerramento), formatarPrazoPropostas(edital.encerramento).split(" (")[0]].filter(Boolean).join(" · "))}</span>`
-      : "";
+      : (String(id).startsWith("fonte:") ? `<span class="kanban-card-prazo">Prazo a confirmar</span>` : "");
     // Além de arrastar (que em alguns navegadores/touchpads pode ser difícil de acionar),
     // todo cartão tem um seletor "Mover para" — garante que dá pra mudar de coluna de
     // qualquer jeito, sem depender do drag-and-drop funcionar perfeitamente no aparelho.
@@ -5450,7 +5450,7 @@
       <div class="kanban-card${parado?.parado ? " fc-parado" : ""}" draggable="true" data-id="${escapeHtml(id)}">
         <div class="kanban-card-topo">
           ${LicitaFunil.htmlEstrela(id, edital.favorito)}
-          <p class="kanban-card-objeto">${escapeHtml(edital.objeto || "Licitação sem título")}</p>
+          <p class="kanban-card-objeto">${escapeHtml(edital.objeto || "Licitação sem título")}${String(id).startsWith("fonte:") ? ` <span class="fonte-badge">${escapeHtml(PortalOrigem.rotuloFonte({ ...edital, numeroControlePNCP: id }) || "Fora do PNCP")}</span>` : ""}</p>
           <button class="kanban-card-remover" type="button" title="Arquivar (sai do Funil e fica em Arquivados)" aria-label="Arquivar" data-id="${escapeHtml(id)}">✕</button>
         </div>
         <p class="kanban-card-meta"><svg class='icone-ph'><use href='#ph-bank'></use></svg> ${linkOrgao ? linkOrgao.replace("<a ", '<a draggable="false" ') : escapeHtml(edital.orgao || "Órgão não informado")}</p>
@@ -5467,8 +5467,8 @@
           <button type="button" class="kanban-btn-dossie" data-id="${escapeHtml(id)}"><svg class='icone-ph'><use href='#ph-folder-open'></use></svg> Dossiê</button>
           <button type="button" class="kanban-btn-resumir" data-id="${escapeHtml(id)}"><svg class='icone-ph'><use href='#ph-robot'></use></svg> Resumo</button>
           <button type="button" class="kanban-btn-plena btn-plena" data-id="${escapeHtml(id)}" data-recurso-esconder="chat_ia" title="Perguntar à Plena sobre este edital"><svg class="lp-plena-icone-mini" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z"/></svg> Plena</button>
-          <button type="button" class="kanban-btn-abrir" data-id="${escapeHtml(id)}"><svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg> PNCP</button>
-          ${(edital.numeroControlePNCP && edital.encerramento) ? `<button type="button" class="btn-criar-lembrete" title="Ser avisado por e-mail antes do prazo final de propostas" aria-label="Criar lembrete do prazo" data-numero-controle="${escapeHtml(edital.numeroControlePNCP)}" data-encerramento="${escapeHtml(edital.encerramento)}" data-objeto="${escapeHtml((edital.objeto || "").slice(0, 200))}"><svg class='icone-ph'><use href='#ph-bell'></use></svg></button>` : ""}
+          <button type="button" class="kanban-btn-abrir" data-id="${escapeHtml(id)}"><svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg> ${String(id).startsWith("fonte:") ? "Portal" : "PNCP"}</button>
+          ${(edital.numeroControlePNCP && edital.encerramento && !String(id).startsWith("fonte:")) ? `<button type="button" class="btn-criar-lembrete" title="Ser avisado por e-mail antes do prazo final de propostas" aria-label="Criar lembrete do prazo" data-numero-controle="${escapeHtml(edital.numeroControlePNCP)}" data-encerramento="${escapeHtml(edital.encerramento)}" data-objeto="${escapeHtml((edital.objeto || "").slice(0, 200))}"><svg class='icone-ph'><use href='#ph-bell'></use></svg></button>` : ""}
         </div>
       </div>`;
   }
@@ -6167,7 +6167,7 @@
         const editaisMapa = lerMapa("kanban-editais");
         const edital = editaisMapa[btn.dataset.id];
         const url = edital && (linkPncp(edital.numeroControlePNCP) || edital.link);
-        if (url) window.open(url, "_blank", "noopener");
+        if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
       });
     });
 
@@ -6276,10 +6276,16 @@
   // Portal da disputa: completa do robô, mas fora de CAMPOS_DETALHE_PNCP (muitas compras não têm link,
   // e isso dispararia o detalhe preguiçoso em quase todo cartão).
   const CAMPOS_PORTAL_PNCP = ["usuarioNome", "linkSistemaOrigem"];
+  function textoBuscaFonte(r) {
+    const rotulo = PortalOrigem.rotuloFonte(r) || "";
+    return [r.objeto, /^Diário Oficial/.test(rotulo) ? "" : r.orgao, rotulo].join(" ");
+  }
   function mesclarComCacheRobo(resultadosAoVivo, registrosCache, ufs, palavras) {
     const doRoboPorChave = new Map();
     registrosCache
-      .filter((r) => ufEstaSelecionada(r.uf, ufs) && bateComSegmento(r.objeto, palavras))
+      // Fonte fora do PNCP: a busca ao vivo do PNCP acha pelo órgão também; aqui "faepi" ou "aadc" acha pelo órgão/selo.
+      // Diário não: o órgão é genérico ("Secretaria Municipal de Saúde") e "saude" traria a semana inteira dele.
+      .filter((r) => ufEstaSelecionada(r.uf, ufs) && bateComSegmento(r.fonte ? textoBuscaFonte(r) : r.objeto, palavras))
       .forEach((r) => { if (r.numeroControlePNCP) doRoboPorChave.set(r.numeroControlePNCP, r); });
 
     const completos = resultadosAoVivo.map((r) => {
@@ -6406,7 +6412,9 @@
             if (recenciaBoletim) {
               const cortePublicacaoIso = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
               const agoraIso = new Date().toISOString().slice(0, 10);
-              query = query.or(`publicacao.gte.${cortePublicacaoIso},publicacao.is.null,encerramento.gte.${agoraIso}`);
+              const corteFontesIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              // Fonte fora do PNCP (numero_controle_pncp nulo) quase nunca traz prazo: fica a semana inteira, igual ao e-mail.
+              query = query.or(`publicacao.gte.${cortePublicacaoIso},publicacao.is.null,encerramento.gte.${agoraIso},and(numero_controle_pncp.is.null,encerramento.is.null,publicacao.gte.${corteFontesIso})`);
             }
           }
           const { data, error } = await query.range(inicio, fim);
@@ -6717,7 +6725,7 @@
       const prazoTexto = textoPrazo(r.encerramento);
       const prazoChip = prazoTexto
         ? `<span class="boletim-prazo prazo-${classePrazoKanban(r.encerramento)}"><svg class='icone-ph' aria-hidden="true"><use href='#ph-timer'></use></svg> ${escapeHtml(prazoTexto)}</span>`
-        : `<span class="boletim-prazo prazo-sem">Prazo não informado</span>`;
+        : `<span class="boletim-prazo prazo-sem">${r.fonte ? "Prazo a confirmar" : "Prazo não informado"}</span>`;
       html += `<div class="${classes.join(" ")}" data-id="${idAttr}" data-idx="${i}" data-encerramento="${escapeHtml(r.encerramento || "")}" data-portal="${escapeHtml(PortalOrigem.portalDe(r).nome || "")}">
         <div class="boletim-topo">
           <span class="boletim-numero">${i + 1}</span>
@@ -6729,12 +6737,12 @@
         </div>
         <div class="boletim-corpo">
           ${r.fonte ? "" : `<p class="boletim-identificacao" data-detalhe-campo="identificacaoCompra">${escapeHtml(identificacaoCompra(r))}</p>`}
-          <p class="boletim-objeto">${escapeHtml(r.objeto || "-")}${r.fonte ? ` <span class="fonte-badge">${escapeHtml(r.fonte)}</span>` : ""}</p>
+          <p class="boletim-objeto">${escapeHtml(r.objeto || "-")}${r.fonte ? ` <span class="fonte-badge">${escapeHtml(PortalOrigem.rotuloFonte(r))}</span>` : ""}</p>
           ${tagsObjetoHtml}
           <dl class="boletim-meta boletim-meta-principal">
             <div><dt>Órgão</dt><dd>${(!r.fonte && r.orgao && window.LicitaFichaOrgao?.linkFichaHtml({ controle: r.numeroControlePNCP, nome: r.orgao }, { texto: r.orgao })) || escapeHtml(r.orgao || "-")}</dd></div>
             <div><dt>Município/UF</dt><dd>${escapeHtml(r.municipio ? (r.municipio + (r.uf ? " / " + r.uf : "")) : (r.uf || "-"))}</dd></div>
-            <div><dt>${r.fonte ? "Abertura" : "Data fim de recebimento de propostas"}</dt><dd>${escapeHtml(formatarPrazoPropostas(r.encerramento))}</dd></div>
+            <div><dt>${r.fonte ? "Abertura" : "Data fim de recebimento de propostas"}</dt><dd>${escapeHtml(r.fonte && !r.encerramento ? "A confirmar no portal de origem" : formatarPrazoPropostas(r.encerramento))}</dd></div>
             ${r.fonte ? "" : campoBoletimMeta("Valor total estimado", formatarMoedaItem(r.valorTotalEstimado), "valorTotalEstimado")}
           </dl>
           <div data-portal-origem>${PortalOrigem.htmlPortal(r)}</div>
@@ -6746,7 +6754,7 @@
               <button class="btn-ia-edital btn-anotar" type="button" aria-expanded="${anotacaoAtual ? "true" : "false"}" aria-controls="anot-${lote}-${i}">${anotacaoAtual ? "Anotação" : "+ Anotar"}</button>
               ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-sem-interesse" type="button" title="Não mostrar mais este edital nas minhas buscas"><svg class='icone-ph'><use href='#ph-eye'></use></svg> Sem interesse</button>` : ""}
             </div>
-            ${/^https:\/\//i.test(r.link || "") ? `<a class="link-pncp" href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${r.fonte ? `Ver edital completo (${escapeHtml(r.fonte)}) <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>` : "Ver edital completo no PNCP <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>"}</a>` : "<span></span>"}
+            ${/^https:\/\//i.test(r.link || "") ? `<a class="link-pncp" href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${r.fonte ? `Ver edital completo (${escapeHtml(PortalOrigem.rotuloFonte(r))}) <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>` : "Ver edital completo no PNCP <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>"}</a>` : "<span></span>"}
           </div>
           <div class="boletim-gerenciar">
             <label class="boletim-campo-acompanhar" id="acomp-${lote}-${i}" hidden>Status do acompanhamento
@@ -6777,7 +6785,7 @@
               ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-ver-itens" type="button" title="Ver os itens/lotes desta licitação"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg> Ver Itens</button>` : ""}
               ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-ver-arquivos" type="button" title="Acompanhamento: avisos, esclarecimentos, impugnações, recursos e retificações"><svg class='icone-ph'><use href='#ph-folder'></use></svg> Acompanhamento</button>` : ""}
               ${r.link ? `<button class="btn-ia-edital btn-baixar-edital" type="button"><svg class='icone-ph'><use href='#ph-download-simple'></use></svg> Baixar Edital</button>` : ""}
-              ${(r.numeroControlePNCP && r.encerramento) ? `<button class="btn-ia-edital btn-criar-lembrete" type="button" title="Ser avisado por e-mail antes do prazo final de propostas" data-numero-controle="${escapeHtml(r.numeroControlePNCP)}" data-encerramento="${escapeHtml(r.encerramento)}" data-objeto="${escapeHtml((r.objeto || "").slice(0, 200))}"><svg class='icone-ph'><use href='#ph-bell'></use></svg> Lembrete</button>` : ""}
+              ${(r.numeroControlePNCP && r.encerramento && !String(r.numeroControlePNCP).startsWith("fonte:")) ? `<button class="btn-ia-edital btn-criar-lembrete" type="button" title="Ser avisado por e-mail antes do prazo final de propostas" data-numero-controle="${escapeHtml(r.numeroControlePNCP)}" data-encerramento="${escapeHtml(r.encerramento)}" data-objeto="${escapeHtml((r.objeto || "").slice(0, 200))}"><svg class='icone-ph'><use href='#ph-bell'></use></svg> Lembrete</button>` : ""}
             </div>
           </details>
           <div class="boletim-itens" style="display:none;"></div>
@@ -7577,13 +7585,16 @@
 
   function filtrarResultadosDoBoletim(resultados) {
     const DIAS_BOLETIM = 3;
+    const DIAS_FONTE_SEM_PRAZO = 7; // mesma janela de DIAS_FONTES_FORA_PNCP (scripts/boletim_editais.py) e da consulta
     const limiteRecencia = new Date(Date.now() - DIAS_BOLETIM * 24 * 60 * 60 * 1000);
+    const limiteFonteSemPrazo = new Date(Date.now() - DIAS_FONTE_SEM_PRAZO * 24 * 60 * 60 * 1000);
     const agora = new Date();
     return (resultados || []).filter((r) => {
       const publicacaoRecente = (() => {
         if (!r.publicacao) return true;
         const d = new Date(r.publicacao);
-        return isNaN(d) || d >= limiteRecencia;
+        // Fonte fora do PNCP sem prazo (FAEPI, AADC, diários): "a confirmar", fica a semana inteira.
+        return isNaN(d) || d >= (r.fonte && !r.encerramento ? limiteFonteSemPrazo : limiteRecencia);
       })();
       const aindaAberta = (() => {
         if (!r.encerramento) return false;

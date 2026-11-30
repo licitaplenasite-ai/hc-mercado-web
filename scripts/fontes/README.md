@@ -13,6 +13,9 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `faepi_cotacoes.js` | `faepi_cotacoes` | FAEPI — processos de compra no Conveniar | `coletar_fontes_extras.js` |
 | `bll.js` | `bll` | BLL Compras — processos do AM fora do PNCP | `coletar_fontes_extras.js` |
 | `sebrae.js` | `sebrae` | SEBRAE — Canal do Fornecedor (todas as UFs) | `coletar_fontes_extras.js` |
+| `senac_am.js` | `senac_am` | SENAC Amazonas — lista de licitações do site regional | `coletar_fontes_extras.js` |
+| `senar_am.js` | `senar_am` | SENAR Amazonas — licitações em andamento (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
+| `sest_senat.js` | `sest_senat` | SEST SENAT — E-Compras (nacional e todas as unidades) | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
 | `doe_am.js` | `diario-doe-am` | Diário Oficial do Estado do Amazonas (Imprensa Oficial) | `coletar_diarios_am.js` |
 | `dom_manaus.js` | `diario-dom-manaus` | Diário Oficial do Município de Manaus (DOM) | `coletar_diarios_am.js` |
@@ -26,7 +29,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
 
