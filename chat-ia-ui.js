@@ -8,7 +8,7 @@
 //   que o servidor monta. Sem dossiê: entra na fila do robô e mostra os arquivos do PNCP com a situação real de cada um.
 // - Memória: a conversa fica no sessionStorage do usuário; na casca (app.html) as telas são iframes da mesma origem e
 //   da mesma aba, então a conversa continua ao trocar de tela.
-// - Só lê e responde: nenhuma ação grava nada no lugar da pessoa (fase 3). Texto da IA entra sempre como textContent.
+// - Só lê e responde: nenhuma ação grava nada no lugar da pessoa (fase 3). Texto da IA entra escapado (formatarResposta).
 // Incluir com <script src="chat-ia-ui.js" defer></script> depois do ajuda-ui.js.
 (function (global) {
   "use strict";
@@ -162,7 +162,40 @@
     return !marca || marca.dono === dono || !(agora - marca.em < janela);
   }
 
-  const Regras = { SUGESTOES_EDITAL, marcaLivre, FIXAS_PADRAO, editalDoRegistro, montarCartao, chipsDoEdital, citacao, mensagemDeErro, contextoTela, situacaoArquivos };
+  // Markdown simples da resposta da IA -> HTML seguro (30/11: aparecia "**texto**" cru). Escapa TODO o texto primeiro
+  // e só depois cria as tags permitidas: negrito, itálico, título como negrito, listas, quebras de linha e link https.
+  // Sem "\n" na saída: a bolha usa white-space: pre-line.
+  const escaparHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const emLinha = (s) => s
+    .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s()<>"'*]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?![*\w])/g, "$1<em>$2</em>");
+  function formatarResposta(bruto) {
+    const saida = [];
+    let lista = null, vazia = false;
+    const fechar = () => { if (lista) saida.push(`</${lista}>`); lista = null; };
+    for (const linha of escaparHtml(bruto).replace(/\r\n?/g, "\n").trim().split("\n")) {
+      const t = linha.trim();
+      if (!t) { vazia = true; continue; }
+      const item = /^(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(t);
+      if (item) {
+        const tipo = item[1] ? "ul" : "ol";
+        if (lista !== tipo) { fechar(); saida.push(tipo === "ol" ? `<ol start="${Number(item[2])}">` : "<ul>"); lista = tipo; }
+        saida.push(`<li>${emLinha(item[3])}</li>`);
+      } else {
+        fechar();
+        const ultimo = saida[saida.length - 1];
+        if (ultimo && !/<\/[uo]l>$/.test(ultimo)) saida.push(vazia ? "<br><br>" : "<br>");
+        const titulo = /^#{1,6}\s+(.*)$/.exec(t);
+        saida.push(titulo ? `<strong>${emLinha(titulo[1])}</strong>` : emLinha(t));
+      }
+      vazia = false;
+    }
+    fechar();
+    return saida.join("");
+  }
+
+  const Regras = { SUGESTOES_EDITAL, marcaLivre, FIXAS_PADRAO, editalDoRegistro, montarCartao, chipsDoEdital, citacao, mensagemDeErro, contextoTela, situacaoArquivos, formatarResposta };
   if (typeof module !== "undefined" && module.exports) module.exports = Regras;
   if (typeof document === "undefined" || global.LicitaPlenaChatIa || !document.body || document.body.dataset.semChatIa !== undefined) return;
 
@@ -286,7 +319,7 @@
   function desenhar(m) {
     if (m.papel === "cartao") return desenharCartao(m);
     const caixa = criar("div", { className: `lp-chat-msg lp-chat-${m.papel}` });
-    if (m.texto) caixa.append(criar("p", { textContent: m.texto }));
+    if (m.texto) caixa.append(m.papel === "ia" ? criar("div", { className: "lp-plena-texto", innerHTML: formatarResposta(m.texto) }) : criar("p", { textContent: m.texto }));
     for (const a of m.avisos || []) caixa.append(criar("p", { className: "lp-dica", textContent: a }));
     desenharCitacoes(caixa, m.evidencias);
     if (m.fontes?.length) {
@@ -438,7 +471,7 @@
     const naoAchou = !evidencias.length && /^N[aã]o encontrei/i.test(String(d.resposta || "").split("\n\n").pop());
     return evidencias.length
       ? { papel: "ia", texto: "Encontrei isto no edital:", avisos: Array.isArray(d.avisos) ? d.avisos : [], evidencias }
-      : { papel: "ia", texto: texto(d.resposta, 8000) || "Não encontrei no edital a resposta para esta pergunta.", naoSei: naoAchou, pergunta };
+      : { papel: "ia", texto: String(d.resposta || "").trim().slice(0, 8000) || "Não encontrei no edital a resposta para esta pergunta.", naoSei: naoAchou, pergunta };
   }
 
   async function perguntarGeral(pergunta) {
@@ -574,7 +607,7 @@
 
   function montar() {
     // ?v= força o CSS novo: em 25/11 o cache (4 h) mostrou o ícone da Plena gigante com o CSS antigo.
-    for (const href of ["gaveta-lateral.css", "chat-ia-ui.css"]) if (!document.querySelector(`link[href^="${href}"]`)) document.head.append(criar("link", { rel: "stylesheet", href: href + "?v=20261125" }));
+    for (const href of ["gaveta-lateral.css", "chat-ia-ui.css"]) if (!document.querySelector(`link[href^="${href}"]`)) document.head.append(criar("link", { rel: "stylesheet", href: href + "?v=20261130" }));
     const fechar = criar("button", { type: "button", className: "lp-gaveta-fechar", title: "Fechar", textContent: "✕" });
     fechar.setAttribute("aria-label", "Fechar a Plena");
     const nova = criar("button", { type: "button", className: "lp-plena-nova", textContent: "Nova conversa" });
@@ -664,7 +697,7 @@
   }
 
   function instalarBotao() {
-    if (!document.querySelector('link[href^="chat-ia-ui.css"]')) document.head.append(criar("link", { rel: "stylesheet", href: "chat-ia-ui.css?v=20261125" }));
+    if (!document.querySelector('link[href^="chat-ia-ui.css"]')) document.head.append(criar("link", { rel: "stylesheet", href: "chat-ia-ui.css?v=20261130" }));
     const botao = criar("button", { type: "button", id: "chat-ia-btn", className: "lp-chat-flutuante", title: "Plena, a IA do LicitaPlena (beta)" }, [criar("span", { className: "lp-plena-avatar" }, icone("lp-plena-icone")), "Plena"]);
     botao.setAttribute("aria-label", "Abrir a Plena, a IA do LicitaPlena");
     // Fora do plano (Essencial) ou teste encerrado: plano-trava.js esconde o botão, para não levar a uma recusa.

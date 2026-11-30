@@ -43,6 +43,7 @@ body.lp-com-chat-ia .lp-celular-flutuante { bottom: 128px; }
 .lp-chat-lista { display: flex; flex-direction: column; gap: var(--space-8); }
 .lp-chat-msg { max-width: 88%; padding: var(--space-8) var(--space-12); border-radius: var(--radius-card); border: 1px solid var(--border-default); overflow-wrap: anywhere; }
 .lp-chat-msg p { margin: 0; white-space: pre-line; }
+.lp-plena-texto ul, .lp-plena-texto ol { margin: var(--space-4) 0; padding-left: 1.25em; }
 .lp-chat-usuario { align-self: flex-end; background: var(--action-tint); border-color: transparent; }
 .lp-chat-ia { align-self: flex-start; background: var(--surface-default); }
 .lp-chat-erro { align-self: flex-start; border-color: var(--error-border); background: var(--error-bg); color: var(--error-text); }

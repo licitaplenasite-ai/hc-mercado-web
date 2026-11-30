@@ -105,3 +105,24 @@ test("só uma tela da casca consulta a leitura do edital: marca de outra Plena v
   assert.equal(Plena.marcaLivre({ dono: "b", em: 1000 }, "a", 31000, 30000), true, "a outra parou: esta assume");
   assert.equal(Plena.marcaLivre({ dono: "b", em: "lixo" }, "a", 31000, 30000), true);
 });
+
+test("formatarResposta: negrito, itálico, listas e quebras viram HTML; o resto sai escapado", () => {
+  const f = Plena.formatarResposta;
+  assert.equal(f("O prazo é **3 dias úteis** e *corridos*."), "O prazo é <strong>3 dias úteis</strong> e <em>corridos</em>.");
+  assert.equal(f("Linha 1\nLinha 2\n\nParágrafo"), "Linha 1<br>Linha 2<br><br>Parágrafo");
+  assert.equal(f("Exige:\n- **Atestado**\n- Balanço\nFim"), "Exige:<ul><li><strong>Atestado</strong></li><li>Balanço</li></ul>Fim");
+  assert.equal(f("1. Um\n2) Dois"), '<ol start="1"><li>Um</li><li>Dois</li></ol>');
+  assert.equal(f("### Habilitação"), "<strong>Habilitação</strong>");
+  assert.equal(f("2 * 3 * 4"), "2 * 3 * 4");
+  assert.equal(f(null), "");
+});
+
+test("formatarResposta: tentativa de XSS sai como texto e só link https vira <a>", () => {
+  const f = Plena.formatarResposta;
+  assert.equal(f('<img src=x onerror="alert(1)">'), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  assert.equal(f("**<script>alert(1)</script>**"), "<strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong>");
+  assert.equal(f("[edital](https://pncp.gov.br/a?b=1&c=2)"), '<a href="https://pncp.gov.br/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">edital</a>');
+  assert.equal(f("[x](javascript:alert(1))"), "[x](javascript:alert(1))");
+  assert.equal(f("[x](http://site.com)"), "[x](http://site.com)");
+  assert.doesNotMatch(f('[x](https://a.com/"onmouseover="alert(1))'), /href="[^"]*"\s*onmouseover/);
+});
