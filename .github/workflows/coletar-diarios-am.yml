@@ -8,8 +8,9 @@ name: Coletar diários oficiais do AM
 #   09:23 UTC = 06:23 em Brasília (pega a edição da noite/madrugada);
 #   14:23 UTC = 11:23 em Brasília (pega a edição do dia que sai mais tarde). A segunda rodada é barata: o que já
 #   foi lido fica marcado (dados_robo "diarios_am_lidos") e não é baixado de novo.
-# Ritmo: 1 pedido por segundo por diário, User-Agent do projeto sem dado pessoal. Falha deixa a rodada vermelha
-# (o GitHub avisa por e-mail); o que já estava gravado continua valendo.
+# Ritmo: 1 pedido por segundo por diário, User-Agent do projeto sem dado pessoal. Rodada vermelha (o GitHub avisa por
+# e-mail) só quando todos os diários falham; falha de um só vira aviso (::warning::) e fica em dados_robo
+# "diarios_am_status". O DOM Manaus não responde a IP de fora do Brasil (visto de 25 a 29/11/2026).
 concurrency:
   group: coletar-diarios-am
   cancel-in-progress: false

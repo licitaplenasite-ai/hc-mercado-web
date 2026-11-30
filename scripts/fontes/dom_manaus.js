@@ -25,6 +25,8 @@ const ORGAO_PADRAO = "Prefeitura Municipal de Manaus";
 
 // RSS -> [{ url, edicao, dia, caderno }] (só PDFs de edição com data no nome).
 function lerRss(xml) {
+  // O WAF do site devolve HTTP 200 com "Request Rejected" (visto em 30/11/2026): sem isto viraria "nenhuma edição" calado.
+  if (!/<rdf:RDF|<rss/i.test(String(xml))) throw new Error(`resposta do RSS não é RSS: ${String(xml).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}`);
   const urls = new Set([...String(xml).matchAll(/rdf:(?:resource|about)="([^"]+\.pdf)"/gi)].map((m) => m[1]));
   const saida = [];
   for (const url of urls) {

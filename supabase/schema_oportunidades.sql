@@ -61,3 +61,9 @@ create policy "oportunidades_abertas_select_autenticado"
 -- próximas execuções do robô (scripts/atualizar_dados.js) populam essa tabela
 -- automaticamente — não precisa inserir nada manualmente aqui.
 -- ============================================================================
+
+-- 30/11/2026: busca por prefixo da chave (robôs de fontes fora do PNCP usam
+-- chave=like.fonte:<id>:*). Sem este índice o LIKE varria a tabela e estourava
+-- o statement timeout. Aplicado em produção com CONCURRENTLY.
+create index concurrently if not exists oportunidades_abertas_chave_prefixo_idx
+  on public.oportunidades_abertas (chave text_pattern_ops);

@@ -33,6 +33,8 @@ const ext = require("./fontes/diario_extracao");
 const DIARIOS = {
   "diario-aam": { modulo: require("./fontes/diario_aam"), dias: 3, semPublicacaoEhFalha: true },
   // O servidor do DOM derruba a conexão com frequência (ECONNRESET, visto em 25/11/2026): mais tentativas.
+  // Do GitHub Actions (EUA) toda tentativa dá tempo esgotado ao conectar desde 25/11 (bloqueio de IP de fora; TLS ok):
+  // a falha dele não derruba a rodada (codigoSaida) e fica em dados_robo "diarios_am_status".
   "diario-dom-manaus": { modulo: require("./fontes/dom_manaus"), dias: 7, semPublicacaoEhFalha: false, tentativas: 6 },
   "diario-doe-am": { modulo: require("./fontes/doe_am"), dias: 7, semPublicacaoEhFalha: false },
 };
@@ -278,12 +280,12 @@ function relatarDiario(id, cfg, r) {
   return { ok: !suspeito, publicacoes: r.publicacoes, avisos: r.novas.length, revisao: r.revisao.length, tipos: r.contagem };
 }
 
-// Lê cada diário pedido; erro num diário não derruba os outros (vira status ok:false e a rodada fica vermelha).
+// Lê cada diário pedido; erro num diário não derruba os outros (vira status ok:false; ver codigoSaida).
 async function lerDiarios(pedidos, lidos, ia) {
-  const juntos = { novas: [], resultados: [], revisao: [], status: {}, falhas: 0 };
+  const juntos = { novas: [], resultados: [], revisao: [], status: {} };
   for (const id of pedidos) {
     const cfg = DIARIOS[id];
-    if (!cfg) { console.log(`[${id}] Diário desconhecido.`); juntos.falhas += 1; continue; }
+    if (!cfg) { console.log(`[${id}] Diário desconhecido.`); continue; }
     try {
       const r = await processarDiario(id, cfg, { lidosDoDiario: lidos[id] || {}, ia, cliente: criarCliente({ intervaloMs: INTERVALO_MS, tentativas: cfg.tentativas || 3 }) });
       lidos[id] = { ...(lidos[id] || {}), ...Object.fromEntries(r.lidas.map((k) => [k, hojeIso()])) };
@@ -291,9 +293,7 @@ async function lerDiarios(pedidos, lidos, ia) {
       juntos.resultados.push(...r.resultados);
       juntos.revisao.push(...r.revisao);
       juntos.status[id] = relatarDiario(id, cfg, r);
-      if (!juntos.status[id].ok) juntos.falhas += 1;
     } catch (e) {
-      juntos.falhas += 1;
       console.error(`[${id}] ERRO: ${e.message}`);
       juntos.status[id] = { ok: false, erro: String(e.message).slice(0, 300) };
     }
@@ -335,6 +335,14 @@ async function gravar(banco, { decisao, lidos, revisao, status }) {
   console.log(`Gravados: ${decisao.gravar.length}; removidos: ${decisao.apagar.length}; fila de revisão: +${revisao.length}.`);
 }
 
+// Rodada vermelha só se nenhum diário deu certo: o DOM Manaus fora do ar para o GitHub não pode esconder
+// AAM e DOE gravando. A falha parcial vira aviso no resumo do Actions e continua no status em dados_robo.
+function codigoSaida(status, pedidos) {
+  const falharam = pedidos.filter((id) => !status[id] || !status[id].ok);
+  if (falharam.length) console.log(`::warning::Diários com falha: ${falharam.join(", ")}`);
+  return falharam.length === pedidos.length ? 1 : 0;
+}
+
 const media = (ns) => (ns.length ? +(ns.reduce((a, b) => a + b, 0) / ns.length).toFixed(1) : null);
 
 async function main() {
@@ -359,12 +367,12 @@ async function main() {
 
   if (SIMULAR) imprimirSimulacao(decisao, lidas.revisao);
   else await gravar(banco, { decisao, lidos, revisao: lidas.revisao, status: { em: new Date().toISOString(), diarios: lidas.status, ia: ia.uso, dedup } });
-  // Saída com erro faz o GitHub avisar por e-mail que um diário parou (o que já foi gravado continua valendo).
-  if (lidas.falhas) process.exitCode = 1;
+  // Saída com erro faz o GitHub avisar por e-mail que os diários pararam (o que já foi gravado continua valendo).
+  process.exitCode = codigoSaida(lidas.status, pedidos);
 }
 
 if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários do AM:", e); process.exit(1); });
 }
 
-module.exports = { reconciliar, montarLinha, extrair, chaveFonte };
+module.exports = { reconciliar, montarLinha, extrair, chaveFonte, codigoSaida };

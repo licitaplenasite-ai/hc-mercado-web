@@ -8,7 +8,7 @@ const ext = require("./diario_extracao");
 const aam = require("./diario_aam");
 const doe = require("./doe_am");
 const dom = require("./dom_manaus");
-const { reconciliar, montarLinha, extrair } = require("../coletar_diarios_am");
+const { reconciliar, montarLinha, extrair, codigoSaida } = require("../coletar_diarios_am");
 
 const FIX = path.join(__dirname, "..", "fixtures", "fontes", "diarios_am");
 const ler = (nome) => fs.readFileSync(path.join(FIX, nome), "utf8");
@@ -281,4 +281,17 @@ test("IA só entra quando a regra falta campo, respeita o orçamento e completa 
   const cheio = await extrair({ titulo: "AVISO DE LICITAÇÃO - PREGÃO ELETRÔNICO Nº 046/2026", texto: materiaAam("84E81E30"), publicacao: "2026-11-24" }, { ...ia, restantes: 5 });
   assert.equal(cheio.extraidoPor, "regras");
   assert.equal(chamadas.length, 1);
+});
+
+test("rodada: um diário fora do ar não deixa a rodada vermelha; todos fora deixa", () => {
+  const pedidos = ["diario-aam", "diario-dom-manaus", "diario-doe-am"];
+  const falhaDom = { "diario-aam": { ok: true }, "diario-dom-manaus": { ok: false, erro: "fetch failed" }, "diario-doe-am": { ok: true } };
+  assert.equal(codigoSaida(falhaDom, pedidos), 0);
+  assert.equal(codigoSaida({ "diario-aam": { ok: false }, "diario-dom-manaus": { ok: false } }, pedidos), 1, "sem status conta como falha");
+  assert.equal(codigoSaida({ "diario-dom-manaus": { ok: false } }, ["diario-dom-manaus"]), 1, "rodada só do DOM que falhou");
+});
+
+test("DOM: página de bloqueio do WAF (HTTP 200) vira erro, não \"nenhuma edição\"", () => {
+  const waf = "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected.</body></html>";
+  assert.throws(() => dom.lerRss(waf), /não é RSS: Request Rejected/);
 });
