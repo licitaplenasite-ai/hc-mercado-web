@@ -3,8 +3,9 @@ const assert = require("node:assert/strict");
 const { coletarFonte, chaveComparacao } = require("./coletar_fontes_extras");
 
 const ORGAO = { nome: "ÓRGÃO TESTE", cnpj: "13659617000165", uf: "AM", municipio: "Manaus" };
+const diasAtras = (n) => new Date(Date.now() - 3 * 3600000 - n * 86400000).toISOString().slice(0, 10);
 const item = (idExterno, extra = {}) => ({ idExterno, aberto: true, objeto: `Objeto ${idExterno}`, modalidade: "Pregão", numero: idExterno.split("-")[1]?.split("/")[0], ano: 2026,
-  publicacao: "2026-11-20T10:00:00", encerramento: null, orgao: ORGAO, linkOficial: "https://oficial", linkEdital: "https://pdf", versao: "1", anexos: [], ...extra });
+  publicacao: `${diasAtras(2)}T10:00:00`, encerramento: null, orgao: ORGAO, linkOficial: "https://oficial", linkEdital: "https://pdf", versao: "1", anexos: [], ...extra });
 
 function adaptadorFalso(itens) {
   const detalhados = [];
@@ -81,6 +82,32 @@ test("prazo vencido sai da tabela, mesmo com o portal ainda dizendo aberto", asy
   assert.ok(banco.chamadas.deletes.some((d) => /chave=like\.fonte:teste:\*&encerramento=lt\.\d{4}-\d{2}-\d{2}$/.test(d)), "poda por prazo só desta fonte");
 });
 
+test("sem prazo: aberto só até 30 dias da publicação; sem prazo nem data depois do detalhe não entra", async () => {
+  const semDetalhe = { ...adaptadorFalso([]), detalhe: async (i) => i };
+  semDetalhe.listar = async () => [
+    item("PP-040/2026", { publicacao: `${diasAtras(10)}T10:00:00` }),
+    item("PP-041/2026", { publicacao: `${diasAtras(31)}T10:00:00` }),
+    item("PP-042/2026", { publicacao: null }),
+  ];
+  const banco = bancoFalso();
+  const r = await coletarFonte(semDetalhe, { banco, simular: false, desdeIso: "2026-07-28", cliente: {} });
+  assert.deepEqual(banco.chamadas.upserts.map((l) => l.chave), ["fonte:teste:PP-040/2026"]);
+  assert.deepEqual([r.abertas, r.semDataAinda], [1, 1], "o de 31 dias nem passa do filtro (nunca foi gravado)");
+  assert.ok(banco.chamadas.deletes.some((d) => d.includes(`encerramento=is.null&publicacao=lt.${diasAtras(30)}`)), "poda dos sem prazo antigos");
+});
+
+test("sem vez de detalhe na rodada, o que já estava gravado segura as datas", async () => {
+  const adaptador = adaptadorFalso([item("PP-050/2026", { versao: "2", publicacao: null })]);
+  const banco = bancoFalso({ anteriores: [{ chave: "fonte:teste:PP-050/2026", dado: { versao: "1", publicacao: `${diasAtras(3)}T00:00:00`, encerramento: "2099-01-01T09:00:00" } }] });
+  process.env.MAX_DETALHES = "0";
+  delete require.cache[require.resolve("./coletar_fontes_extras")];
+  const { coletarFonte: coletarSemDetalhe } = require("./coletar_fontes_extras");
+  delete process.env.MAX_DETALHES;
+  await coletarSemDetalhe(adaptador, { banco, simular: false, desdeIso: "2026-07-28", cliente: {} });
+  assert.deepEqual(adaptador.detalhados, []);
+  assert.deepEqual(banco.chamadas.upserts.map((l) => [l.chave, l.encerramento]), [["fonte:teste:PP-050/2026", "2099-01-01"]]);
+});
+
 test("linha da fonte: CPF mascarado (CNPJ não) e link só http(s)", async () => {
   const adaptador = adaptadorFalso([item("PP-030/2026", { objeto: "Contratação; pregoeiro CPF 123.456.789-09; órgão CNPJ 12345678000190",
     processo: "Proc. 98765432100", linkEdital: "javascript:alert(1)", linkOficial: null })]);
@@ -89,4 +116,14 @@ test("linha da fonte: CPF mascarado (CNPJ não) e link só http(s)", async () =>
   assert.equal(linha.dado.objeto, "Contratação; pregoeiro CPF ***.***.***-**; órgão CNPJ 12345678000190");
   assert.equal(linha.dado.processo, "Proc. ***.***.***-**");
   assert.equal(linha.dado.link, null);
+});
+
+test("fonte com cota: lê no máximo MAX_DETALHES do adaptador e para no aviso de cota", async () => {
+  const lidos = [];
+  const adaptador = { ...adaptadorFalso([1, 2, 3, 4].map((n) => item(`PP-06${n}/2026`))), MAX_DETALHES: 3,
+    detalhe: async (i) => { lidos.push(i.idExterno); if (lidos.length === 2) throw Object.assign(new Error("cota"), { pararDetalhes: true }); return i; } };
+  const r = await coletarFonte(adaptador, { banco: null, simular: true, desdeIso: "2026-07-28", cliente: {} });
+  assert.deepEqual(lidos, ["PP-061/2026", "PP-062/2026"]);
+  assert.equal(r.pdfsLidos, 2);
+  assert.equal(r.linhas.length, 4, "sem detalhe fica com os dados da listagem");
 });

@@ -16,7 +16,19 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `senac_am.js` | `senac_am` | SENAC Amazonas — lista de licitações do site regional | `coletar_fontes_extras.js` |
 | `senar_am.js` | `senar_am` | SENAR Amazonas — licitações em andamento (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
 | `sest_senat.js` | `sest_senat` | SEST SENAT — E-Compras (nacional e todas as unidades) | `coletar_fontes_extras.js` |
+| `senar.js` | `senar` | SENAR — licitações em andamento das Administrações Regionais (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
+| `paradigma_wbc.js` | `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems` | Portais de compras das federações de indústria (SESI, SENAI, IEL) em MG, RJ, SC, BA, CE, MS | `coletar_fontes_extras.js` |
+| `petrobras.js` | `petrobras` | Petrobras — oportunidades do Petronect | `coletar_fontes_extras.js` |
+| `cemig.js` | `cemig` | Cemig — Portal de Compras (Licitar Digital) | `coletar_fontes_extras.js` |
+| `itaipu.js` | `itaipu` | Itaipu Binacional — Portal de Compras Eletrônicas | `coletar_fontes_extras.js` |
+| `banrisul.js` | `banrisul` | Banrisul — Pregão Online Banrisul | `coletar_fontes_extras.js` |
+| `correios.js` | `correios` | Correios — Portal do Fornecedor (licitações a ser abertas) | `coletar_fontes_extras.js` |
+| `tce_ce.js` | `tce_ce` | TCE-CE — licitações dos municípios do Ceará | `coletar_fontes_extras.js` |
+| `caixa_imoveis.js` | `caixa_imoveis` | CAIXA — imóveis em Leilão SFI e Licitação Aberta | `coletar_fontes_extras.js` |
+| `detran_am.js` | `detran_am` | DETRAN-AM — leilões de veículos | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
+| `diario_aam.js` (`criar`) | `diario-mun-<slug>` | Diários das associações de municípios no SIGPub (AMUPE, FAMEP, AMM-MG...) | `coletar_diarios_municipais.js` |
+| `diario_sc.js` | `diario-mun-sc` | Diário Oficial dos Municípios de SC (DOM/SC, dados abertos do CIGA, 10 s entre pedidos) | `coletar_diarios_municipais.js` |
 | `doe_am.js` | `diario-doe-am` | Diário Oficial do Estado do Amazonas (Imprensa Oficial) | `coletar_diarios_am.js` |
 | `dom_manaus.js` | `diario-dom-manaus` | Diário Oficial do Município de Manaus (DOM) | `coletar_diarios_am.js` |
 | `dou.js` | `dou` | Diário Oficial da União — Seção 3 (INLABS) | `coletar_diarios_oficiais.js` |
@@ -29,8 +41,9 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
+| `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
 
 O contrato abaixo (`listar`/`detalhe`/`anexos`) é o dos portais (`coletar_fontes_extras.js`). Os diários seguem o

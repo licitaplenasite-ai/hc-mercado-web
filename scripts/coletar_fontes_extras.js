@@ -14,10 +14,12 @@
 //   FONTES=aadc                adaptadores a rodar, separados por vírgula (padrão: todos de ADAPTADORES)
 //   SIMULAR=0                  1 = sem banco, imprime o que encontrou
 //   LIMITE_MINUTOS=8           orçamento de tempo do robô inteiro
+//   LIMITE_POR_FONTE_MINUTOS=3 teto de cada fonte (listagem + PDFs), para uma fonte lenta não comer o tempo das outras
 //   RETENCAO_DIAS=120          janela de publicação lida no portal e mantida na tabela (mesma das oportunidades do PNCP)
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos ao mesmo portal (nunca abaixo de 1000)
 //   MAX_PAGINAS=5              páginas (de 100 publicações) por modalidade
 //   MAX_DETALHES=40            PDFs lidos por fonte em cada rodada (o resto fica para a próxima)
+//   JANELA_SEM_PRAZO_DIAS=30   processo sem data de encerramento só fica aberto até N dias depois da publicação
 const { criarCliente, textoDoPdf, chaveFonte, paraLinha } = require("./fontes/comum");
 
 const ADAPTADORES = {
@@ -29,14 +31,31 @@ const ADAPTADORES = {
   senac_am: require("./fontes/senac_am"),
   senar_am: require("./fontes/senar_am"),
   sest_senat: require("./fontes/sest_senat"),
+  senar: require("./fontes/senar"),
+  fiemg: require("./fontes/paradigma_wbc").fiemg,
+  firjan: require("./fontes/paradigma_wbc").firjan,
+  fiesc: require("./fontes/paradigma_wbc").fiesc,
+  fieb: require("./fontes/paradigma_wbc").fieb,
+  sfiec: require("./fontes/paradigma_wbc").sfiec,
+  fiems: require("./fontes/paradigma_wbc").fiems,
+  petrobras: require("./fontes/petrobras"),
+  cemig: require("./fontes/cemig"),
+  itaipu: require("./fontes/itaipu"),
+  banrisul: require("./fontes/banrisul"),
+  correios: require("./fontes/correios"),
+  tce_ce: require("./fontes/tce_ce"),
+  caixa_imoveis: require("./fontes/caixa_imoveis"),
+  detran_am: require("./fontes/detran_am"),
 };
 
 const SIMULAR = process.env.SIMULAR === "1";
 const LIMITE_MINUTOS = Number(process.env.LIMITE_MINUTOS || 8);
+const LIMITE_POR_FONTE_MINUTOS = Number(process.env.LIMITE_POR_FONTE_MINUTOS || 3);
 const RETENCAO_DIAS = Number(process.env.RETENCAO_DIAS || 120);
 const INTERVALO_MS = Math.max(1000, Number(process.env.INTERVALO_MS || 1000));
 const MAX_PAGINAS = Number(process.env.MAX_PAGINAS || 5);
 const MAX_DETALHES = Number(process.env.MAX_DETALHES || 40);
+const JANELA_SEM_PRAZO_DIAS = Number(process.env.JANELA_SEM_PRAZO_DIAS || 30);
 const TABELA = "oportunidades_abertas";
 
 const inicioExecucao = Date.now();
@@ -48,8 +67,15 @@ function familia(modalidade) {
   return ["pregao", "concorrencia", "credenciamento", "dispensa", "convite", "chamamento", "tomada"].find((f) => n.includes(f)) || n;
 }
 // Aberto e com prazo não vencido (o prazo pode chegar só pelo PDF, em completarDetalhes). Dia em Brasília (UTC-3).
+// Sem prazo conhecido, só vale até JANELA_SEM_PRAZO_DIAS da publicação (ou do 1º dia visto): nada fica aberto para
+// sempre. semDataVale: antes do detalhe, item sem prazo nem publicação passa (o detalhe é quem traz as datas).
 const hojeBrasilia = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
-const vigente = (item, hoje) => item.aberto && (!item.encerramento || String(item.encerramento).slice(0, 10) >= hoje);
+const corteSemPrazo = (hoje) => new Date(Date.parse(hoje) - JANELA_SEM_PRAZO_DIAS * 86400000).toISOString().slice(0, 10);
+function vigente(item, hoje, semDataVale = true) {
+  if (!item.aberto) return false;
+  if (item.encerramento) return String(item.encerramento).slice(0, 10) >= hoje;
+  return item.publicacao ? String(item.publicacao).slice(0, 10) >= corteSemPrazo(hoje) : semDataVale;
+}
 const chaveComparacao = (modalidade, numero, ano) => (numero && ano ? `${familia(modalidade)}|${Number(String(numero).split("/")[0])}|${Number(ano)}` : null);
 
 // Linhas que esta fonte já gravou: { chave -> dado }.
@@ -77,21 +103,23 @@ async function apagarChaves(banco, chaves) {
 // Lê os PDFs só do que mudou desde a última rodada, dentro do orçamento; falha num PDF não derruba a fonte.
 async function completarDetalhes(adaptador, itens, anteriores, ctx) {
   let lidos = 0;
+  // Fonte com cota própria (TCE-CE) lê menos por rodada; pararDetalhes no erro encerra os detalhes da rodada.
+  let maximo = Math.min(MAX_DETALHES, adaptador.MAX_DETALHES ?? Infinity);
   const saida = [];
   for (const item of itens) {
     const antes = anteriores.get(chaveFonte(adaptador.FONTE.id, item.idExterno));
-    if (antes && antes.versao === item.versao) {
-      // Publicação e anexos que só o detalhe acha (SENAC/AM, SENAR/AM) ficam os da primeira leitura.
-      saida.push({ ...item, publicacao: item.publicacao || antes.publicacao, anexos: item.anexos || antes.anexos, encerramento: antes.encerramento, modalidade: antes.modalidadeNome || item.modalidade, pdfSemTexto: antes.pdfSemTexto });
-      continue;
-    }
-    if (lidos >= MAX_DETALHES || tempoRestanteMs() < 30000) { saida.push(item); continue; }
+    // Publicação e anexos que só o detalhe acha (SENAC/AM, SENAR/AM) ficam os da primeira leitura.
+    const comoAntes = () => ({ ...item, publicacao: item.publicacao || antes.publicacao, anexos: item.anexos || antes.anexos, encerramento: antes.encerramento, modalidade: antes.modalidadeNome || item.modalidade, pdfSemTexto: antes.pdfSemTexto });
+    if (antes && antes.versao === item.versao) { saida.push(comoAntes()); continue; }
+    // Sem vez de detalhe nesta rodada: o que já estava gravado segura as datas até a releitura (não some da tabela).
+    if (lidos >= maximo || ctx.tempoRestanteMs() < 30000) { saida.push(antes ? { ...comoAntes(), encerramento: item.encerramento || antes.encerramento } : item); continue; }
     lidos += 1;
     try {
       saida.push(await adaptador.detalhe(item, ctx));
     } catch (e) {
       console.log(`[${adaptador.FONTE.id}] Detalhe de ${item.idExterno} falhou (${e.message}); fica só com a listagem.`);
-      saida.push(item);
+      saida.push(antes ? comoAntes() : item);
+      if (e.pararDetalhes) maximo = lidos;
     }
   }
   return { itens: saida, lidos };
@@ -99,7 +127,9 @@ async function completarDetalhes(adaptador, itens, anteriores, ctx) {
 
 async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
   const fonte = adaptador.FONTE;
-  const ctx = { cliente, textoDoPdf, desdeIso, tempoRestanteMs, maxPaginas: MAX_PAGINAS };
+  // O que não couber no teto da fonte fica para a próxima rodada (incremental), sem atrasar as fontes seguintes.
+  const fimDaFonte = Date.now() + LIMITE_POR_FONTE_MINUTOS * 60000;
+  const ctx = { cliente, textoDoPdf, desdeIso, tempoRestanteMs: () => Math.min(tempoRestanteMs(), fimDaFonte - Date.now()), maxPaginas: MAX_PAGINAS };
   const todos = await adaptador.listar(ctx);
   const hoje = hojeBrasilia();
   const abertos = todos.filter((i) => vigente(i, hoje));
@@ -109,9 +139,11 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
 
   const linhas = [];
   const sair = [];
+  let semData = 0;
   for (const item of itens) {
     const linha = paraLinha(fonte, item);
-    if (!vigente(item, hoje)) sair.push(linha.chave);
+    if (!item.encerramento && !item.publicacao) semData += 1;
+    if (!vigente(item, hoje, false)) sair.push(linha.chave);
     else if (noPncp.has(chaveComparacao(item.modalidade, item.numero, item.ano))) sair.push(linha.chave);
     else linhas.push(linha);
   }
@@ -119,7 +151,8 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
     const chave = chaveFonte(fonte.id, item.idExterno);
     if (anteriores.has(chave)) sair.push(chave);
   }
-  const resumo = { fonte: fonte.id, publicadas: todos.length, abertas: linhas.length, encerradasOuNoPncp: sair.length, pdfsLidos: lidos };
+  // semDataAinda: sem prazo nem publicação (detalhe ainda não lido); entra quando o detalhe trouxer as datas.
+  const resumo = { fonte: fonte.id, publicadas: todos.length, abertas: linhas.length, encerradasOuNoPncp: sair.length - semData, semDataAinda: semData, pdfsLidos: lidos };
   if (simular) return { ...resumo, linhas };
 
   if (linhas.length) await banco.upsertEmLotes(TABELA, linhas, "chave", 100);
@@ -128,6 +161,8 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
   await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&publicacao=lt.${desdeIso.slice(0, 10)}`, { method: "DELETE" });
   // Prazo vencido sai mesmo sem a fonte publicar resultado (mesmo padrão dos robôs de diário).
   await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&encerramento=lt.${hoje}`, { method: "DELETE" });
+  // Sem prazo e publicada há mais de JANELA_SEM_PRAZO_DIAS: sai mesmo que o portal tenha tirado da lista.
+  await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&encerramento=is.null&publicacao=lt.${corteSemPrazo(hoje)}`, { method: "DELETE" });
   return resumo;
 }
 

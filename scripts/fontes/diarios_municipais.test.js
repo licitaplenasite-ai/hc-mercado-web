@@ -63,6 +63,9 @@ test("associações agrupadas por UF; retenção sempre filtra uf e só apaga di
   assert.deepEqual(Object.keys(porUf).sort(), ["GO", "PE"]);
   assert.deepEqual(Object.keys(porUf.GO), ["diario-mun-agm", "diario-mun-fgm"]);
   assert.ok(!ASSOCIACOES.some(([slug]) => slug === "aam"), "AAM fica no robô do AM");
+  const sc = diariosPorUf(["sc"]);
+  assert.deepEqual(Object.keys(sc.SC), ["diario-mun-sc"], "DOM/SC entra no prefixo diario-mun-");
+  assert.equal(sc.SC["diario-mun-sc"].modulo.FONTE.uf, "SC");
   for (const url of urlsRetencao("PE")) {
     assert.match(url, /^oportunidades_abertas\?uf=eq\.PE&chave=like\.fonte%3Adiario-mun-\*&/);
   }

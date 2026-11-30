@@ -13,7 +13,7 @@
 // Variáveis de ambiente:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória fora do SIMULAR (no SIMULAR, se existir, só é usada para LER o PNCP no dedup)
 //   GEMINI_API_KEY             opcional; sem ela só as regras extraem
-//   DIARIOS_MUNICIPAIS=amupe,famep  slugs a rodar (padrão: todos os ativos abaixo)
+//   DIARIOS_MUNICIPAIS=amupe,famep  slugs a rodar (padrão: todos os ativos abaixo + "sc", o DOM/SC do CIGA)
 //   DIAS_DIARIO=2              janela de leitura em dias
 //   LIMITE_MINUTOS=50          orçamento de tempo do robô inteiro (lido pelo robô do AM, que faz a leitura)
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos (nunca abaixo de 1000; um diário por vez; o workflow usa 2000)
@@ -23,6 +23,7 @@ process.env.DIAS_DIARIO = process.env.DIAS_DIARIO || "2";
 process.env.LIMITE_MINUTOS = process.env.LIMITE_MINUTOS || "50";
 const am = require("./coletar_diarios_am");
 const { criar, TERMOS_ABERTURA } = require("./fontes/diario_aam");
+const DIARIO_SC = require("./fontes/diario_sc");
 
 const ASSOCIACOES = [
   ["aemerj", "RJ", "Associação Estadual de Municípios do Rio de Janeiro (AEMERJ)"],
@@ -63,6 +64,8 @@ function diariosPorUf(slugs) {
     const modulo = criar({ slug, uf, nome, termos: TERMOS_ABERTURA });
     (porUf[uf] = porUf[uf] || {})[modulo.FONTE.id] = { modulo, dias: 2, semPublicacaoEhFalha: false };
   }
+  // DOM/SC (CIGA) não é SIGPub: adaptador próprio, que já respeita o Crawl-Delay de 10 s do CIGA.
+  if (slugs.includes("sc")) (porUf.SC = porUf.SC || {})[DIARIO_SC.FONTE.id] = { modulo: DIARIO_SC, dias: 2, semPublicacaoEhFalha: false };
   return porUf;
 }
 
@@ -141,7 +144,7 @@ async function main() {
   const temChave = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!SIMULAR && !temChave) require("./supabase_dados").chaveServico();
   const banco = temChave ? require("./supabase_dados") : null;
-  const slugs = (process.env.DIARIOS_MUNICIPAIS || ASSOCIACOES.map((a) => a[0]).join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+  const slugs = (process.env.DIARIOS_MUNICIPAIS || [...ASSOCIACOES.map((a) => a[0]), "sc"].join(",")).split(",").map((s) => s.trim()).filter(Boolean);
   const lidos = (!SIMULAR && banco && (await banco.buscarBlob("dados_robo", BLOB_LIDOS))) || {};
   const ia = { apiKey: process.env.GEMINI_API_KEY || "", restantes: MAX_IA, uso: { chamadas: 0, entrada: 0, saida: 0 } };
   console.log(`Diários municipais: ${slugs.join(", ")}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""} IA: ${ia.apiKey ? `ligada (até ${MAX_IA})` : "desligada"}.`);

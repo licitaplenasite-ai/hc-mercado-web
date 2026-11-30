@@ -27,3 +27,20 @@
 .bc-abas{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .bc-aba[aria-selected="true"]{background:var(--azul-texto,#1c63c7);color:#fff}
 .bc-tabela td{vertical-align:top}
+/* Termos de mercado (termos-mercado-ui.js, 30/11/2026, aguarda aprovação): como os órgãos escrevem, com caixa para marcar. */
+.tm-caixa { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--borda, #C9D6F2); border-left: 3px solid var(--azul, #1F4FD8); border-radius: var(--raio-pq, 8px); background: var(--cartao, #fff); }
+.tm-titulo { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--texto, #0A1B4F); }
+.tm-grupo { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.tm-grupo:last-child { margin-bottom: 0; }
+.tm-grupo legend { padding: 0; margin-bottom: 4px; font-size: 12px; color: var(--texto-fraco, #4A5878); text-transform: uppercase; letter-spacing: .04em; }
+.tm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tm-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px 4px 8px; border: 1px solid var(--borda, #C9D6F2); border-radius: 999px; font-size: 13px; font-weight: 400; color: var(--texto, #0A1B4F); background: var(--cartao, #fff); cursor: pointer; }
+.tm-chip input { width: 16px; height: 16px; margin: 0; accent-color: var(--azul, #1F4FD8); }
+.tm-chip input:focus-visible { outline: none; }
+.tm-chip:hover { border-color: var(--azul, #1F4FD8); }
+.tm-chip:has(input:checked) { border-color: var(--azul, #1F4FD8); background: var(--chip-fundo, #EAF0FD); font-weight: 600; }
+.tm-chip:has(input:focus-visible), .tm-exemplo:focus-visible { outline: 2px solid var(--azul, #1F4FD8); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(34, 211, 238, .45); }
+.tm-exemplo { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 36px; padding: 6px 12px; border: 1px dashed var(--azul, #1F4FD8); border-radius: var(--raio-pq, 8px); background: transparent; color: var(--azul-texto, #1F4FD8); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.tm-exemplo:hover { background: var(--chip-fundo, #EAF0FD); }
+.tm-exemplo-termos { font-size: 11px; font-weight: 400; color: var(--texto-fraco, #4A5878); }
+@media (max-width: 600px) { .tm-exemplo { flex: 1 1 100%; } }

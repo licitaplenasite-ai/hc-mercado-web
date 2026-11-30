@@ -38,7 +38,9 @@ const E_DISPUTA = /LICITA|PREGAO|CONCORRENCIA|CHAMAMENTO|CHAMADA PUBLICA|CREDENC
 const ehFomentoAviso = (texto) => ehFomento(/chamamento|chamada\s+p[uú]blica|credenciamento/i.test(String(texto ?? "").slice(0, 2500)) ? "chamamento" : "", texto);
 
 function classificar(titulo, texto) {
-  const t = semAcento(titulo).toUpperCase();
+  const bruto = semAcento(titulo).toUpperCase();
+  // "INEXIGIBILIDADE - CREDENCIAMENTO" é chamada aberta (Lei 14.133 art. 79), não contratação direta já feita.
+  const t = /CHAMAMENTO|CHAMADA PUBLICA|CREDENCIAMENTO/.test(bruto) ? bruto.replace(/INEXIGIBILIDADE/g, "") : bruto;
   if (/SUSPENS/.test(t)) return "ignorar";
   if (ENCERRA.test(t)) return "encerramento";
   const disputa = /INSTRUMENTO CONVOCATORIO/.test(t) || (!NAO_E_DISPUTA.test(t) && (E_DISPUTA.test(t)
@@ -59,7 +61,9 @@ function ultimaMarca(texto, re) {
   return ultimo;
 }
 function tipoDoTrecho(trecho) {
-  const t = semAcento(trecho).toUpperCase();
+  const bruto = semAcento(trecho).toUpperCase();
+  // Mesmo caso do classificar: inexigibilidade ao lado de credenciamento/chamamento não tira a oportunidade.
+  const t = /CHAMAMENTO|CHAMADA PUBLICA|CREDENCIAMENTO/.test(bruto) ? bruto.replace(/INEXIGIBILIDADE/g, "") : bruto;
   const [enc, nao, disp] = [MARCA_ENCERRA, MARCA_NAO, MARCA_DISPUTA].map((re) => ultimaMarca(t, re));
   if (enc > nao && enc > disp) return "encerramento";
   if (nao > disp) return "ignorar";

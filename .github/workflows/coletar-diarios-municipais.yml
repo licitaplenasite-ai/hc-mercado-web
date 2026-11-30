@@ -1,6 +1,7 @@
 name: Coletar diários das associações de municípios
 
 # Diários das associações de municípios em diariomunicipal.com.br (AMUPE, FAMEP, AMA, FEMURN, AMM-MG, FAMURS...):
+# + DOM/SC (dados abertos do CIGA, slug "sc", 10 s entre pedidos pelo Crawl-Delay).
 # avisos de licitação/dispensa/chamamento que podem não estar no PNCP (município com até 20 mil habitantes pode
 # publicar só em diário até 01/04/2027, Lei 14.133 art. 176). scripts/coletar_diarios_municipais.js grava em
 # oportunidades_abertas (chave "fonte:diario-mun-<slug>:..."), que o painel e o boletim já leem. Só Supabase, sem commit.
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       diarios:
-        description: "Slugs separados por vírgula (vazio = todos): amupe, famep, ama, femurn..."
+        description: "Slugs separados por vírgula (vazio = todos): amupe, famep, ama, femurn, sc..."
         required: false
         default: ""
       simular:

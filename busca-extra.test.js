@@ -4,6 +4,11 @@ const B = require("./busca-extra.js");
 
 const ed = (objeto, extra = {}) => ({ objeto, modalidadeNome: "Pregão - Eletrônico", ...extra });
 
+test("modalidade chamamento pega o 'Chamamento público' das fontes e diários", () => {
+  const lista = [ed("PNAE", { modalidadeNome: "Chamamento público" }), ed("Clínicas", { modalidadeNome: "Credenciamento" })];
+  assert.deepEqual(B.filtrarExtra(lista, { modalidade: "chamamento" }).map((r) => r.objeto), ["PNAE"]);
+});
+
 test("limitar exige todos os termos; vazio não filtra", () => {
   const lista = [ed("Papel sulfite A4 branco"), ed("Papel toalha"), ed("Sulfite colorido")];
   assert.equal(B.filtrarExtra(lista, { limitar: "papel, sulfite" }).length, 1);

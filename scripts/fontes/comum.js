@@ -118,6 +118,8 @@ function paraLinha(fonte, item) {
     numeroControlePNCP: chave,
     modalidadeNome: item.modalidade || null,
     srp: typeof item.srp === "boolean" ? item.srp : null,
+    // Leilão (CAIXA) não tem valor estimado: o lance mínimo é o valor que o cliente compara.
+    valorTotalEstimado: typeof item.valorTotalEstimado === "number" ? item.valorTotalEstimado : typeof item.valorEstimado === "number" ? item.valorEstimado : typeof item.valorMinimo === "number" ? item.valorMinimo : null,
     situacaoCompraNome: "Publicada no portal do órgão",
     numeroCompra: item.numero || null,
     anoCompra: item.ano || null,

@@ -9,7 +9,7 @@
   const norm = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ'’]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const lista = (v) => String(v || "").split(",").map((s) => norm(s)).filter(Boolean);
 
-  const MODALIDADES = { pregao: "Pregão", dispensa: "Dispensa", concorrencia: "Concorrência", inexigibilidade: "Inexigibilidade", credenciamento: "Credenciamento", leilao: "Leilão" };
+  const MODALIDADES = { pregao: "Pregão", dispensa: "Dispensa", concorrencia: "Concorrência", inexigibilidade: "Inexigibilidade", credenciamento: "Credenciamento", leilao: "Leilão", chamamento: "Chamamento público" };
   // Nomes que o PortalOrigem devolve para os portais conhecidos (mesma ordem de portal-origem.js).
   const PORTAIS = ["Compras.gov.br", "Portal de Compras Públicas", "Licitanet", "BLL", "BNC", "BBMNET", "BR Conectado", "Licitações-e (BB)", "Licitar Digital", "Licita+Brasil", "LicitaCon (TCE-RS)"];
 

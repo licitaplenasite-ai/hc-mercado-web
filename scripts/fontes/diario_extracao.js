@@ -25,7 +25,13 @@ const TIPOS_OPORTUNIDADE = new Set(["aviso", "dispensa", "cotacao", "chamamento"
 // Chamamento de fomento cultural (prêmio/bolsa da PNAB, seleção de projeto) é para artista e coletivo, e parceria com
 // OSC (MROSC, Lei 13.019: termo de colaboração/fomento) é para entidade sem fins lucrativos: nenhum é para fornecedor.
 const FOMENTO = /aldir\s+blanc|\bpnab\b|premia[cç]|sele[cç][aã]o\s+de\s+projetos|fomento\s+[aà]\s+cultura|cultura\s+viva|concess[aã]o\s+de\s+bolsas|organiza[cç][oõ]es\s+da\s+sociedade\s+civil|\bosc\b|13\.019|termo\s+de\s+(?:colabora|fomento)|sem\s+fins\s+lucrativos/i;
-const ehFomento = (tipo, texto) => tipo === "chamamento" && FOMENTO.test(String(texto ?? "").slice(0, 2500));
+// Chamada pública da agricultura familiar (PNAE/PAA) fala em "seleção de projetos de venda" e "associações sem fins
+// lucrativos", mas é compra de alimento: fica (filtro-agricultura-familiar.js).
+const { casa: ehAgriculturaFamiliar } = require("../../filtro-agricultura-familiar");
+const ehFomento = (tipo, texto) => {
+  const inicio = String(texto ?? "").slice(0, 2500);
+  return tipo === "chamamento" && FOMENTO.test(inicio) && !ehAgriculturaFamiliar(inicio);
+};
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const MAX_TEXTO_IA = 6000;
 
@@ -75,17 +81,19 @@ function municipioNoTexto(txt) {
 function classificar(titulo, inicioTexto = "") {
   const n = normalizar(`${titulo} ${String(inicioTexto).slice(0, 300)}`);
   const t = normalizar(titulo);
-  if (/edital de (notificacao|convocacao|intimacao|citacao|cadastramento|processo)|concurso publico|seletivo|selecao publica|leilao de bens|eleicao|conselheir|mesa diretora|processo de escolha|estagi|bolsista|vestibular|compromisso cultural|justificativa/.test(t)) return null;
+  if (/edital de (notificacao|convocacao|intimacao|citacao|cadastramento|processo)|concurso publico|seletivo|selecao publica|eleicao|conselheir|mesa diretora|processo de escolha|estagi|bolsista|vestibular|compromisso cultural|justificativa/.test(t)) return null;
   // Portaria/decreto que "DISPENSA" servidor da função ou nomeia comissão não é aviso de compra.
   if (/^\s*(portaria|decreto|resolucao|lei\b|lei complementar|instrucao normativa|termos? de compromisso)/.test(t)) return null;
   if (/homologa|adjudica|resultado|ratifica|extrato|aditivo|ata de registro|ata da sessao|revoga|anula|desert|fracassad|julgamento|recurso|apostilamento|rescis|distrato|contrato n/.test(t)) return "resultado";
   if (/errata|retifica|alteracao|aviso de altera/.test(t)) return "retificacao";
   if (/suspens|adiamento|adiad|cancelament/.test(t)) return "suspensao";
+  // Chamamento/credenciamento antes de inexigibilidade e dispensa: "INEXIGIBILIDADE Nº 3/2027 - CREDENCIAMENTO" e
+  // "DISPENSA - CHAMADA PÚBLICA (Lei 11.947)" são chamadas abertas a fornecedor, não contratação direta já feita.
+  if (/chamamento|chamada publica/.test(t)) return "chamamento";
+  if (/credenciamento/.test(t)) return "credenciamento";
   if (/inexigib/.test(t)) return "inexigibilidade";
   if (/dispensa|compra direta|contratacao direta/.test(t)) return "dispensa";
   if (/cotacao/.test(t)) return "cotacao";
-  if (/chamamento/.test(t)) return "chamamento";
-  if (/credenciamento/.test(t)) return "credenciamento";
   if (/aviso de licitacao|aviso de edital|aviso de pregao|pregao|concorrencia|tomada de precos|\bleilao\b|\bconvite\b|dialogo competitivo|\blicitacao\b/.test(t)) return "aviso";
   // "EDITAL 001/2026" sozinho só é aviso de compra se o texto falar de licitação logo no começo.
   if (/\bedital\b/.test(t)) return /licitacao|pregao|concorrencia|tomada de precos|cotacao|dispensa/.test(n) ? "aviso" : null;

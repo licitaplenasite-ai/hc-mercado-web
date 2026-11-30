@@ -45,6 +45,7 @@
 <script src="sancoes-ui.js"></script>
 <script src="analise-cnpj-ui.js"></script>
 <script src="busca-avancada.js"></script>
+<script src="filtro-agricultura-familiar.js"></script>
 <script src="mercado-comprasgov.js"></script>
 <script src="item-mercado-ui.js"></script>
 <script src="pagometro-ui.js"></script>
@@ -53,6 +54,8 @@
 <script src="baixa-concorrencia.js"></script>
 <script src="mercado-pesquisa.js"></script>
 <script src="busca-extra-ui.js" defer></script>
+<script src="termos-mercado.js"></script>
+<script src="termos-mercado-ui.js" defer></script>
 <script>
   // Guarda de acesso: só entra quem tiver login aprovado. Roda antes do resto da página carregar.
   (function () {
@@ -1863,7 +1866,7 @@
       </div>
       <div class="campo" style="flex:2">
         <label for="bol-palavras">Palavras-chave (separadas por vírgula)</label>
-        <input id="bol-palavras" placeholder="Ex: hospitalar, limpeza, informática" aria-describedby="bol-palavras-erro">
+        <input id="bol-palavras" placeholder="Ex.: gêneros alimentícios, merenda, material de limpeza" autocomplete="off" aria-describedby="bol-palavras-erro">
         <p id="bol-palavras-erro" class="erro-campo" hidden>Escreva pelo menos uma palavra do que você vende, por exemplo: limpeza.</p>
       </div>
       <p class="dica-clique" id="bol-filtro-empresa" style="flex-basis:100%;margin:0;"></p>
@@ -1907,7 +1910,7 @@
       </div>
       <div class="campo" style="flex:2">
         <label for="op-palavras">Palavras-chave (separadas por vírgula)</label>
-        <input id="op-palavras" placeholder="Ex: hospitalar, limpeza, informática" aria-describedby="op-palavras-erro">
+        <input id="op-palavras" placeholder="Ex.: gêneros alimentícios, merenda, material de limpeza" autocomplete="off" aria-describedby="op-palavras-erro">
         <p id="op-palavras-erro" class="erro-campo" hidden>Para receber no Boletim, escreva pelo menos uma palavra do que você vende.</p>
         <div id="op-sugestoes" class="op-sugestoes" aria-label="Sugestões de palavras" hidden></div>
       </div>
@@ -2031,7 +2034,7 @@
         </div>
         <div class="campo">
           <label for="op-modalidade">Modalidade</label>
-          <select id="op-modalidade"><option value="">Todas</option><option value="pregao">Pregão</option><option value="dispensa">Dispensa</option><option value="concorrencia">Concorrência</option><option value="inexigibilidade">Inexigibilidade</option><option value="credenciamento">Credenciamento</option><option value="leilao">Leilão</option></select>
+          <select id="op-modalidade"><option value="">Todas</option><option value="pregao">Pregão</option><option value="dispensa">Dispensa</option><option value="concorrencia">Concorrência</option><option value="inexigibilidade">Inexigibilidade</option><option value="credenciamento">Credenciamento</option><option value="leilao">Leilão</option><option value="chamamento">Chamamento / chamada pública</option></select>
         </div>
         <div class="campo">
           <label for="op-portal">Portal da disputa</label>
