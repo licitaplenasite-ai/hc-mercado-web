@@ -27,7 +27,7 @@
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos ao mesmo diário (nunca abaixo de 1000)
 //   MAX_IA=40                  chamadas de IA por rodada
 //   RETENCAO_DIAS=90           publicação mais velha que isso sai da tabela (aviso sem data de abertura)
-const { criarCliente, paraLinha, chaveFonte } = require("./fontes/comum");
+const { criarCliente, paraLinha, chaveFonte, mascararCpf } = require("./fontes/comum");
 const ext = require("./fontes/diario_extracao");
 
 const DIARIOS = {
@@ -99,7 +99,7 @@ function montarLinha(fonte, pub, campos) {
   const processo = campos.numero ? `${campos.modalidade || "Processo"} nº ${campos.numero}/${campos.ano}` : null;
   const item = {
     idExterno: pub.idExterno, objeto: campos.objeto, aberto: true,
-    orgao: { nome: pub.orgao.nome, uf: "AM", municipio: pub.orgao.municipio || "", cnpj: null },
+    orgao: { nome: pub.orgao.nome, uf: pub.orgao.uf || "AM", municipio: pub.orgao.municipio || "", cnpj: null },
     encerramento: campos.abertura, publicacao: pub.publicacao ? `${pub.publicacao}T00:00:00` : null,
     modalidade: campos.modalidade || ({ dispensa: "Dispensa", cotacao: "Cotação eletrônica", chamamento: "Chamamento público", credenciamento: "Credenciamento" }[campos.tipo] || null),
     numero: campos.numero, ano: campos.ano, processo,
@@ -143,17 +143,17 @@ async function lerPaginado(banco, caminho) {
   }
 }
 
-// Oportunidades do PNCP no AM, só os campos da comparação.
-async function lerPncpAm(banco) {
+// Oportunidades do PNCP na UF (padrão AM), só os campos da comparação.
+async function lerPncpAm(banco, uf = "AM") {
   const sel = "chave,objeto,publicacao,encerramento,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra";
-  const linhas = await lerPaginado(banco, `${TABELA}?select=${encodeURIComponent(sel)}&uf=eq.AM&numero_controle_pncp=not.is.null`);
+  const linhas = await lerPaginado(banco, `${TABELA}?select=${encodeURIComponent(sel)}&uf=eq.${uf}&numero_controle_pncp=not.is.null`);
   return linhas.map((l) => ({ ...l, abertura: l.encerramento }));
 }
 
 // Todas as linhas "fora do PNCP" do AM (diários daqui, Querido Diário, DOU, portais): as de outro robô só servem
 // para não duplicar; apagar, só as dos diários daqui.
-async function lerFontesAm(banco) {
-  return lerPaginado(banco, `${TABELA}?select=chave,publicacao,dado&uf=eq.AM&chave=like.${encodeURIComponent("fonte:*")}`);
+async function lerFontesAm(banco, uf = "AM") {
+  return lerPaginado(banco, `${TABELA}?select=chave,publicacao,dado&uf=eq.${uf}&chave=like.${encodeURIComponent("fonte:*")}`);
 }
 
 async function apagarChaves(banco, chaves) {
@@ -260,7 +260,7 @@ async function lerAviso(pub, { id, fonte, ia, novas, revisao }) {
   if (campos.descartadoPelaIa) return;
   // Sem objeto não há o que mostrar ao cliente: só a fila. Com objeto mas sem data nem número: entra e vai à fila.
   const motivo = !campos.objeto ? "objeto não encontrado" : campos.confianca === "baixa" ? "sem data de abertura nem número" : null;
-  if (motivo) revisao.push({ fonte: id, titulo: pub.titulo, orgao: pub.orgao.nome, link: pub.linkOficial, publicacao: pub.publicacao, motivo, inserido: Boolean(campos.objeto), campos: { objeto: campos.objeto, abertura: campos.abertura, numero: campos.numero, ano: campos.ano, modalidade: campos.modalidade } });
+  if (motivo) revisao.push({ fonte: id, titulo: pub.titulo, orgao: pub.orgao.nome, link: pub.linkOficial, publicacao: pub.publicacao, motivo, inserido: Boolean(campos.objeto), campos: { objeto: mascararCpf(campos.objeto), abertura: campos.abertura, numero: campos.numero, ano: campos.ano, modalidade: campos.modalidade } });
   if (campos.objeto) novas.push(montarLinha(fonte, pub, campos));
 }
 
@@ -281,10 +281,11 @@ function relatarDiario(id, cfg, r) {
 }
 
 // Lê cada diário pedido; erro num diário não derruba os outros (vira status ok:false; ver codigoSaida).
-async function lerDiarios(pedidos, lidos, ia) {
+// diarios: mapa id -> cfg (padrão: os do AM; scripts/coletar_diarios_municipais.js passa os de outra UF).
+async function lerDiarios(pedidos, lidos, ia, diarios = DIARIOS) {
   const juntos = { novas: [], resultados: [], revisao: [], status: {} };
   for (const id of pedidos) {
-    const cfg = DIARIOS[id];
+    const cfg = diarios[id];
     if (!cfg) { console.log(`[${id}] Diário desconhecido.`); continue; }
     try {
       const r = await processarDiario(id, cfg, { lidosDoDiario: lidos[id] || {}, ia, cliente: criarCliente({ intervaloMs: INTERVALO_MS, tentativas: cfg.tentativas || 3 }) });
@@ -375,4 +376,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários do AM:", e); process.exit(1); });
 }
 
-module.exports = { reconciliar, montarLinha, extrair, chaveFonte, codigoSaida };
+module.exports = { reconciliar, montarLinha, extrair, chaveFonte, codigoSaida, lerDiarios, lerPncpAm, lerFontesAm, apagarChaves, hojeIso, diasAtras, tempoRestanteMs };

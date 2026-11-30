@@ -74,18 +74,21 @@ function linhaDoItem(fonte, item, chaves, anterior) {
   return { ...base, dado };
 }
 
-// Registros dos diários do AM -> função "já está lá?" para um item. Mesmas peças de scripts/coletar_diarios_am.js.
+// Registros dos outros diários (AM e associações municipais) -> função "já está lá?" para um item. Mesmas peças de
+// scripts/coletar_diarios_am.js, com a UF na frente: Viçosa (MG) e Viçosa (AL) não são o mesmo município.
 function indiceOutrosDiarios(registros) {
   const porChave = new Set();
   const porGrupo = new Map();
+  const chaves = (r) => ext.chavesDedup(r).map((k) => `${r.uf}|${k}`);
+  const grupo = (r) => `${r.uf}|${ext.grupoDe(r)}`;
   for (const r of registros) {
-    ext.chavesDedup(r).forEach((k) => porChave.add(k));
-    porGrupo.set(ext.grupoDe(r), [...(porGrupo.get(ext.grupoDe(r)) || []), r]);
+    chaves(r).forEach((k) => porChave.add(k));
+    porGrupo.set(grupo(r), [...(porGrupo.get(grupo(r)) || []), r]);
   }
-  return (alvo) => ext.chavesDedup(alvo).some((k) => porChave.has(k)) || (porGrupo.get(ext.grupoDe(alvo)) || []).some((r) => ext.pareceMesmo(alvo, r));
+  return (alvo) => chaves(alvo).some((k) => porChave.has(k)) || (porGrupo.get(grupo(alvo)) || []).some((r) => ext.pareceMesmo(alvo, r));
 }
 const paraComparar = (item) => ({
-  municipio: item.orgao.municipio, orgao: item.orgao.nome, esfera: item.orgao.municipio ? "M" : null,
+  uf: item.orgao.uf, municipio: item.orgao.municipio, orgao: item.orgao.nome, esfera: item.orgao.municipio ? "M" : null,
   modalidade: item.modalidade, numero: item.numero, ano: item.ano, objeto: item.objeto, abertura: item.encerramento,
 });
 
@@ -173,7 +176,7 @@ async function linhasAnteriores(banco) {
 
 // Avisos já gravados pelo robô dos diários do AM, no formato de comparação de scripts/fontes/diario_extracao.js.
 async function linhasOutrosDiarios(banco) {
-  const sel = "chave,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra,objeto:dado->>objeto,abertura:dado->>encerramento";
+  const sel = "chave,uf,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra,objeto:dado->>objeto,abertura:dado->>encerramento";
   return paginas(banco, `${TABELA}?select=${encodeURIComponent(sel)}&chave=like.${encodeURIComponent(`${PREFIXO_OUTROS_DIARIOS}*`)}`);
 }
 

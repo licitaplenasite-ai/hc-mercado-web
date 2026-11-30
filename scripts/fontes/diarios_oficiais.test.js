@@ -197,13 +197,25 @@ test("Querido Diário pula o AM e o DOU não repete aviso já gravado pelos diá
     orgao: { nome: "Prefeitura Municipal de Benjamin Constant", uf: "AM", municipio: "Benjamin Constant" },
     modalidade: "Pregão - Presencial", numero: "32", ano: "2026", publicacao: HOJE, encerramento: "2026-12-10T09:00:00",
   };
-  const aam = [{ chave: "fonte:diario-aam:9", municipio: "Benjamin Constant", orgao: "Prefeitura Municipal de Benjamin Constant", esfera: "M", modalidade: "Pregão - Presencial", numero: "032", ano: "2026", objeto: "Ração para peixes", abertura: "2026-12-10T09:00:00" }];
+  const aam = [{ chave: "fonte:diario-aam:9", uf: "AM", municipio: "Benjamin Constant", orgao: "Prefeitura Municipal de Benjamin Constant", esfera: "M", modalidade: "Pregão - Presencial", numero: "032", ano: "2026", objeto: "Ração para peixes", abertura: "2026-12-10T09:00:00" }];
   const fontes = [{ fonte: dou.FONTE, itens: [item] }];
   assert.equal(decidir(fontes, new Map(), new Map(), aam).contagem.dou.repetidos, 1);
   // Sem número: objeto parecido e abertura a até 2 dias também contam como o mesmo aviso.
   const semNumero = [{ ...aam[0], numero: null, objeto: "Aquisição de ração para peixes da piscicultura", abertura: "2026-12-11T09:00:00" }];
   assert.equal(decidir(fontes, new Map(), new Map(), semNumero).contagem.dou.repetidos, 1);
   assert.equal(decidir(fontes, new Map(), new Map(), []).contagem.dou.gravar, 1);
+});
+
+test("dedup com outros diários respeita a UF: mesmo município e pregão em outro estado não é repetido", () => {
+  const item = {
+    idExterno: "2", tipo: "oportunidade", aberto: true, objeto: "Aquisição de merenda escolar",
+    orgao: { nome: "Prefeitura Municipal de Viçosa", uf: "AL", municipio: "Viçosa" },
+    modalidade: "Pregão - Eletrônico", numero: "10", ano: "2026", publicacao: HOJE, encerramento: "2026-12-10T09:00:00",
+  };
+  const registro = { chave: "fonte:diario-mun-amm-mg:1", municipio: "Viçosa", orgao: "Prefeitura Municipal de Viçosa", esfera: "M", modalidade: "Pregão - Eletrônico", numero: "10", ano: "2026", objeto: "Aquisição de merenda escolar", abertura: "2026-12-10T09:00:00" };
+  const fontes = [{ fonte: dou.FONTE, itens: [item] }];
+  assert.equal(decidir(fontes, new Map(), new Map(), [{ ...registro, uf: "MG" }]).contagem.dou.gravar, 1, "Viçosa (MG) não tira Viçosa (AL)");
+  assert.equal(decidir(fontes, new Map(), new Map(), [{ ...registro, uf: "AL" }]).contagem.dou.repetidos, 1, "mesma UF deduplica");
 });
 
 test("robô: já no PNCP não entra, DOU ganha do diário municipal, resultado encerra e PNCP tardio registra quem viu antes", () => {

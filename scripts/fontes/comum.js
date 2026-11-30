@@ -11,6 +11,8 @@ const PREFIXO_CHAVE = "fonte:";
 const LIMITE_PDF_BYTES = 15 * 1024 * 1024;
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+// 429 (limite do site): Retry-After em segundos, teto de 2 min; sem o cabeçalho, 30 s por tentativa (visto na FAMEP, 30/11).
+const esperaDo429 = (retryAfter, tentativa) => (/^\d+$/.test(String(retryAfter ?? "").trim()) ? Math.min(Number(retryAfter) * 1000, 120000) : 30000 * (tentativa + 1));
 const limparEspacos = (txt) => String(txt ?? "").replace(/\s+/g, " ").trim();
 
 // Um pedido por vez e pelo menos intervaloMs entre o início de dois pedidos (o pedido do site: 1 por segundo).
@@ -30,6 +32,7 @@ function criarCliente({ intervaloMs = 1000, fetchImpl = fetch, tempoLimiteMs = 2
 
   async function umPedido(url, opcoes) {
     for (let i = 0; i < tentativas; i++) {
+      let espera = 2000 * (i + 1);
       const falta = ultimoInicio + intervaloMs - Date.now();
       if (falta > 0) await esperar(falta);
       ultimoInicio = Date.now();
@@ -39,12 +42,13 @@ function criarCliente({ intervaloMs = 1000, fetchImpl = fetch, tempoLimiteMs = 2
         const resp = await fetchImpl(url, { ...opcoes, headers: cabecalhos, signal: globalThis.AbortSignal.timeout(tempoLimiteMs) });
         guardarCookies(resp);
         if (resp.ok) return resp;
+        if (resp.status === 429) espera = esperaDo429(resp.headers.get("retry-after"), i);
         if ((resp.status < 500 && resp.status !== 429) || i === tentativas - 1) throw new Error(`HTTP ${resp.status} em ${url}`);
       } catch (e) {
         if (/^HTTP \d+ em /.test(e.message) || i === tentativas - 1) throw e;
         console.log(`[fontes] Falha em ${url} (${e.name === "TimeoutError" ? "tempo esgotado" : e.message}); nova tentativa.`);
       }
-      await esperar(2000 * (i + 1));
+      await esperar(espera);
     }
     throw new Error(`sem resposta de ${url}`);
   }
@@ -131,4 +135,4 @@ function paraLinha(fonte, item) {
   return { chave, numero_controle_pncp: null, objeto: dado.objeto || "", uf: dado.uf, publicacao: dia(dado.publicacao), encerramento: dia(dado.encerramento), dado };
 }
 
-module.exports = { USER_AGENT, ROTULO_FONTE, PREFIXO_CHAVE, criarCliente, textoDoPdf, chaveFonte, paraLinha, limparEspacos, dia, mascararCpf };
+module.exports = { esperaDo429, USER_AGENT, ROTULO_FONTE, PREFIXO_CHAVE, criarCliente, textoDoPdf, chaveFonte, paraLinha, limparEspacos, dia, mascararCpf };

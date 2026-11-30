@@ -1,0 +1,55 @@
+name: Coletar diários das associações de municípios
+
+# Diários das associações de municípios em diariomunicipal.com.br (AMUPE, FAMEP, AMA, FEMURN, AMM-MG, FAMURS...):
+# avisos de licitação/dispensa/chamamento que podem não estar no PNCP (município com até 20 mil habitantes pode
+# publicar só em diário até 01/04/2027, Lei 14.133 art. 176). scripts/coletar_diarios_municipais.js grava em
+# oportunidades_abertas (chave "fonte:diario-mun-<slug>:..."), que o painel e o boletim já leem. Só Supabase, sem commit.
+# A AAM (AM) continua no coletar-diarios-am.yml.
+# Duas rodadas (o site responde 429 por volume), minuto fora do :00, cada uma terminando antes de uma rodada do
+# boletim (boletim-editais.yml: 10:07 e 16:13 UTC) e sem cruzar com o robô do AM (09:23 e 14:23 UTC, mesmo site):
+#   08:11 UTC = 05:11 em Brasília; 14:51 UTC = 11:51. Só termos de aviso de abertura (TERMOS_ABERTURA).
+# Ritmo: um diário por vez, 1 pedido a cada 2 s no site (a 1/s a FAMEP respondeu 429 em 30/11; 429 respeita Retry-After), User-Agent do projeto sem dado pessoal. Rodada vermelha só
+# quando todos os diários falham; falha de um só vira ::warning:: e fica em dados_robo "diarios_mun_status".
+concurrency:
+  group: coletar-diarios-municipais
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "11 8 * * *"
+    - cron: "51 14 * * *"
+  workflow_dispatch:
+    inputs:
+      diarios:
+        description: "Slugs separados por vírgula (vazio = todos): amupe, famep, ama, femurn..."
+        required: false
+        default: ""
+      simular:
+        description: "1 = só consulta e imprime, sem gravar"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "20"
+      - run: npm ci
+      - name: Coletar diários municipais
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DIARIOS_MUNICIPAIS: ${{ github.event.inputs.diarios }}
+          SIMULAR: ${{ github.event.inputs.simular || '0' }}
+          LIMITE_MINUTOS: "50"
+          INTERVALO_MS: "2000"
+          RETENCAO_DIAS: "15"
+          MAX_IA: "60"
+        run: node scripts/coletar_diarios_municipais.js
