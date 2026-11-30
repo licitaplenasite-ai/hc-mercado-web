@@ -20,6 +20,10 @@ on:
         description: "Fontes separadas por vírgula: dou, qd (vazio = as duas)"
         required: false
         default: ""
+      dou_dias:
+        description: "Dias do DOU relidos (padrão 7)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -41,6 +45,8 @@ jobs:
           INLABS_SENHA: ${{ secrets.INLABS_SENHA }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FONTES: ${{ github.event.inputs.fontes }}
+          # INLABS atrasa dias para liberar edições (30/11: última era 25/11); 7 dias recupera o atraso.
+          DOU_DIAS: ${{ github.event.inputs.dou_dias || '7' }}
           LIMITE_MINUTOS: "18"
           INTERVALO_MS: "1000"
           # IA só completa objeto/data que a regra não achou; ligar depois de olhar a primeira semana de dados.
