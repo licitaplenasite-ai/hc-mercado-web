@@ -139,12 +139,20 @@ async function baixarZip(fetchImpl, cookie, diaIso, secao) {
     headers: { Cookie: cookie, origem: ORIGEM },
     signal: globalThis.AbortSignal.timeout(120000),
   });
-  if (resp.status === 404) return null;
+  if (resp.status === 404) {
+    console.log(`[dou] ${diaIso}-${secao}.zip: não publicado (404).`);
+    return null;
+  }
   if (!resp.ok) throw new Error(`INLABS respondeu HTTP ${resp.status} para ${diaIso}-${secao}.zip`);
   const bytes = Buffer.from(await resp.arrayBuffer());
   if (bytes.length > LIMITE_ZIP_BYTES) throw new Error(`zip ${diaIso}-${secao} maior que ${LIMITE_ZIP_BYTES} bytes`);
   // Sessão vencida ou manutenção devolvem página HTML com 200.
-  if (bytes.subarray(0, 2).toString("latin1") !== "PK") return null;
+  if (bytes.subarray(0, 2).toString("latin1") !== "PK") {
+    // Sem isso a rodada fica "verde" com zero atos e ninguém percebe (30/11).
+    const trecho = bytes.subarray(0, 300).toString("utf8").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    console.log(`[dou] ${diaIso}-${secao}.zip: resposta não é zip (HTTP ${resp.status}, ${resp.headers.get("content-type") || "?"}): ${trecho}`);
+    return null;
+  }
   return bytes;
 }
 
