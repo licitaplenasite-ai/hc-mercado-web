@@ -59,9 +59,11 @@ async function linhasAnteriores(banco, fonteId) {
 }
 
 // Processos do mesmo órgão já publicados no PNCP (o robô do PNCP grava numero_controle_pncp "<cnpj>-...").
-async function processosNoPncp(banco, cnpj) {
+// uf=eq.XX usa o índice por UF; só o like varria a tabela e estourava o tempo (30/11).
+async function processosNoPncp(banco, cnpj, uf) {
   if (!cnpj) return new Set();
-  const linhas = await (await banco.restFetch(`${TABELA}?select=dado&numero_controle_pncp=like.${cnpj}-*`)).json();
+  const porUf = uf ? `&uf=eq.${encodeURIComponent(uf)}` : "";
+  const linhas = await (await banco.restFetch(`${TABELA}?select=dado&numero_controle_pncp=like.${cnpj}-*${porUf}`)).json();
   return new Set(linhas.map(({ dado }) => chaveComparacao(dado && dado.modalidadeNome, dado && dado.numeroCompra, dado && dado.anoCompra)).filter(Boolean));
 }
 
@@ -102,7 +104,7 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
   const hoje = hojeBrasilia();
   const abertos = todos.filter((i) => vigente(i, hoje));
   const anteriores = simular ? new Map() : await linhasAnteriores(banco, fonte.id);
-  const noPncp = simular ? new Set() : await processosNoPncp(banco, adaptador.ORGAO && adaptador.ORGAO.cnpj);
+  const noPncp = simular ? new Set() : await processosNoPncp(banco, adaptador.ORGAO && adaptador.ORGAO.cnpj, adaptador.ORGAO && adaptador.ORGAO.uf);
   const { itens, lidos } = await completarDetalhes(adaptador, abertos, anteriores, ctx);
 
   const linhas = [];
