@@ -7,6 +7,12 @@
 -- Os números vêm de leituras indexadas feitas pela rota /api/diagnostico-mercado com a chave de serviço; nenhuma
 -- função nova de agregação foi necessária.
 --
+-- LGPD: base legal = legítimo interesse do controlador (art. 7º, IX, Lei 13.709/2018) para prospecção comercial
+-- B2B da própria assessoria. Os dados são públicos (PNCP, Compras.gov.br e base aberta de CNPJ da Receita) e de
+-- empresas; não guarda sócio, CPF, e-mail ou telefone de pessoa. Acesso só do admin owner com 2 fatores (RLS abaixo).
+-- Retenção: diagnóstico salvo é apagado depois de 180 dias (gatilho a cada gravação; o dono também pode chamar
+-- public.diagnosticos_mercado_limpar() à mão).
+--
 -- Aplicar manualmente no SQL Editor DEPOIS de planos_e_recursos.sql. Idempotente (pode rodar de novo).
 -- ============================================================================
 
@@ -45,6 +51,33 @@ create policy diagnostico_ramos_tudo_dono on public.diagnostico_ramos for all to
 drop policy if exists diagnosticos_mercado_tudo_dono on public.diagnosticos_mercado;
 create policy diagnosticos_mercado_tudo_dono on public.diagnosticos_mercado for all to authenticated
   using (public.admin_planos_autorizado()) with check (public.admin_planos_autorizado());
+
+-- Retenção de 180 dias: a cada diagnóstico salvo, os de mais de 180 dias saem. Chamável à mão só pelo dono.
+create or replace function public.diagnosticos_mercado_limpar(p_dias integer default 180)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare v integer;
+begin
+  if not public.admin_planos_autorizado() then raise exception 'Acesso não autorizado' using errcode = '42501'; end if;
+  delete from public.diagnosticos_mercado where criado_em < now() - make_interval(days => greatest(coalesce(p_dias, 180), 1));
+  get diagnostics v = row_count;
+  return v;
+end;
+$$;
+revoke all on function public.diagnosticos_mercado_limpar(integer) from public, anon;
+grant execute on function public.diagnosticos_mercado_limpar(integer) to authenticated;
+
+create or replace function public.diagnosticos_mercado_reter() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.diagnosticos_mercado where criado_em < now() - interval '180 days';
+  return null;
+end;
+$$;
+revoke all on function public.diagnosticos_mercado_reter() from public, anon, authenticated;
+drop trigger if exists diagnosticos_mercado_reter on public.diagnosticos_mercado;
+create trigger diagnosticos_mercado_reter after insert on public.diagnosticos_mercado
+  for each statement execute function public.diagnosticos_mercado_reter();
 
 -- ----------------------------------------------------------------------------------------------------------------
 -- Nota de índices (NÃO roda aqui; só se a rota avisar "a busca no Brasil inteiro demorou demais" com frequência).

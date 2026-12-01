@@ -171,7 +171,7 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
 
   <div id="relatorio" aria-live="polite"></div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script>
 (function () {
   'use strict';
@@ -228,7 +228,7 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
       cadastro = r.cadastro;
       const c = cadastro;
       $('empresa-info').innerHTML = c
-        ? `<b>${esc(c.razao_social || '')}</b>${c.nome_fantasia ? ` (${esc(c.nome_fantasia)})` : ''} · ${esc(c.municipio || '')}/${esc(c.uf || '')} · ${esc(c.porte || 'porte não informado')}${c.cnae_principal ? ` · CNAE ${esc(c.cnae_principal.codigo)} ${esc(c.cnae_principal.descricao || '')}` : ''}${c.situacao ? ` · ${esc(c.situacao)}` : ''}`
+        ? `<b>${esc(c.nome || '')}</b>${c.nome_fantasia ? ` (${esc(c.nome_fantasia)})` : ''} · ${esc(c.municipio || '')}/${esc(c.uf || '')} · ${esc(c.porte || 'porte não informado')}${c.cnae ? ` · CNAE ${esc(c.cnae.codigo)} ${esc(c.cnae.descricao || '')}` : ''}${c.situacao ? ` · ${esc(c.situacao)}` : ''}`
         : 'Empresa não encontrada na base aberta da Receita. Dá para gerar mesmo assim, escolhendo as UFs.';
       if (r.ufs_sugeridas?.length && !ufsMarcadas().length) marcarUfs(r.ufs_sugeridas);
       aviso('');

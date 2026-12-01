@@ -29,6 +29,13 @@ test("diagnostico_mercado.sql: idempotente e fechado para quem não é o dono co
     await como(true, "insert into public.diagnostico_ramos (nome, termos, exclusoes) values ('Caldeiras', 'caldeira|lenha', 'panela')");
     assert.equal((await como(true, "select count(*)::int as n from public.diagnostico_ramos")).rows[0].n, 1);
     await assert.rejects(como(true, "insert into public.diagnosticos_mercado (cnpj, dados) values ('123', '{}')"), /check/);
+    // Retenção de 180 dias: gravar um novo apaga o antigo; a limpeza manual é só do dono.
+    await db.exec("insert into public.diagnosticos_mercado (cnpj, empresa, dados, criado_em) values ('11222333000181', 'Velho', '{}', now() - interval '181 days')");
+    await como(true, "insert into public.diagnosticos_mercado (cnpj, empresa, dados) values ('11222333000181', 'Novo', '{}')");
+    assert.deepEqual((await db.query("select empresa from public.diagnosticos_mercado order by empresa")).rows.map((r) => r.empresa), ["Antes", "Novo"]);
+    await assert.rejects(como(false, "select public.diagnosticos_mercado_limpar()"), /não autorizado/);
+    await db.exec("update public.diagnosticos_mercado set criado_em = now() - interval '200 days' where empresa = 'Antes'");
+    assert.equal((await como(true, "select public.diagnosticos_mercado_limpar() as n")).rows[0].n, 1);
   } finally {
     await db.close();
   }

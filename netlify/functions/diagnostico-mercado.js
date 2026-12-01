@@ -5,7 +5,8 @@
 //
 // POST /api/diagnostico-mercado   (Authorization: Bearer <sessão do dono>)   — contrato estável, não mudar sem avisar:
 //   {acao:"verificar"}                         -> {ok:true}
-//   {acao:"cadastro", cnpj}                    -> {cadastro:{razao_social,cnae_principal{codigo,descricao},uf,porte,...}|null, ufs_sugeridas:[UF]}
+//   {acao:"cadastro", cnpj}                    -> {cadastro:{nome, nome_fantasia, cnae{codigo,descricao}, uf, municipio, porte, situacao}|null,
+//                                                  ufs_sugeridas:[UF]}   (só esses campos: sem sócios nem o retorno bruto da Receita)
 //   {acao:"gerar", cnpj, uf?, termos, exclusoes?, ufs?, meses?, ramo?}
 //        termos/exclusoes: "termo1|termo2" (texto); ufs: ["AM","PA"] (sem ufs: uf da empresa + vizinhas); meses: 6|12|24 (padrão 12)
 //     -> {resumo, linhas, qualificacao}
@@ -20,7 +21,9 @@
 //   {acao:"ia", modo:"leitura"|"ruido"|"email"|"qualificacao", resumo, amostra?, contato?}
 //     -> leitura {headline, achados[], leitura[]} | ruido {exclusoes[{termo,motivo,exemplos}]} | email {assunto, texto} |
 //        qualificacao {qualificacao, resumo, por_que_ofertas[], pergunta_util, proximo_passo}
-//     Todo "R$" citado pela IA precisa existir no resumo (validarValoresIA); senão 422 e nada é mostrado.
+//     Todo valor em reais citado pela IA precisa existir num campo de dinheiro do resumo (validarValoresIA); senão 422.
+//     No e-mail, link que não é de edital do resumo é apagado do texto.
+// Ritmo: "gerar" até LIMITE_GERAR_POR_MINUTO por minuto e "ia" até LIMITE_IA_POR_MINUTO (contador de _auth.js).
 // Orçamento: gerar faz até ~16 subrequisições (login 1, admins 1, 6 leituras com reserva por UF, vendas 3, Receita 0-2).
 const { cabecalhosPadrao, exigirUsuarioLogado, limitarContaPorMinuto, SUPABASE_URL } = require("./_auth");
 const { responderComFallback, haProvedorConfigurado } = require("./_ia_provedores");
@@ -29,6 +32,8 @@ const D = require("./_diagnostico_mercado");
 
 const TIMEOUT_MS = 9000;
 const LIMITE_IA_POR_MINUTO = 6;
+// Cada "gerar" faz ~16 leituras pesadas no banco: 4 por minuto bastam para o dono e seguram clique repetido.
+const LIMITE_GERAR_POR_MINUTO = 4;
 const MAX_CORPO = 400000;
 
 const resposta = (headers, statusCode, body) => ({ statusCode, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify(body) });
@@ -64,6 +69,10 @@ async function exigirDono(event, { env = process.env, fetchImpl = fetch, validar
   }
   return { ok: true, userId: sessao.userId, chave };
 }
+
+// Só o que a tela usa. Sócios, capital e o retorno bruto da Receita nunca saem desta rota.
+const cadastroPublico = (c) => (c ? { nome: c.razao_social || null, nome_fantasia: c.nome_fantasia || null, cnae: c.cnae_principal || null,
+  uf: c.uf || null, municipio: c.municipio || null, porte: c.porte || null, situacao: c.situacao || null } : null);
 
 async function cadastroDaEmpresa(cnpj, { chave, fetchImpl }) {
   try {
@@ -132,7 +141,7 @@ async function agenteIA(corpo, { responder = responderComFallback } = {}) {
   if (!v.ok) return { status: 422, body: { erro: `A IA citou valores que não estão no levantamento (${v.invalidos.join(", ")}). Nada foi aproveitado; tente de novo.` } };
   const lista = (x, n) => (Array.isArray(x) ? x.map((s) => String(s).slice(0, 600)).slice(0, n) : []);
   if (modo === "leitura") return { status: 200, body: { headline: String(j.headline || "").slice(0, 200), achados: lista(j.achados, 4), leitura: lista(j.leitura, 3) } };
-  if (modo === "email") return { status: 200, body: { assunto: String(j.assunto || "").slice(0, 160), texto: String(j.texto || "").slice(0, 4000) } };
+  if (modo === "email") return { status: 200, body: { assunto: D.limparLinksEmail(String(j.assunto || ""), R).slice(0, 160), texto: D.limparLinksEmail(String(j.texto || ""), R).slice(0, 4000) } };
   return { status: 200, body: { qualificacao, resumo: String(j.resumo || "").slice(0, 600), por_que_ofertas: lista(j.por_que_ofertas, 5),
     pergunta_util: String(j.pergunta_util || "").slice(0, 300), proximo_passo: String(j.proximo_passo || "").slice(0, 300) } };
 }
@@ -152,16 +161,18 @@ async function tratar(event, deps = {}) {
     if (corpo.acao === "cadastro") {
       const cnpj = String(corpo.cnpj || "").replace(/\D/g, "");
       if (!D.cnpjValido(cnpj)) return resposta(headers, 400, { erro: "CNPJ inválido." });
-      const cadastro = await cadastroDaEmpresa(cnpj, { chave: dono.chave, fetchImpl });
+      const cadastro = cadastroPublico(await cadastroDaEmpresa(cnpj, { chave: dono.chave, fetchImpl }));
       return resposta(headers, 200, { cadastro, ufs_sugeridas: D.ufsPadrao(cadastro?.uf) });
     }
     if (corpo.acao === "gerar") {
+      const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-gerar", LIMITE_GERAR_POR_MINUTO);
+      if (!ritmo.ok) return resposta(headers, ritmo.status, { erro: ritmo.erro });
       const filtro = D.validarPedido(corpo);
       if (filtro.erro) return resposta(headers, 400, { erro: filtro.erro });
       return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora }));
     }
     if (corpo.acao === "ia") {
-      const ritmo = await limitarContaPorMinuto(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);
+      const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);
       if (!ritmo.ok) return resposta(headers, ritmo.status, { erro: ritmo.erro });
       const r = await agenteIA(corpo, deps);
       return resposta(headers, r.status, r.body);
