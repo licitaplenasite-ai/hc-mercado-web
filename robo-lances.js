@@ -80,7 +80,7 @@
   // Regras do portal para aceitar um lance (o que a sala recusaria, a simulação também recusa).
   function aceitaLance({ valor, ultimoProprio, melhor, diferencaMinima = null }) {
     if (ultimoProprio !== null && valor >= ultimoProprio) return { ok: false, motivo: 'nao_melhora_proprio' };
-    if (melhor !== null && valor === melhor) return { ok: false, motivo: 'igual_ao_melhor' }; // Decreto 10.024 art. 30 §4º
+    if (melhor !== null && valor === melhor) return { ok: false, motivo: 'igual_ao_melhor' }; // Decreto 10.024 art. 30 §4º (lei antiga, revogada; a IN 73/2022 não repete a regra: mantido porque o portal ainda recusa)
     const dif = typeof diferencaMinima === 'bigint' ? diferencaMinima : 0n;
     if (dif > 0n && ultimoProprio !== null && ultimoProprio - valor < dif) return { ok: false, motivo: 'diferenca_minima' };
     if (dif > 0n && melhor !== null && valor < melhor && melhor - valor < dif) return { ok: false, motivo: 'diferenca_minima' };

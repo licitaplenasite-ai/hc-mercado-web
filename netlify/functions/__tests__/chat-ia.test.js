@@ -138,3 +138,33 @@ test("uso justo do mês passou: o chat continua e pede a IA mais barata", async 
   assert.equal(r.statusCode, 200);
   assert.equal(opcoes[0].economico, true);
 });
+
+// Regressão 01/12: "prazo de recurso no pregão" citava o Decreto 10.024/2019 (regulamento da Lei 10.520, revogada).
+const fontesDe = (pergunta) => { const f = Chat.recuperarFontes(pergunta); return { f, normas: Chat.citacoes(f.juridico.map((x) => x.id), f, null) }; };
+for (const [pergunta, artigo] of [
+  ["Qual o prazo para apresentar recurso no pregão eletrônico?", /^art\. 165/],
+  ["prazo de recurso pregão", /^art\. 165/],
+  ["Qual o prazo para impugnar o edital do pregão eletrônico?", /^art\. 164/],
+  ["Qual o prazo de impugnação no pregão?", /^art\. 164/],
+]) {
+  test(`Plena: "${pergunta}" cita a Lei 14.133 (${artigo.source}) e nunca a lei revogada`, () => {
+    const { f, normas } = fontesDe(pergunta);
+    const primeira = f.juridico[0].q.bases[0];
+    assert.equal(primeira.norma, "Lei 14.133/2021");
+    assert.match(primeira.dispositivo, artigo);
+    assert.ok(normas.length && normas.every((n) => !/10\.024|10\.520|8\.666/.test(n.titulo)), JSON.stringify(normas));
+  });
+}
+
+test("Plena: pergunta sobre a lei antiga ainda acha a base antiga, marcada como revogada", () => {
+  const { f, normas } = fontesDe("Qual o prazo de recurso no pregão da Lei 10.520 (Decreto 10.024)?");
+  assert.ok(f.juridico.some((x) => x.q.id === "prazo-antigo-10024"));
+  assert.ok(normas.filter((n) => /10\.024/.test(n.titulo)).every((n) => /revogada/.test(n.titulo)));
+  assert.match(f.juridico.find((x) => x.q.id === "prazo-antigo-10024").q.resposta, /revogada em 30\/12\/2023/);
+});
+
+test("Plena: as instruções mandam priorizar a Lei 14.133 e avisar que a lei antiga é revogada", () => {
+  const sistema = Chat.montarMensagens({ pergunta: "x", historico: [], fontes: { juridico: [], ajuda: [] }, dados: null, tela: null })[0].content;
+  assert.match(sistema, /Lei 14\.133\/2021/);
+  assert.match(sistema, /revogadas em 30\/12\/2023/);
+});

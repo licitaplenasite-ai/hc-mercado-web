@@ -70,7 +70,7 @@ export function proximoLance(cfg, sala, { lancesEnviados = 0, ultimoEnvioEm = nu
   const reducao = cfg.decremento > dif ? cfg.decremento : dif;
   let valor = sala.melhor - reducao;
   if (valor < cfg.piso) valor = cfg.piso; // cobrir passaria do piso: o máximo que se oferece é o próprio piso
-  // Portal recusa: igual ao melhor (Decreto 10.024 art. 30), sem cobrir o melhor pela diferença mínima, sem melhorar o próprio.
+  // Portal recusa: igual ao melhor (Decreto 10.024 art. 30, lei antiga revogada; a IN 73/2022 não repete a regra: mantido porque o portal ainda recusa), sem cobrir o melhor pela diferença mínima, sem melhorar o próprio.
   const passo = dif > 0n ? dif : 1n;
   if (sala.melhor - valor < passo || sala.meu - valor < passo) return { ok: false, motivo: 'piso' };
   if (valor < cfg.piso) return { ok: false, motivo: 'piso' }; // trava final, redundante de propósito

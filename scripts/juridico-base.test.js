@@ -20,7 +20,7 @@ test('base tem 40+ respostas, todas com artigo e link oficial, categoria conheci
 test('prazos centrais batem com os arts. 164 e 165 da Lei 14.133', () => {
   const r = (id) => J.PERGUNTAS.find((p) => p.id === id);
   assert.match(r('prazo-impugnacao').resposta, /3 dias úteis antes/);
-  assert.match(r('prazo-recurso').resposta, /^3 dias úteis/);
+  assert.match(r('prazo-recurso').resposta, /razões em 3 dias úteis, contados da intimação ou da lavratura da ata/);
   assert.match(r('prazo-contrarrazao').bases[0].dispositivo, /165, § 4º/);
 });
 

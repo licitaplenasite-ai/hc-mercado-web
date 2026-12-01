@@ -13,7 +13,8 @@
   const L = {
     l14133: { norma: 'Lei 14.133/2021', url: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm' },
     lc123: { norma: 'LC 123/2006', url: 'https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm' },
-    d10024: { norma: 'Decreto 10.024/2019', url: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/decreto/d10024.htm' },
+    // Revogado na prática: regulamentava a Lei 10.520, revogada em 30/12/2023 (Lei 14.133, art. 193, II). Só para pregão antigo.
+    d10024: { norma: 'Decreto 10.024/2019 (lei antiga, revogada)', url: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/decreto/d10024.htm' },
     d11462: { norma: 'Decreto 11.462/2023', url: 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/decreto/d11462.htm' },
     in73: { norma: 'IN SEGES/ME 73/2022', url: 'https://www.gov.br/compras/pt-br/acesso-a-informacao/legislacao/instrucoes-normativas/instrucao-normativa-seges-me-no-73-de-30-de-setembro-de-2022' },
   };
@@ -33,15 +34,15 @@
     p('prazo-esclarecimento', 'prazos', 'Até quando posso pedir esclarecimento sobre o edital?',
       'Até 3 dias úteis antes da data de abertura do certame. Qualquer pessoa pode pedir. O órgão tem até 3 dias úteis para divulgar a resposta, limitado ao último dia útil antes da abertura.',
       [b('l14133', 'art. 164, caput e parágrafo único')]),
-    p('prazo-impugnacao', 'prazos', 'Até quando posso impugnar o edital?',
-      'Até 3 dias úteis antes da data de abertura do certame, por irregularidade na aplicação da Lei 14.133. A resposta sai em até 3 dias úteis, limitada ao último dia útil antes da abertura. Conte os dias úteis para trás a partir da data de abertura, sem contar o dia da abertura.',
-      [b('l14133', 'art. 164')]),
+    p('prazo-impugnacao', 'prazos', 'Qual o prazo para impugnar o edital do pregão eletrônico ou da concorrência?',
+      'Até 3 dias úteis antes da data de abertura do certame, por irregularidade na aplicação da Lei 14.133 (vale para pregão eletrônico, concorrência e as demais modalidades). A resposta sai em até 3 dias úteis, limitada ao último dia útil antes da abertura. Conte os dias úteis para trás a partir da data de abertura, sem contar o dia da abertura.',
+      [b('l14133', 'art. 164'), b('in73', 'art. 16')]),
     p('prazo-intencao-recurso', 'prazos', 'Quando devo manifestar a intenção de recorrer?',
-      'Imediatamente, na própria sessão, quando o recurso for contra o julgamento das propostas ou contra a habilitação/inabilitação. Se você não manifestar na hora, perde o direito (preclusão). O sistema costuma abrir um tempo curto para isso logo após a decisão: fique na sessão.',
-      [b('l14133', 'art. 165, § 1º, I')]),
-    p('prazo-recurso', 'prazos', 'Qual o prazo para apresentar as razões do recurso?',
-      '3 dias úteis, contados da intimação ou da lavratura da ata. No recurso contra julgamento ou habilitação, o prazo começa na data de intimação ou de lavratura da ata de habilitação/inabilitação (ou da ata de julgamento, se a habilitação veio antes).',
-      [b('l14133', 'art. 165, I e § 1º, I')]),
+      'Imediatamente, na própria sessão, quando o recurso for contra o julgamento das propostas ou contra a habilitação/inabilitação. Se você não manifestar na hora, perde o direito (preclusão). No pregão eletrônico e na concorrência eletrônica federais, o sistema abre um prazo de no mínimo 10 minutos para isso logo após a decisão: fique na sessão.',
+      [b('l14133', 'art. 165, § 1º, I'), b('in73', 'art. 40, caput')]),
+    p('prazo-recurso', 'prazos', 'Qual o prazo para apresentar recurso no pregão eletrônico e na concorrência?',
+      'Pela Lei 14.133, que rege hoje o pregão eletrônico e a concorrência: manifeste a intenção de recorrer imediatamente na sessão e apresente as razões em 3 dias úteis, contados da intimação ou da lavratura da ata. No recurso contra julgamento ou habilitação, o prazo começa na data de intimação ou de lavratura da ata de habilitação/inabilitação (ou da ata de julgamento, se a habilitação veio antes). As contrarrazões têm o mesmo prazo. O Decreto 10.024/2019 não vale mais para licitação nova.',
+      [b('l14133', 'art. 165, I e § 1º, I'), b('in73', 'art. 40, § 1º')]),
     p('prazo-contrarrazao', 'prazos', 'Qual o prazo para apresentar contrarrazões?',
       'O mesmo prazo do recurso: 3 dias úteis. Ele começa na data da intimação pessoal ou da divulgação da interposição do recurso.',
       [b('l14133', 'art. 165, § 4º')]),
@@ -58,8 +59,8 @@
       'O prazo é o do edital. Ele pode ser prorrogado uma vez, por igual período, se você pedir durante o prazo e com justificativa aceita pela Administração. Recusar sem justificativa é tratado como descumprimento total e pode gerar sanção.',
       [b('l14133', 'art. 90, § 1º e § 5º')]),
     p('prazo-antigo-10024', 'prazos', 'O pregão é da lei antiga (10.520/Decreto 10.024). Os prazos mudam?',
-      'No pregão federal regido pelo Decreto 10.024/2019: esclarecimento e impugnação até 3 dias úteis antes da abertura, com resposta em até 2 dias úteis; intenção de recurso imediata e 3 dias para as razões, com igual prazo para contrarrazões. Confira no edital qual lei rege a compra.',
-      [b('d10024', 'arts. 23, 24 e 44')]),
+      'A Lei 10.520/2002 foi revogada em 30/12/2023 e, com ela, perdeu a base o Decreto 10.024/2019; licitação nova segue a Lei 14.133 (recurso no art. 165, impugnação no art. 164). As regras antigas só valem para pregão aberto pela lei antiga antes dessa data e para o contrato que saiu dele, até o fim. Nesse caso, no pregão federal regido pelo Decreto 10.024/2019: esclarecimento e impugnação até 3 dias úteis antes da abertura, com resposta em até 2 dias úteis; intenção de recurso imediata e 3 dias para as razões, com igual prazo para contrarrazões. Confira no edital qual lei rege a compra.',
+      [b('d10024', 'arts. 23, 24 e 44'), b('l14133', 'arts. 190, 191 e 193, II')]),
 
     // ---------- Esclarecimento e impugnação ----------
     p('quem-impugna', 'pedidos', 'Quem pode impugnar ou pedir esclarecimento?',
@@ -73,7 +74,7 @@
       [b('l14133', 'art. 164, parágrafo único')]),
     p('impugnacao-suspende', 'pedidos', 'A impugnação adia a licitação?',
       'Não automaticamente. A lei não dá efeito suspensivo à impugnação; o edital costuma dizer o mesmo. Se a impugnação for acolhida e a mudança afetar as propostas, o edital deve ser republicado com novo prazo. Prepare-se como se a data estivesse mantida.',
-      [b('l14133', 'arts. 55, § 1º, e 164'), b('d10024', 'art. 24, § 1º (pregão da lei antiga)')]),
+      [b('l14133', 'arts. 55, § 1º, e 164'), b('in73', 'art. 16, § 2º')]),
     p('o-que-impugnar', 'pedidos', 'O que costuma ser motivo de impugnação?',
       'Exigências que restringem a competição sem justificativa: marca sem motivo técnico, atestado com quantidade acima de 50% da parcela relevante, limite de tempo ou local no atestado, índices contábeis sem justificativa, exigência de faturamento mínimo, prazo de entrega impossível. Cite a cláusula e o artigo.',
       [b('l14133', 'arts. 9º, 41, 67, §§ 1º e 2º, e 69, § 2º')]),
@@ -223,6 +224,8 @@
 
   // Filtro por lei: o pregão federal da lei antiga (Decreto 10.024) responde à Lei 10.520; o resto é da Lei 14.133.
   const leiDaPergunta = (q) => (q.bases.some((x) => x.norma.startsWith('Decreto 10.024')) ? '10520' : '14133');
+  // Pergunta que cita lei revogada (8.666, 10.520, Decreto 10.024) ou "lei antiga": só aí a base da lei antiga entra na Plena.
+  const perguntaDeLeiAntiga = (t) => /\b(8\.?666|10\.?520|10\.?024|lei antiga|lei velha)/.test(normalizar(t));
   const normalizar = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   // Busca por palavras (todas precisam aparecer em pergunta, resposta ou dispositivo), opcionalmente numa categoria.
   function buscarPerguntas(termo, categoria) {
@@ -388,7 +391,7 @@
     return { texto, faltando };
   }
 
-  const api = { REVISAO_JURIDICA, AVISO, ADVOGADO, leiDaPergunta, CATEGORIAS, PERGUNTAS, buscarPerguntas, normalizar, ROTULOS, MODELOS, obterModelo, preencherModelo };
+  const api = { REVISAO_JURIDICA, AVISO, ADVOGADO, leiDaPergunta, perguntaDeLeiAntiga, CATEGORIAS, PERGUNTAS, buscarPerguntas, normalizar, ROTULOS, MODELOS, obterModelo, preencherModelo };
   global.JuridicoBase = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
