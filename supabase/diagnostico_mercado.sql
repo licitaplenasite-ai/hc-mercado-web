@@ -4,8 +4,9 @@
 --   diagnostico_ramos       conjuntos de termos/exclusões por ramo ("cfg por ramo"), para reaproveitar;
 --   diagnosticos_mercado    histórico dos diagnósticos gerados (empresa, data, resumo JSON) para reabrir.
 -- Sem estas tabelas a página funciona igual: não salva o histórico (avisa) e guarda os ramos no navegador.
--- Os números vêm de leituras indexadas feitas pela rota /api/diagnostico-mercado com a chave de serviço; nenhuma
--- função nova de agregação foi necessária.
+-- Contratos, editais e preços: leituras indexadas por UF feitas pela rota com a chave de serviço. Atas, vigentes e PCA:
+-- função diagnostico_prospeccao (abaixo), que lê a cópia estreita prospeccao_busca (a leitura direta em prospeccao_itens
+-- estourava o tempo em produção, 01/12). Índices novos em supabase/diagnostico_mercado_indices.sql (concurrently).
 --
 -- LGPD: base legal = legítimo interesse do controlador (art. 7º, IX, Lei 13.709/2018) para prospecção comercial
 -- B2B da própria assessoria. Os dados são públicos (PNCP, Compras.gov.br e base aberta de CNPJ da Receita) e de
@@ -79,9 +80,46 @@ drop trigger if exists diagnosticos_mercado_reter on public.diagnosticos_mercado
 create trigger diagnosticos_mercado_reter after insert on public.diagnosticos_mercado
   for each statement execute function public.diagnosticos_mercado_reter();
 
--- ----------------------------------------------------------------------------------------------------------------
--- Nota de índices (NÃO roda aqui; só se a rota avisar "a busca no Brasil inteiro demorou demais" com frequência).
--- Em produção, um por vez e fora de transação:
---   create index concurrently if not exists comprasgov_resultados_uf_data_idx on public.comprasgov_resultados (uf, data_resultado desc);
---   create index concurrently if not exists oportunidades_abertas_uf_encerramento_idx on public.oportunidades_abertas (uf, encerramento);
--- ----------------------------------------------------------------------------------------------------------------
+-- Atas, contratos vigentes e PCA do diagnóstico: a mesma busca da tela Prospecção (buscar_prospeccao), só que para o dono
+-- (admin_planos_autorizado, com 2 fatores), com várias UFs de uma vez (p_ufs nulo = Brasil) e sem os três níveis.
+-- Filtra na cópia estreita prospeccao_busca (index-only em (tipo, uf, data_ref) include texto) e só lê de
+-- prospeccao_itens as até p_limite linhas devolvidas, pelo id. Frase = todas as palavras dela no texto; frases somam (or).
+-- Enquanto a carga da cópia não terminou (sem prospeccao_busca_pronta), filtra em prospeccao_itens.busca.
+create or replace function public.diagnostico_prospeccao(p_tipo text, p_ufs text[], p_de date, p_ate date, p_frases jsonb, p_limite integer default 600)
+returns setof public.prospeccao_itens
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  f jsonb; w text;
+  pronta boolean := exists (select 1 from public.dados_robo where chave = 'prospeccao_busca_pronta');
+begin
+  if not public.admin_planos_autorizado() then raise exception 'Acesso não autorizado' using errcode = '42501'; end if;
+  if p_tipo is null or p_tipo not in ('pca', 'ata', 'contrato') or p_de is null or p_limite is null or p_limite not between 1 and 1000
+     or (p_ufs is not null and (cardinality(p_ufs) not between 1 and 27 or exists (select 1 from unnest(p_ufs) u where u !~ '^[A-Z]{2}$')))
+     or jsonb_typeof(p_frases) is distinct from 'array' or jsonb_array_length(p_frases) not between 1 and 8 then
+    raise exception 'diagnostico_prospeccao: parâmetros inválidos' using errcode = '22023';
+  end if;
+  for f in select value from jsonb_array_elements(p_frases) loop
+    if jsonb_typeof(f) <> 'array' or jsonb_array_length(f) not between 1 and 5 then raise exception 'diagnostico_prospeccao: frase inválida' using errcode = '22023'; end if;
+    for w in select value from jsonb_array_elements_text(f) loop
+      if w !~ '^[a-z0-9]+$' or length(w) not between 2 and 300 then raise exception 'diagnostico_prospeccao: palavra inválida' using errcode = '22023'; end if;
+    end loop;
+  end loop;
+  if pronta then
+    return query select p.* from public.prospeccao_itens p join (
+      select b.id, b.data_ref, b.valor_total from public.prospeccao_busca b
+      where b.tipo = p_tipo and b.data_ref >= p_de and (p_ate is null or b.data_ref <= p_ate) and (p_ufs is null or b.uf = any (p_ufs))
+        and exists (select 1 from jsonb_array_elements(p_frases) fr
+                    where not exists (select 1 from jsonb_array_elements_text(fr) pa where strpos(b.texto, pa) = 0))
+      order by b.data_ref, b.valor_total desc nulls last limit p_limite) s on s.id = p.id
+    order by s.data_ref, s.valor_total desc nulls last;
+  else
+    return query select p.* from public.prospeccao_itens p
+      where p.tipo = p_tipo and p.data_ref >= p_de and (p_ate is null or p.data_ref <= p_ate) and (p_ufs is null or p.uf = any (p_ufs))
+        and exists (select 1 from jsonb_array_elements(p_frases) fr
+                    where not exists (select 1 from jsonb_array_elements_text(fr) pa where strpos(p.busca, pa) = 0))
+      order by p.data_ref, p.valor_total desc nulls last limit p_limite;
+  end if;
+end;
+$$;
+revoke all on function public.diagnostico_prospeccao(text, text[], date, date, jsonb, integer) from public, anon;
+grant execute on function public.diagnostico_prospeccao(text, text[], date, date, jsonb, integer) to authenticated;

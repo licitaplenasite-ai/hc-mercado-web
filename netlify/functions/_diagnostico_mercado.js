@@ -21,6 +21,8 @@ const CNPJ_ATA_NACIONAL = new Set(["00394494000136"]);
 // Ruído que nunca é mercado, em qualquer ramo (texto já normalizado, sem acento).
 const RUIDO_CENTRAL = ["tornado sem efeito", "torna sem efeito", "anulacao do", "revogacao do"];
 const MESES = new Set([6, 12, 24]);
+// Contratos, editais e preços são lidos uma vez por UF (3 x UFs subrequisições, teto de 50 no Cloudflare grátis).
+const MAX_UFS = 10;
 const DIA = 864e5;
 const MAX_LINHAS = { contratos: 300, atas: 200, editais: 150, fornecedores: 150, precos: 200, pca: 200 };
 
@@ -63,6 +65,7 @@ function validarPedido(b = {}) {
   // Sem lista: UF da empresa + vizinhas (padrão da tela).
   if (!ufs.length) ufs = ufsPadrao(String(b.uf || "").toUpperCase());
   if (!ufs.length) return { erro: "Escolha pelo menos uma UF." };
+  if (ufs.length > MAX_UFS) return { erro: `Escolha no máximo ${MAX_UFS} UFs (cada UF é uma leitura no banco).` };
   const meses = Number(b.meses || 12);
   if (!MESES.has(meses)) return { erro: "Período: 6, 12 ou 24 meses." };
   const nomeRamo = String(b.ramo || "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -84,7 +87,7 @@ const ouBusca = (termos) => `(${termos.map((t) => `busca.like."*${padraoBusca(t)
 const inUfs = (ufs) => `in.(${ufs.join(",")})`;
 
 const SEL_CONTRATO = "numero_controle_pncp,objeto,uf,cnpj_fornecedor,data_assinatura,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,fornecedor:dado->>nomeFornecedor,valor:dado->>valor";
-const SEL_EDITAL = "chave,numero_controle_pncp,objeto,uf,publicacao,encerramento,fim:dado->>encerramento,orgao:dado->>orgao,municipio:dado->>municipio,valor:dado->>valorTotalEstimado,link_oficial:dado->>linkOficial,link_edital:dado->>linkEdital,link_origem:dado->>linkSistemaOrigem,fonte:dado->>fonte";
+const SEL_EDITAL = "chave,numero_controle_pncp,objeto,uf,publicacao,encerramento,fim:dado->>encerramento,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,valor:dado->>valorTotalEstimado,link_oficial:dado->>linkOficial,link_edital:dado->>linkEdital,link_origem:dado->>linkSistemaOrigem,fonte:dado->>fonte";
 const SEL_PROSPECCAO = "id,tipo,uf,orgao_cnpj,orgao_nome,municipio,objeto,descricao,quantidade,valor_unitario,valor_total,data_inicio,data_ref,fornecedor_cnpj,fornecedor_nome,link";
 const SEL_PRECO = "chave,descricao_item,uf,cnpj_fornecedor,data_resultado,numero_controle_pncp,fornecedor:dado->fornecedor->>nome,unidade:dado->item->>unidadeMedida,valor_unit:dado->resultado->>valorUnitarioHomologado,qtd:dado->resultado->>quantidadeHomologada,cnpj_orgao:dado->compra->>cnpjOrgao";
 const LIMITES = { contratos: 1500, editais: 800, prospeccao: 600, precos: 600, vendas: 200 };
@@ -108,6 +111,9 @@ function consultas(f, agora = Date.now()) {
     atas: (ufs) => pi("ata", ufs),
     vigentes: (ufs) => pi("contrato", ufs),
     pca: (ufs) => pi("pca", ufs, hojeBrasilia(agora, 400)),
+    // RPC diagnostico_prospeccao (supabase/diagnostico_mercado.sql): mesma busca, lida na cópia estreita prospeccao_busca.
+    prospeccaoRpc: (tipo, ufs, frases) => ({ caminho: `rpc/diagnostico_prospeccao?select=${SEL_PROSPECCAO}`,
+      corpo: { p_tipo: tipo, p_ufs: ufs, p_de: hoje, p_ate: tipo === "pca" ? hojeBrasilia(agora, 400) : null, p_frases: frases, p_limite: LIMITES.prospeccao } }),
     precos: (ufs) => q("comprasgov_resultados", comUf({ select: SEL_PRECO, data_resultado: `gte.${corte}`, or: ouIlike("descricao_item", f.termos), order: "data_resultado.desc", limit: String(LIMITES.precos) }, ufs)),
     vendasContratos: () => q("contratos", { select: SEL_CONTRATO, cnpj_fornecedor: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
     vendasHistorico: () => q("historico_contratos_fornecedor", { select: "numero_controle_pncp,orgao_nome,orgao_cnpj,municipio,uf,objeto,valor_global,data_assinatura,vigencia_fim,link_pncp", fornecedor_ni: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
@@ -129,12 +135,16 @@ function extenso(v) {
 const brl = (v) => num(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 // ---------- Classificação e normalização ----------
+// Texto comparável: sem acento, minúsculo e sem pontuação, com espaço nas pontas. Termos e exclusões passam pela mesma
+// regra, então "combustíveis" exclui "COMBUSTIVEIS" e "pallets-plásticos" exclui "pallets plásticos" (trecho, não palavra).
+const comparavel = (s) => ` ${normalizar(s).replace(/[^a-z0-9]+/g, " ").trim()} `;
+const trecho = (s) => comparavel(s).trim();
 function classificador(f) {
-  const termos = f.termos.map((t) => [t, normalizar(t)]);
-  const fora = [...RUIDO_CENTRAL, ...f.exclusoes.map(normalizar)];
+  const termos = f.termos.map((t) => [t, trecho(t)]);
+  const fora = [...RUIDO_CENTRAL, ...f.exclusoes].map(trecho).filter(Boolean);
   return (texto) => {
-    const n = normalizar(texto);
-    if (!n || fora.some((e) => n.includes(e))) return null;
+    const n = comparavel(texto);
+    if (!n.trim() || fora.some((e) => n.includes(e))) return null;
     return termos.find(([, t]) => n.includes(t))?.[0] || null;
   };
 }
@@ -176,22 +186,31 @@ function contratosNormalizados(linhas, cat) {
   return saida;
 }
 
-// Edital republicado (mesmo órgão, mesmo objeto e mesmo valor) aparece duas vezes: fica o de prazo mais novo.
+// Edital repetido: republicado no PNCP ou o mesmo edital copiado por outra fonte (Portal de Compras Públicas etc.).
+// Chave: órgão + objeto (80 primeiros caracteres, sem acento e sem o prefixo "[Portal ...]") + valor + dia do prazo.
+// Órgão = CNPJ quando a linha tem; senão (cópias fora do PNCP sem CNPJ) UF + município. Cada linha gera as duas chaves
+// que puder, e basta uma bater. Fica a linha do PNCP (link /app/editais); entre iguais, a de prazo mais novo.
+const objetoChave = (o) => trecho(String(o || "").replace(/^\s*\[[^\]]*\]\s*/, "")).slice(0, 80);
 function editaisNormalizados(linhas, cat, hoje) {
-  const porChave = new Map();
+  const linhasFinais = [], indice = new Map();
   for (const x of linhas || []) {
     const c = cat(x.objeto);
     const fim = prazoManaus(x.fim) || prazoManaus(x.encerramento);
     if (!c || !fim || fim.slice(0, 10) < hoje) continue;
-    const cnpjOrgao = digitos(x.numero_controle_pncp).slice(0, 14);
+    const cnpjOrgao = digitos(x.numero_controle_pncp).slice(0, 14) || digitos(x.cnpj_orgao);
     const valor = num(x.valor);
     const r = { fim, orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), cat: c, obj: titulo(x.objeto), valor,
-      link: linkPncp(x.numero_controle_pncp, "editais") || linkHttps(x.link_oficial, x.link_edital, x.link_origem), fonte: x.fonte || (x.numero_controle_pncp ? "PNCP" : null) };
-    const chave = `${cnpjOrgao || normalizar(x.orgao)}|${normalizar(x.objeto).slice(0, 120)}|${valor}`;
-    const atual = porChave.get(chave);
-    if (!atual || r.fim > atual.fim) porChave.set(chave, r);
+      link: linkPncp(x.numero_controle_pncp, "editais") || linkHttps(x.link_oficial, x.link_edital, x.link_origem), fonte: x.fonte || (x.numero_controle_pncp ? "PNCP" : null),
+      pncp: Boolean(linkPncp(x.numero_controle_pncp, "editais")) };
+    const resto = `${objetoChave(x.objeto)}|${valor}|${fim.slice(0, 10)}`;
+    const chaves = [cnpjOrgao && `c:${cnpjOrgao}|${resto}`, x.municipio && `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${resto}`].filter(Boolean);
+    const achado = chaves.map((k) => indice.get(k)).find((i) => i !== undefined);
+    if (achado === undefined) { chaves.forEach((k) => indice.set(k, linhasFinais.length)); linhasFinais.push(r); continue; }
+    const atual = linhasFinais[achado];
+    if (r.pncp > atual.pncp || (r.pncp === atual.pncp && r.fim > atual.fim)) linhasFinais[achado] = r;
+    chaves.forEach((k) => indice.set(k, achado));
   }
-  return [...porChave.values()];
+  return linhasFinais.map(({ pncp, ...r }) => r);
 }
 
 function prospeccaoNormalizada(linhas, cat) {
@@ -256,6 +275,8 @@ function vendasDaEmpresa(contratos, historico, totalResultados, agora = Date.now
 function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cadastro = null, avisos = [] }) {
   const { hoje } = consultas(filtro, agora);
   avisos = [...(filtro.avisosTermos || []), ...avisos];
+  // "brasil" = leitura nacional deu certo; "ufs" = o número "nacional" soma só as UFs consultadas.
+  const escopo = { contratos: brutos.escopo?.contratos || "brasil", editais: brutos.escopo?.editais || "brasil" };
   const FOCO = new Set(filtro.ufs);
   const cat = classificador(filtro);
   const foco = (r) => FOCO.has(r.uf);
@@ -320,8 +341,13 @@ function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cada
     pca_interno: { interno: true, ano: Number(ano) + 1, ...blocoPca(PCA_INTERNO) },
     precos: { stats: precosStats, itens: PR.slice(0, 40).map((p) => [p.item, p.unidade, p.unit, p.qtd, p.forn, p.uf, p.data, p.link, p.fonte]) },
     atas_lista: atasF.slice(0, 20).map((r) => [r.orgao, r.uf, r.obj, r.forn, r.unit, r.ref, r.link]),
-    empresa, cadastro, avisos,
+    empresa, cadastro, avisos, escopo,
   };
+  // Um contrato só com mais da metade do total puxa a manchete: o dono precisa saber antes de usar o número.
+  const maior = [...CT].sort((a, b) => b.valor - a.valor)[0];
+  if (maior && R.ct12[1] > 0 && maior.valor / R.ct12[1] > 0.5) {
+    R.avisos.push(`Um único contrato é ${Math.round((maior.valor / R.ct12[1]) * 100)}% do total (${maior.orgao}, ${extenso(maior.valor)}): a manchete fica puxada por ele.`);
+  }
   R.textos = textosPadrao(R);
   // Planilha: listas cortadas no topo N (resposta pequena, ~300 KB no máximo); os totais acima contam tudo.
   const topo = (l, k) => l.slice(0, MAX_LINHAS[k]);
@@ -352,7 +378,7 @@ function textosPadrao(R) {
   else if (R.pca.total[0]) achados.push(`Os planos de contratação (PCA) trazem <b>${R.pca.total[0]} compra(s) planejada(s)</b> em ${ufs}${R.pca.total[1] ? `, ${extenso(R.pca.total[1])}` : ""}.`);
   return {
     headline: `${extenso(R.ct12[1])} em contratos públicos de ${R.ramo} em ${meses}`,
-    numeros: [[extenso(R.ct12[1]), `em ${R.ct12[0]} contratos no Brasil (${meses})`], [extenso(R.ct12_foco[1]), `em ${R.ct12_foco[0]} contratos em ${ufs}`],
+    numeros: [[extenso(R.ct12[1]), `em ${R.ct12[0]} contratos ${R.escopo?.contratos === "ufs" ? "nas UFs consultadas" : "no Brasil"} (${meses})`], [extenso(R.ct12_foco[1]), `em ${R.ct12_foco[0]} contratos em ${ufs}`],
       [String(R.ed[0]), `editais abertos agora (${R.ed_foco[0]} em ${ufs})`]],
     achados: achados.slice(0, 4), leitura: [], origem: "calculado",
   };
@@ -544,7 +570,7 @@ function amostraObjetos(linhas, max = 40) {
 }
 
 module.exports = {
-  UFS, VIZINHOS, CNPJ_ATA_NACIONAL, LIMITES, cnpjValido, ufsPadrao, validarPedido, consultas, padraoIlike, padraoBusca, extenso, brl, normalizar,
+  UFS, VIZINHOS, CNPJ_ATA_NACIONAL, LIMITES, MAX_UFS, comparavel, cnpjValido, ufsPadrao, validarPedido, consultas, padraoIlike, padraoBusca, extenso, brl, normalizar,
   classificador, contratosNormalizados, editaisNormalizados, prospeccaoNormalizada, precosNormalizados, vendasDaEmpresa, montarResumo, textosPadrao,
   valoresCitados, valoresDinheiro, validarValoresIA, limparLinksEmail, variantesIlike, cnaeGarantia, ofertasRadar, qualificar, mensagensIA, lerJsonIA, filtrarSugestoesRuido, amostraObjetos, linkPncp, hojeBrasilia,
 };

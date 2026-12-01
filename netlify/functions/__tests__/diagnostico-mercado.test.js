@@ -53,7 +53,7 @@ test("montarResumo: dedup de credenciamento e de edital republicado, ata naciona
     ],
     editais: [
       { numero_controle_pncp: "04312401000101-1-000010/2026", objeto: "Caldeira a gás", uf: "AM", encerramento: "2026-12-10", fim: "2026-12-10T09:00:00", orgao: "Órgão A", valor: "300000" },
-      { numero_controle_pncp: "04312401000101-1-000011/2026", objeto: "Caldeira a gás", uf: "AM", encerramento: "2026-12-15", fim: "2026-12-15T10:00:00", orgao: "Órgão A", valor: "300000" }, // republicado
+      { numero_controle_pncp: "04312401000101-1-000011/2026", objeto: "Caldeira a gás", uf: "AM", encerramento: "2026-12-10", fim: "2026-12-10T10:00:00", orgao: "Órgão A", valor: "300000" }, // republicado no mesmo dia
       { numero_controle_pncp: "00394494000136-1-000020/2026", objeto: "Lenha", uf: "AM", encerramento: "2026-12-20", fim: "2026-12-20", orgao: "Ministério da Justiça", valor: "10" },
       { numero_controle_pncp: null, objeto: "Caldeira municipal", uf: "PA", encerramento: "2026-11-01", orgao: "Velho", valor: "1" }, // vencido
       { numero_controle_pncp: null, objeto: "Lenha para caldeira", uf: "PA", encerramento: "2026-12-12", orgao: "Fonte própria", link_oficial: "https://portal.exemplo/edital", valor: null },
@@ -80,8 +80,8 @@ test("montarResumo: dedup de credenciamento e de edital republicado, ata naciona
   assert.equal(R.ed[0], 3);
   assert.equal(R.editais.filter((e) => e[1] === "Órgão A").length, 1);
   const ed1 = R.editais.find((e) => e[1] === "Órgão A");
-  assert.equal(R.editais[0][1], "Fonte própria", "foco primeiro, depois o prazo mais curto");
-  assert.equal(ed1[0], "2026-12-15T09:00", "10:00 em Brasília = 09:00 em Manaus");
+  assert.deepEqual(R.editais.map((e) => e[1]).slice(0, 2), ["Órgão A", "Fonte própria"], "foco primeiro, depois o prazo mais curto");
+  assert.equal(ed1[0], "2026-12-10T09:00", "10:00 em Brasília = 09:00 em Manaus");
   assert.equal(ed1[7], "https://pncp.gov.br/app/editais/04312401000101/2026/11");
   assert.equal(R.editais.find((e) => e[1] === "Ministério da Justiça")[3], "BR");
   assert.equal(R.editais.find((e) => e[1] === "Fonte própria")[7], "https://portal.exemplo/edital");
@@ -308,4 +308,84 @@ test("links do e-mail: domínio parecido com o PNCP, wa.me e e-mail somem; valor
   assert.match(t, /Edital: https:\/\/pncp\.gov\.br\/app\/editais\/04312401000101\/2026\/10\./);
   assert.doesNotMatch(t, /golpe|wa\.me/);
   assert.match(t, /R\$ 1\.461\.950 da Caldeiras S\.A\./);
+});
+
+// ---------- Teste em produção 01/12 (BIOSTEAM) ----------
+test("editais: mesma licitação no PNCP e copiada por outra fonte conta uma vez (fica a do PNCP)", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "minicarregadeira|lenha de eucalipto", ufs: ["PR", "SC"] });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [
+    { numero_controle_pncp: "75771477000170-1-000123/2026", objeto: "Aquisição de minicarregadeira", uf: "PR", municipio: "Londrina", encerramento: "2026-12-12", fim: "2026-12-12T09:00:00", orgao: "MUNICIPIO DE LONDRINA", valor: "450000" },
+    { chave: "pcp:1", numero_controle_pncp: null, objeto: "[Portal de Compras Públicas] AQUISIÇÃO DE MINICARREGADEIRA", uf: "PR", municipio: "LONDRINA", encerramento: "2026-12-12", fim: "2026-12-12T08:30:00", orgao: "Prefeitura Municipal de Londrina", valor: "450000", link_oficial: "https://www.portaldecompraspublicas.com.br/x" },
+    { numero_controle_pncp: "83102772000161-1-000045/2026", objeto: "Lenha de eucalipto", uf: "SC", municipio: "Botuverá", encerramento: "2026-12-15", fim: "2026-12-15T14:00:00", orgao: "MUNICIPIO DE BOTUVERA", valor: "38000" },
+    { chave: "pcp:2", numero_controle_pncp: null, cnpj_orgao: "83.102.772/0001-61", objeto: "[Portal de Compras Públicas] Lenha de eucalipto", uf: "SC", municipio: "", encerramento: "2026-12-15", fim: "2026-12-15T14:00:00", orgao: "Prefeitura de Botuverá", valor: "38000", link_oficial: "https://www.portaldecompraspublicas.com.br/y" },
+    { numero_controle_pncp: "83102772000161-1-000050/2026", objeto: "Lenha de eucalipto", uf: "SC", municipio: "Botuverá", encerramento: "2026-12-20", fim: "2026-12-20T14:00:00", orgao: "MUNICIPIO DE BOTUVERA", valor: "38000" },
+  ] } });
+  assert.equal(resumo.ed[0], 3, "Londrina 1, Botuverá 1 + o de outra data");
+  assert.ok(resumo.editais.every((e) => /pncp\.gov\.br\/app\/editais\//.test(e[7])), "fica sempre a linha do PNCP");
+});
+
+test("exclusões: trecho do texto sem acento, caixa ou pontuação", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "pallets|abastecimento|minicarregadeira", exclusoes: "garfo|minicarregadeira|abastecimento de combustiveis", ufs: ["SP"] });
+  const c = D.classificador(f);
+  assert.equal(c("Garfo para pallets"), null);
+  assert.equal(c("Gerenciamento de ABASTECIMENTO DE COMBUSTÍVEIS da frota"), null);
+  assert.equal(c("Locação de mini-carregadeira e MINICARREGADEIRA"), null);
+  assert.equal(c("Coleta de pallets de madeira usados"), "pallets");
+  assert.equal(D.classificador(D.validarPedido({ cnpj: CNPJ, termos: "pallets", exclusoes: "pallets plásticos", ufs: ["SP"] }))("PALLETS-PLASTICOS (PBR)"), null);
+});
+
+test("contrato único acima de 50% do total vira aviso", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["SP"] });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [
+    contrato(1, { uf: "SP", orgao: "Universidade de São Paulo", valor: "35000000" }), contrato(2, { valor: "1000000", data_assinatura: "2026-05-01" }),
+  ] } });
+  assert.ok(resumo.avisos.some((a) => /97% do total \(Universidade de São Paulo, R\$ 35 milhões\)/.test(a)), resumo.avisos.join(" / "));
+  const equilibrado = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [contrato(1, { valor: "100" }), contrato(2, { valor: "100", data_assinatura: "2026-05-01" })] } });
+  assert.ok(!equilibrado.resumo.avisos.some((a) => /único contrato/.test(a)));
+  assert.match(D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: D.UFS }).erro, /no máximo 10 UFs/);
+});
+
+test("gerar: uma leitura por UF; nacional que cai vira 'UFs consultadas'; atas pela RPC com a sessão do dono", async () => {
+  const pedidos = [];
+  const token = jwt({ aal: "aal2" });
+  const fetchImpl = async (url, opcoes = {}) => {
+    const u = decodeURIComponent(String(url));
+    pedidos.push({ u, metodo: opcoes.method || "GET", auth: opcoes.headers?.Authorization });
+    const ok = (corpo) => ({ ok: true, status: 200, json: async () => corpo, headers: { get: () => "0-0/0" } });
+    if (/\/admins\?/.test(u)) return ok([{ role: "owner" }]);
+    if (/rpc\/diagnostico_prospeccao/.test(u)) return ok(JSON.parse(opcoes.body).p_tipo === "ata" ? [{ id: "ata:1", tipo: "ata", uf: "SC", orgao_nome: "IFSC", objeto: "Caldeira", data_ref: "2027-01-01", valor_total: 10, link: "https://pncp.gov.br/app/atas/1" }] : []);
+    if (/\/contratos\?.*cnpj_fornecedor=eq/.test(u)) return ok([]);
+    if (/\/contratos\?/.test(u)) {
+      if (!/uf=in/.test(u)) return { ok: false, status: 500 };
+      if (/uf=in\.\(SC\)/.test(u)) return { ok: false, status: 503 };
+      const uf = /uf=in\.\((\w\w)\)/.exec(u)[1];
+      return ok([contrato(uf === "PR" ? 1 : 2, { uf, valor: uf === "PR" ? "100" : "300", data_assinatura: uf === "PR" ? "2026-06-01" : "2026-07-01" })]);
+    }
+    return ok([]);
+  };
+  const r = await H.tratar(evento(token, { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["PR", "SC", "SP"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  assert.equal(r.statusCode, 200, r.body);
+  const j = JSON.parse(r.body);
+  assert.deepEqual(j.resumo.ct12, [2, 400]);
+  assert.equal(j.resumo.escopo.contratos, "ufs");
+  assert.match(j.resumo.textos.numeros[0][1], /nas UFs consultadas/);
+  assert.ok(j.resumo.avisos.some((a) => /Contratos: não foi possível ler SC agora; o resto das UFs entrou/.test(a)));
+  assert.equal(pedidos.filter((p) => /\/contratos\?.*uf=in\.\(\w\w\)/.test(p.u)).length, 3, "uma leitura de contratos por UF");
+  const rpc = pedidos.filter((p) => /rpc\/diagnostico_prospeccao/.test(p.u));
+  assert.equal(rpc.length, 4, "atas Brasil + atas foco + vigentes + PCA");
+  assert.ok(rpc.every((p) => p.metodo === "POST" && p.auth === `Bearer ${token}`), "RPC vai com a sessão do dono, não com a chave de serviço");
+  assert.equal(j.resumo.atas, 1);
+});
+
+test("gerar: sem a RPC no banco, atas/vigentes/PCA voltam à leitura direta e avisam", async () => {
+  const fetchImpl = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+    if (/rpc\/diagnostico_prospeccao/.test(u)) return { ok: false, status: 404 };
+    return { ok: true, json: async () => [], headers: { get: () => "0-0/0" } };
+  };
+  const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["SP"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  const j = JSON.parse(r.body);
+  assert.equal(r.statusCode, 200);
+  assert.equal(j.resumo.avisos.filter((a) => /diagnostico_prospeccao/.test(a)).length, 1);
 });

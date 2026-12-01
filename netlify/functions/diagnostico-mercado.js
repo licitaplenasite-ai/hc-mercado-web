@@ -24,8 +24,9 @@
 //     Todo valor em reais citado pela IA precisa existir num campo de dinheiro do resumo (validarValoresIA); senão 422.
 //     No e-mail, link que não é de edital do resumo é apagado do texto.
 // Ritmo: "gerar" até LIMITE_GERAR_POR_MINUTO por minuto e "ia" até LIMITE_IA_POR_MINUTO (contador de _auth.js).
-// Orçamento: gerar faz até ~16 subrequisições (login 1, admins 1, 6 leituras com reserva por UF, vendas 3, Receita 0-2).
-const { cabecalhosPadrao, exigirUsuarioLogado, limitarContaPorMinuto, SUPABASE_URL } = require("./_auth");
+// Orçamento: gerar faz 2 + 3 x UFs + 4 + 3 + 0-2 subrequisições (até 10 UFs: < 45, dentro dos 50 do Cloudflare grátis).
+const { cabecalhosPadrao, exigirUsuarioLogado, limitarContaPorMinuto, SUPABASE_URL, SUPABASE_ANON_KEY } = require("./_auth");
+const P = require("./prospeccao");
 const { responderComFallback, haProvedorConfigurado } = require("./_ia_provedores");
 const A = require("./_analise_cnpj");
 const D = require("./_diagnostico_mercado");
@@ -82,12 +83,45 @@ async function cadastroDaEmpresa(cnpj, { chave, fetchImpl }) {
   try { return await A.buscarCadastro(fetchImpl, cnpj, 8000); } catch (e) { console.warn("diagnostico-mercado: Receita", e.message); return null; }
 }
 
-// Nacional primeiro; se estourar o tempo (tabela grande), as mesmas condições só nas UFs escolhidas.
-async function nacionalOuFoco(montar, ufs, ler, nome, avisos) {
-  try { return await ler(montar(null)); } catch (e) {
-    console.warn(`diagnostico-mercado: ${nome} nacional`, e.message);
-    avisos.push(`${nome}: a busca no Brasil inteiro demorou demais; o número nacional considera só as UFs escolhidas.`);
-    return ler(montar(ufs));
+// Leituras (padrões de URL e índice que serve cada uma: supabase/diagnostico_mercado_indices.sql).
+// Contratos, editais e preços: uma leitura por UF, em paralelo (uf=in.(XX) usa o índice de UF/data), e uma tentativa
+// nacional mais curta só para o número "Brasil" de contratos e editais. Se a nacional cair, o número vira "UFs consultadas".
+const TIMEOUT_NACIONAL_MS = 7000;
+async function porUf(montar, ufs, ler, nome, avisos) {
+  const lidas = await Promise.allSettled(ufs.map((uf) => ler(montar([uf]))));
+  const falhas = ufs.filter((_, i) => lidas[i].status === "rejected");
+  if (falhas.length) {
+    lidas.filter((l) => l.status === "rejected").forEach((l) => console.warn(`diagnostico-mercado: ${nome}`, l.reason?.message));
+    avisos.push(`${nome}: não foi possível ler ${falhas.join(", ")} agora; ${falhas.length === ufs.length ? "a seção sai sem esses dados" : "o resto das UFs entrou"}.`);
+  }
+  return lidas.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+}
+const unir = (chave, ...listas) => [...new Map(listas.flat().map((l, i) => [l[chave] || `sem-chave-${i}`, l])).values()];
+async function nacionalEUfs(montar, ufs, ler, lerNacional, nome, chave, avisos) {
+  const [nacional, locais] = await Promise.all([lerNacional(montar(null)).catch((e) => { console.warn(`diagnostico-mercado: ${nome} nacional`, e.message); return null; }), porUf(montar, ufs, ler, nome, avisos)]);
+  if (!nacional) avisos.push(`${nome}: a busca no Brasil inteiro demorou demais; o número "Brasil" soma só as UFs consultadas.`);
+  return { linhas: unir(chave, nacional || [], locais), escopo: nacional ? "brasil" : "ufs" };
+}
+
+// Atas, vigentes e PCA: RPC diagnostico_prospeccao com a sessão do dono (lê a cópia estreita prospeccao_busca, que é
+// rápida). Sem a RPC no banco (SQL ainda não aplicado), lê prospeccao_itens direto nas UFs, como antes, e avisa.
+async function lerProspeccao(q, tipo, ufs, frases, { token, fetchImpl, chave, avisos, ufsFoco }) {
+  const { caminho, corpo } = q.prospeccaoRpc(tipo, ufs, frases);
+  try {
+    const r = await fetchImpl(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+      method: "POST", body: JSON.stringify(corpo), signal: globalThis.AbortSignal.timeout(TIMEOUT_MS),
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+    });
+    if (r.status === 404) throw Object.assign(new Error("RPC ausente"), { ausente: true });
+    if (!r.ok) throw new Error(`diagnostico_prospeccao HTTP ${r.status}`);
+    const linhas = await r.json();
+    if (!Array.isArray(linhas)) throw new Error("diagnostico_prospeccao resposta inválida");
+    return linhas;
+  } catch (e) {
+    if (!e.ausente) throw e;
+    if (!avisos.some((a) => /diagnostico_prospeccao/.test(a))) avisos.push("Atas, vigentes e PCA saíram pela leitura lenta: aplique supabase/diagnostico_mercado.sql (função diagnostico_prospeccao).");
+    const montar = { ata: q.atas, contrato: q.vigentes, pca: q.pca }[tipo];
+    return lerServico(montar(ufs || ufsFoco), { chave, fetchImpl });
   }
 }
 async function talvez(promessa, nome, avisos, padrao = []) {
@@ -98,24 +132,30 @@ async function talvez(promessa, nome, avisos, padrao = []) {
   }
 }
 
-async function gerar(filtro, { chave, fetchImpl, agora = Date.now() }) {
+async function gerar(filtro, { chave, fetchImpl, agora = Date.now(), token = "" }) {
   const q = D.consultas(filtro, agora);
   const ler = (c) => lerServico(c, { chave, fetchImpl });
+  const lerNacional = (c) => lerServico(c, { chave, fetchImpl, timeoutMs: TIMEOUT_NACIONAL_MS });
   const avisos = [];
-  const [contratos, editais, atas, vigentes, pca, precos, vc, vh, vr, cadastro] = await Promise.all([
-    talvez(nacionalOuFoco(q.contratos, filtro.ufs, ler, "Contratos", avisos), "Contratos", avisos),
-    talvez(nacionalOuFoco(q.editais, filtro.ufs, ler, "Editais abertos", avisos), "Editais abertos", avisos),
-    talvez(nacionalOuFoco(q.atas, filtro.ufs, ler, "Atas vigentes", avisos), "Atas vigentes", avisos),
-    talvez(ler(q.vigentes(filtro.ufs)), "Contratos vigentes", avisos),
-    talvez(ler(q.pca(filtro.ufs)), "PCA", avisos),
-    talvez(ler(q.precos(filtro.ufs)), "Preços pagos", avisos),
+  // Mesmas frases da tela Prospecção (palavras de cada termo, plural/singular), que a cópia estreita entende.
+  const frases = P.validar({ tipo: "ata", palavras: filtro.termos.join(","), dias: 365 }).frases;
+  const pr = (tipo, ufs, nome) => talvez(lerProspeccao(q, tipo, ufs, frases, { token, fetchImpl, chave, avisos, ufsFoco: filtro.ufs }), nome, avisos);
+  const [ct, ed, atasBr, atasFoco, vigentes, pca, precos, vc, vh, vr, cadastro] = await Promise.all([
+    nacionalEUfs(q.contratos, filtro.ufs, ler, lerNacional, "Contratos", "numero_controle_pncp", avisos),
+    nacionalEUfs(q.editais, filtro.ufs, ler, lerNacional, "Editais abertos", "chave", avisos),
+    pr("ata", null, "Atas vigentes (Brasil)"),
+    pr("ata", filtro.ufs, "Atas vigentes"),
+    pr("contrato", filtro.ufs, "Contratos vigentes"),
+    pr("pca", filtro.ufs, "PCA"),
+    porUf(q.precos, filtro.ufs, ler, "Preços pagos", avisos),
     talvez(ler(q.vendasContratos()), "Vendas da empresa", avisos, null),
     lerServico(q.vendasHistorico(), { chave, fetchImpl }).catch(() => []), // tabela da análise por CNPJ: opcional
     lerServico(q.vendasResultados(), { chave, fetchImpl, contar: true }).catch(() => null),
     cadastroDaEmpresa(filtro.cnpj, { chave, fetchImpl }),
   ]);
   const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
-  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos, editais, atas, vigentes, pca, precos }, agora, empresa,
+  const atas = unir("id", atasBr, atasFoco);
+  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas, vigentes, pca, precos, escopo: { contratos: ct.escopo, editais: ed.escopo } }, agora, empresa,
     cadastro: cadastro ? { razao_social: cadastro.razao_social, nome_fantasia: cadastro.nome_fantasia, cnpj: filtro.cnpj, uf: cadastro.uf, municipio: cadastro.municipio,
       porte: cadastro.porte, opcao_mei: cadastro.opcao_mei, data_abertura: cadastro.data_abertura, situacao: cadastro.situacao, cnae_principal: cadastro.cnae_principal } : null,
     avisos });
@@ -169,7 +209,8 @@ async function tratar(event, deps = {}) {
       if (!ritmo.ok) return resposta(headers, ritmo.status, { erro: ritmo.erro });
       const filtro = D.validarPedido(corpo);
       if (filtro.erro) return resposta(headers, 400, { erro: filtro.erro });
-      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora }));
+      const token = (event.headers?.authorization || event.headers?.Authorization || "").replace(/^Bearer\s+/i, "");
+      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora, token }));
     }
     if (corpo.acao === "ia") {
       const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);
