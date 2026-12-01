@@ -87,10 +87,16 @@ const ouBusca = (termos) => `(${termos.map((t) => `busca.like."*${padraoBusca(t)
 const inUfs = (ufs) => `in.(${ufs.join(",")})`;
 
 const SEL_CONTRATO = "numero_controle_pncp,objeto,uf,cnpj_fornecedor,data_assinatura,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,fornecedor:dado->>nomeFornecedor,valor:dado->>valor";
-const SEL_EDITAL = "chave,numero_controle_pncp,objeto,uf,publicacao,encerramento,fim:dado->>encerramento,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,valor:dado->>valorTotalEstimado,link_oficial:dado->>linkOficial,link_edital:dado->>linkEdital,link_origem:dado->>linkSistemaOrigem,fonte:dado->>fonte";
-const SEL_PROSPECCAO = "id,tipo,uf,orgao_cnpj,orgao_nome,municipio,objeto,descricao,quantidade,valor_unitario,valor_total,data_inicio,data_ref,fornecedor_cnpj,fornecedor_nome,link";
-const SEL_PRECO = "chave,descricao_item,uf,cnpj_fornecedor,data_resultado,numero_controle_pncp,fornecedor:dado->fornecedor->>nome,unidade:dado->item->>unidadeMedida,valor_unit:dado->resultado->>valorUnitarioHomologado,qtd:dado->resultado->>quantidadeHomologada,cnpj_orgao:dado->compra->>cnpjOrgao";
-const LIMITES = { contratos: 1500, editais: 800, prospeccao: 600, precos: 600, vendas: 200 };
+const SEL_EDITAL = "chave,numero_controle_pncp,objeto,uf,encerramento,fim:dado->>encerramento,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,valor:dado->>valorTotalEstimado,link_oficial:dado->>linkOficial,link_edital:dado->>linkEdital,link_origem:dado->>linkSistemaOrigem,fonte:dado->>fonte";
+const SEL_PROSPECCAO = "id,uf,orgao_cnpj,orgao_nome,municipio,objeto,descricao,quantidade,valor_unitario,valor_total,data_ref,fornecedor_cnpj,fornecedor_nome,link";
+const SEL_PRECO = "descricao_item,uf,cnpj_fornecedor,data_resultado,numero_controle_pncp,fornecedor:dado->fornecedor->>nome,unidade:dado->item->>unidadeMedida,valor_unit:dado->resultado->>valorUnitarioHomologado,qtd:dado->resultado->>quantidadeHomologada,cnpj_orgao:dado->compra->>cnpjOrgao";
+// Teto de linhas por "gerar" (só as colunas usadas; nada do dado jsonb inteiro). O total por tabela é dividido entre as
+// UFs (com um mínimo por UF), então 1 UF ou 10 UFs trazem o mesmo volume. Pior caso medido por linha (objeto longo):
+// contratos 1.600 x ~0,5 KB + editais 600 x ~0,7 KB + preços 600 x ~0,5 KB + prospecção 4 x 250 x ~0,8 KB
+// + vendas 400 x ~0,5 KB ≈ 2,5 MB de entrada. Quem chega no teto ganha aviso (os números contam só o que veio).
+const LIMITES = { contratosNacional: 400, contratosUfs: 1200, editaisNacional: 200, editaisUfs: 400, precosUfs: 600, prospeccao: 250, vendas: 200 };
+const MINIMO_POR_UF = { contratos: 100, editais: 40, precos: 60 };
+const limitePorUf = (tabela, n) => Math.max(MINIMO_POR_UF[tabela], Math.floor(LIMITES[`${tabela}Ufs`] / Math.max(1, n)));
 
 // Caminhos do PostgREST (relativos a /rest/v1/). ufs null = nacional. Cada leitura usa colunas indexadas
 // (uf, data, trigram do objeto); a nacional é tentada primeiro e o handler cai para as UFs se estourar o tempo.
@@ -98,6 +104,8 @@ function consultas(f, agora = Date.now()) {
   const hoje = hojeBrasilia(agora);
   const corte = hojeBrasilia(agora, -Math.round(f.meses * 30.44));
   const q = (tabela, params) => `${tabela}?${new URLSearchParams(params).toString()}`;
+  const n = f.ufs.length;
+  const limites = { contratos: limitePorUf("contratos", n), editais: limitePorUf("editais", n), precos: limitePorUf("precos", n), prospeccao: LIMITES.prospeccao };
   const comUf = (p, ufs, col = "uf") => (ufs ? { ...p, [col]: inUfs(ufs) } : p);
   const pi = (tipo, ufs, ate) => {
     const p = new URLSearchParams(comUf({ select: SEL_PROSPECCAO, tipo: `eq.${tipo}`, or: ouBusca(f.termos), order: "data_ref.asc", limit: String(LIMITES.prospeccao) }, ufs));
@@ -106,19 +114,19 @@ function consultas(f, agora = Date.now()) {
     return `prospeccao_itens?${p}`;
   };
   return {
-    contratos: (ufs) => q("contratos", comUf({ select: SEL_CONTRATO, data_assinatura: `gte.${corte}`, or: ouIlike("objeto", f.termos), order: "data_assinatura.desc", limit: String(LIMITES.contratos) }, ufs)),
-    editais: (ufs) => q("oportunidades_abertas", comUf({ select: SEL_EDITAL, encerramento: `gte.${hoje}`, or: ouIlike("objeto", f.termos), order: "encerramento.asc", limit: String(LIMITES.editais) }, ufs)),
+    contratos: (ufs) => q("contratos", comUf({ select: SEL_CONTRATO, data_assinatura: `gte.${corte}`, or: ouIlike("objeto", f.termos), order: "data_assinatura.desc", limit: String(ufs ? limites.contratos : LIMITES.contratosNacional) }, ufs)),
+    editais: (ufs) => q("oportunidades_abertas", comUf({ select: SEL_EDITAL, encerramento: `gte.${hoje}`, or: ouIlike("objeto", f.termos), order: "encerramento.asc", limit: String(ufs ? limites.editais : LIMITES.editaisNacional) }, ufs)),
     atas: (ufs) => pi("ata", ufs),
     vigentes: (ufs) => pi("contrato", ufs),
     pca: (ufs) => pi("pca", ufs, hojeBrasilia(agora, 400)),
     // RPC diagnostico_prospeccao (supabase/diagnostico_mercado.sql): mesma busca, lida na cópia estreita prospeccao_busca.
     prospeccaoRpc: (tipo, ufs, frases) => ({ caminho: `rpc/diagnostico_prospeccao?select=${SEL_PROSPECCAO}`,
       corpo: { p_tipo: tipo, p_ufs: ufs, p_de: hoje, p_ate: tipo === "pca" ? hojeBrasilia(agora, 400) : null, p_frases: frases, p_limite: LIMITES.prospeccao } }),
-    precos: (ufs) => q("comprasgov_resultados", comUf({ select: SEL_PRECO, data_resultado: `gte.${corte}`, or: ouIlike("descricao_item", f.termos), order: "data_resultado.desc", limit: String(LIMITES.precos) }, ufs)),
+    precos: (ufs) => q("comprasgov_resultados", comUf({ select: SEL_PRECO, data_resultado: `gte.${corte}`, or: ouIlike("descricao_item", f.termos), order: "data_resultado.desc", limit: String(limites.precos) }, ufs)),
     vendasContratos: () => q("contratos", { select: SEL_CONTRATO, cnpj_fornecedor: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
-    vendasHistorico: () => q("historico_contratos_fornecedor", { select: "numero_controle_pncp,orgao_nome,orgao_cnpj,municipio,uf,objeto,valor_global,data_assinatura,vigencia_fim,link_pncp", fornecedor_ni: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
+    vendasHistorico: () => q("historico_contratos_fornecedor", { select: "numero_controle_pncp,orgao_nome,orgao_cnpj,uf,objeto,valor_global,data_assinatura,link_pncp", fornecedor_ni: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
     vendasResultados: () => q("comprasgov_resultados", { select: "chave", cnpj_fornecedor: `eq.${f.cnpj}`, limit: "1" }),
-    hoje, corte,
+    hoje, corte, limites,
   };
 }
 
@@ -186,31 +194,39 @@ function contratosNormalizados(linhas, cat) {
   return saida;
 }
 
-// Edital repetido: republicado no PNCP ou o mesmo edital copiado por outra fonte (Portal de Compras Públicas etc.).
-// Chave: órgão + objeto (80 primeiros caracteres, sem acento e sem o prefixo "[Portal ...]") + valor + dia do prazo.
-// Órgão = CNPJ quando a linha tem; senão (cópias fora do PNCP sem CNPJ) UF + município. Cada linha gera as duas chaves
-// que puder, e basta uma bater. Fica a linha do PNCP (link /app/editais); entre iguais, a de prazo mais novo.
+// Edital repetido: republicado no PNCP (novo sequencial, prazo adiado) ou copiado por outra fonte (Portal de Compras
+// Públicas etc.). Objeto = 80 primeiros caracteres sem acento e sem o prefixo "[Portal ...]".
+//   c: CNPJ do órgão + objeto. Sem o dia do prazo: a republicação adia o prazo. Fica a linha de prazo mais novo.
+//   m: UF + município + objeto + dia do prazo, para a cópia sem CNPJ (sem o dia, editais diferentes do mesmo município
+//      com o mesmo texto se juntariam).
+// Valor: bate se for igual ou se um dos dois não tiver valor (a cópia costuma vir sem). Entre iguais fica a do PNCP
+// (link /app/editais), depois a de prazo mais novo; se a que fica não tem valor, herda o da outra.
 const objetoChave = (o) => trecho(String(o || "").replace(/^\s*\[[^\]]*\]\s*/, "")).slice(0, 80);
 function editaisNormalizados(linhas, cat, hoje) {
-  const linhasFinais = [], indice = new Map();
+  const finais = [], indice = new Map();
   for (const x of linhas || []) {
     const c = cat(x.objeto);
     const fim = prazoManaus(x.fim) || prazoManaus(x.encerramento);
     if (!c || !fim || fim.slice(0, 10) < hoje) continue;
     const cnpjOrgao = digitos(x.numero_controle_pncp).slice(0, 14) || digitos(x.cnpj_orgao);
-    const valor = num(x.valor);
-    const r = { fim, orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), cat: c, obj: titulo(x.objeto), valor,
+    const valorBruto = x.valor === null || x.valor === undefined || x.valor === "" ? null : num(x.valor);
+    const pncp = Boolean(linkPncp(x.numero_controle_pncp, "editais"));
+    const r = { fim, orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), cat: c, obj: titulo(x.objeto), valor: valorBruto || 0,
       link: linkPncp(x.numero_controle_pncp, "editais") || linkHttps(x.link_oficial, x.link_edital, x.link_origem), fonte: x.fonte || (x.numero_controle_pncp ? "PNCP" : null),
-      pncp: Boolean(linkPncp(x.numero_controle_pncp, "editais")) };
-    const resto = `${objetoChave(x.objeto)}|${valor}|${fim.slice(0, 10)}`;
-    const chaves = [cnpjOrgao && `c:${cnpjOrgao}|${resto}`, x.municipio && `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${resto}`].filter(Boolean);
-    const achado = chaves.map((k) => indice.get(k)).find((i) => i !== undefined);
-    if (achado === undefined) { chaves.forEach((k) => indice.set(k, linhasFinais.length)); linhasFinais.push(r); continue; }
-    const atual = linhasFinais[achado];
-    if (r.pncp > atual.pncp || (r.pncp === atual.pncp && r.fim > atual.fim)) linhasFinais[achado] = r;
-    chaves.forEach((k) => indice.set(k, achado));
+      pncp, valorBruto };
+    const obj = objetoChave(x.objeto);
+    const chaves = [cnpjOrgao && `c:${cnpjOrgao}|${obj}`, x.municipio && `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${obj}|${fim.slice(0, 10)}`].filter(Boolean);
+    const compativel = (i) => finais[i].valorBruto === null || valorBruto === null || finais[i].valorBruto === valorBruto;
+    const achado = chaves.flatMap((k) => indice.get(k) || []).find(compativel);
+    const registrar = (i) => chaves.forEach((k) => { const l = indice.get(k) || []; if (!l.includes(i)) indice.set(k, [...l, i]); });
+    if (achado === undefined) { registrar(finais.length); finais.push(r); continue; }
+    const atual = finais[achado];
+    const fica = r.pncp > atual.pncp || (r.pncp === atual.pncp && r.fim > atual.fim) ? r : atual;
+    const sai = fica === r ? atual : r;
+    finais[achado] = fica.valorBruto === null && sai.valorBruto !== null ? { ...fica, valor: sai.valor, valorBruto: sai.valorBruto } : fica;
+    registrar(achado);
   }
-  return linhasFinais.map(({ pncp, ...r }) => r);
+  return finais.map(({ pncp, valorBruto, ...r }) => r);
 }
 
 function prospeccaoNormalizada(linhas, cat) {
@@ -344,9 +360,11 @@ function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cada
     empresa, cadastro, avisos, escopo,
   };
   // Um contrato só com mais da metade do total puxa a manchete: o dono precisa saber antes de usar o número.
-  const maior = [...CT].sort((a, b) => b.valor - a.valor)[0];
-  if (maior && R.ct12[1] > 0 && maior.valor / R.ct12[1] > 0.5) {
-    R.avisos.push(`Um único contrato é ${Math.round((maior.valor / R.ct12[1]) * 100)}% do total (${maior.orgao}, ${extenso(maior.valor)}): a manchete fica puxada por ele.`);
+  for (const [lista, total, onde] of [[CT, R.ct12[1], "do total"], [ctf, R.ct12_foco[1], `do total em ${filtro.ufs.join(", ")}`]]) {
+    const maior = [...lista].sort((a, b) => b.valor - a.valor)[0];
+    if (maior && total > 0 && maior.valor / total > 0.5) {
+      R.avisos.push(`Um único contrato é ${Math.round((maior.valor / total) * 100)}% ${onde} (${maior.orgao}, ${extenso(maior.valor)}): o número fica puxado por ele.`);
+    }
   }
   R.textos = textosPadrao(R);
   // Planilha: listas cortadas no topo N (resposta pequena, ~300 KB no máximo); os totais acima contam tudo.

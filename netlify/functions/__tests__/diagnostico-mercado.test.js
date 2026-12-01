@@ -320,8 +320,9 @@ test("editais: mesma licitação no PNCP e copiada por outra fonte conta uma vez
     { chave: "pcp:2", numero_controle_pncp: null, cnpj_orgao: "83.102.772/0001-61", objeto: "[Portal de Compras Públicas] Lenha de eucalipto", uf: "SC", municipio: "", encerramento: "2026-12-15", fim: "2026-12-15T14:00:00", orgao: "Prefeitura de Botuverá", valor: "38000", link_oficial: "https://www.portaldecompraspublicas.com.br/y" },
     { numero_controle_pncp: "83102772000161-1-000050/2026", objeto: "Lenha de eucalipto", uf: "SC", municipio: "Botuverá", encerramento: "2026-12-20", fim: "2026-12-20T14:00:00", orgao: "MUNICIPIO DE BOTUVERA", valor: "38000" },
   ] } });
-  assert.equal(resumo.ed[0], 3, "Londrina 1, Botuverá 1 + o de outra data");
+  assert.equal(resumo.ed[0], 2, "Londrina 1; Botuverá 1 (cópia e republicação com prazo adiado se juntam)");
   assert.ok(resumo.editais.every((e) => /pncp\.gov\.br\/app\/editais\//.test(e[7])), "fica sempre a linha do PNCP");
+  assert.equal(resumo.editais.find((e) => /BOTUVERA/.test(e[1]))[0].slice(0, 10), "2026-12-20", "fica o prazo mais novo");
 });
 
 test("exclusões: trecho do texto sem acento, caixa ou pontuação", () => {
@@ -388,4 +389,56 @@ test("gerar: sem a RPC no banco, atas/vigentes/PCA voltam à leitura direta e av
   const j = JSON.parse(r.body);
   assert.equal(r.statusCode, 200);
   assert.equal(j.resumo.avisos.filter((a) => /diagnostico_prospeccao/.test(a)).length, 1);
+});
+
+// ---------- Quarta revisão de QA ----------
+test("editais: republicação (seq 10 prazo 10/12, seq 11 prazo 18/12) e cópia sem valor contam uma vez", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const pn = (seq, dia, extra = {}) => ({ numero_controle_pncp: `04312401000101-1-0000${seq}/2026`, objeto: "Manutenção de caldeira", uf: "AM", municipio: "Manaus", encerramento: `2026-12-${dia}`, fim: `2026-12-${dia}T09:00:00`, orgao: "Órgão A", valor: "300000", ...extra });
+  const um = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pn(10, 10), pn(11, 18)] } }).resumo;
+  assert.equal(um.ed[0], 1);
+  assert.equal(um.editais[0][0], "2026-12-18T08:00");
+  assert.match(um.editais[0][7], /\/2026\/11$/);
+  const copias = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [
+    { chave: "pcp:1", objeto: "[Portal de Compras Públicas] MANUTENÇÃO DE CALDEIRA", uf: "AM", municipio: "MANAUS", encerramento: "2026-12-10", fim: "2026-12-10T09:00:00", orgao: "Prefeitura", valor: null, link_oficial: "https://www.portaldecompraspublicas.com.br/1" },
+    { chave: "x:2", cnpj_orgao: "04312401000101", objeto: "Manutenção de caldeira", uf: "AM", municipio: "", encerramento: "2026-12-18", fim: "2026-12-18T09:00:00", orgao: "Órgão A", valor: "", link_oficial: "https://outra.fonte/2" },
+    pn(10, 10),
+    pn(12, 10, { valor: "999" }),
+  ] } }).resumo;
+  assert.equal(copias.ed[0], 2, "as duas cópias sem valor juntam com o PNCP; o mesmo texto com outro valor é outro edital");
+  const principal = copias.editais.find((e) => e[6] === 300000);
+  assert.match(principal[7], /pncp\.gov\.br\/app\/editais\/04312401000101\/2026\/10/);
+});
+
+test("concentração: o aviso também olha o total do foco", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [
+    contrato(1, { uf: "SP", valor: "9000000" }), contrato(2, { uf: "RJ", valor: "8000000", data_assinatura: "2026-05-01" }),
+    contrato(3, { valor: "900000", data_assinatura: "2026-04-01" }), contrato(4, { valor: "100000", data_assinatura: "2026-03-01" }),
+  ] } });
+  assert.ok(!resumo.avisos.some((a) => /% do total \(/.test(a)), "no Brasil nenhum passa de 50%");
+  assert.ok(resumo.avisos.some((a) => /90% do total em AM \(Hospital X, R\$ 900 mil\)/.test(a)), resumo.avisos.join(" / "));
+});
+
+test("egress e subrequisições: limite por UF divide o total; 10 UFs ficam em até 45 subrequisições com ou sem a RPC", async () => {
+  const q1 = D.consultas(D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }), AGORA);
+  const ufs10 = ["AM", "PA", "RR", "AC", "RO", "MT", "AP", "MA", "TO", "PI"];
+  const q10 = D.consultas(D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ufs10 }), AGORA);
+  assert.deepEqual([q1.limites.contratos, q10.limites.contratos, q10.limites.editais, q10.limites.precos], [1200, 120, 40, 60]);
+  assert.match(decodeURIComponent(q10.contratos(null)), /limit=400/);
+  assert.doesNotMatch(decodeURIComponent(q10.editais(["AM"])), /publicacao|[,=]dado(?!->)/, "só as colunas usadas, nada do jsonb inteiro");
+  for (const comRpc of [true, false]) {
+    let chamadas = 0;
+    const fetchImpl = async (url) => {
+      chamadas += 1;
+      const u = decodeURIComponent(String(url));
+      if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+      if (/rpc\/diagnostico_prospeccao/.test(u)) return comRpc ? { ok: true, status: 200, json: async () => [] } : { ok: false, status: 404 };
+      return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
+    };
+    const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ufs10 }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+    assert.equal(r.statusCode, 200);
+    // + login e ritmo (injetados aqui) = o total real; a Receita de reserva (minhareceita) conta 1 a mais no pior caso.
+    assert.ok(chamadas + 2 + 1 <= 45, `${comRpc ? "com" : "sem"} RPC: ${chamadas + 3} subrequisições`);
+  }
 });
