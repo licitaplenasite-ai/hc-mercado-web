@@ -104,10 +104,13 @@ async function porUf(montar, ufs, ler, nome, avisos, limite) {
   return lidas.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
 }
 const unir = (chave, ...listas) => [...new Map(listas.flat().map((l, i) => [l[chave] || `sem-chave-${i}`, l])).values()];
-async function nacionalEUfs(montar, ufs, ler, lerNacional, nome, chave, avisos, limite) {
+async function nacionalEUfs(montar, ufs, ler, lerNacional, nome, chave, avisos, limite, limiteNacional) {
   const [nacional, locais] = await Promise.all([lerNacional(montar(null)).catch((e) => { console.warn(`diagnostico-mercado: ${nome} nacional`, e.message); return null; }), porUf(montar, ufs, ler, nome, avisos, limite)]);
   if (!nacional) avisos.push(`${nome}: a busca no Brasil inteiro demorou demais; o número "Brasil" soma só as UFs consultadas.`);
-  return { linhas: unir(chave, nacional || [], locais), escopo: nacional ? "brasil" : "ufs" };
+  // Nacional no teto: o "Brasil" vira piso (as linhas mais recentes até o teto + as das UFs), e a tela diz "pelo menos".
+  const parcial = Boolean(nacional && nacional.length >= limiteNacional);
+  if (parcial) avisos.push(`${nome}: a leitura do Brasil chegou ao teto de ${limiteNacional} linhas; o número "Brasil" é um piso ("pelo menos").`);
+  return { linhas: unir(chave, nacional || [], locais), escopo: nacional ? "brasil" : "ufs", parcial };
 }
 
 // Atas, vigentes e PCA: RPC diagnostico_prospeccao com a sessão do dono (lê a cópia estreita prospeccao_busca, que é
@@ -158,8 +161,8 @@ async function gerar(filtro, { chave, fetchImpl, agora = Date.now(), token = "" 
   // Mesmas frases da tela Prospecção (palavras de cada termo, plural/singular), que a cópia estreita entende.
   const frases = P.validar({ tipo: "ata", palavras: filtro.termos.join(","), dias: 365 }).frases;
   const [ct, ed, { atasBr, atasFoco, vigentes, pca }, precos, vc, vh, vr, cadastro] = await Promise.all([
-    nacionalEUfs(q.contratos, filtro.ufs, ler, lerNacional, "Contratos", "numero_controle_pncp", avisos, q.limites.contratos),
-    nacionalEUfs(q.editais, filtro.ufs, ler, lerNacional, "Editais abertos", "chave", avisos, q.limites.editais),
+    nacionalEUfs(q.contratos, filtro.ufs, ler, lerNacional, "Contratos", "numero_controle_pncp", avisos, q.limites.contratos, q.limites.contratosNacional),
+    nacionalEUfs(q.editais, filtro.ufs, ler, lerNacional, "Editais abertos", "chave", avisos, q.limites.editais, q.limites.editaisNacional),
     lerProspeccao(q, filtro, frases, { token, fetchImpl, chave, avisos }),
     porUf(q.precos, filtro.ufs, ler, "Preços pagos", avisos, q.limites.precos),
     talvez(ler(q.vendasContratos()), "Vendas da empresa", avisos, null),
@@ -169,7 +172,7 @@ async function gerar(filtro, { chave, fetchImpl, agora = Date.now(), token = "" 
   ]);
   const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
   const atas = unir("id", atasBr, atasFoco);
-  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas, vigentes, pca, precos, escopo: { contratos: ct.escopo, editais: ed.escopo } }, agora, empresa,
+  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas, vigentes, pca, precos, escopo: { contratos: ct.escopo, editais: ed.escopo }, parcial: { contratos: ct.parcial, editais: ed.parcial } }, agora, empresa,
     cadastro: cadastro ? { razao_social: cadastro.razao_social, nome_fantasia: cadastro.nome_fantasia, cnpj: filtro.cnpj, uf: cadastro.uf, municipio: cadastro.municipio,
       porte: cadastro.porte, opcao_mei: cadastro.opcao_mei, data_abertura: cadastro.data_abertura, situacao: cadastro.situacao, cnae_principal: cadastro.cnae_principal } : null,
     avisos });

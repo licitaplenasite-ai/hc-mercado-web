@@ -332,7 +332,7 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
         <h3>O que encontramos</h3><ul class="lista">${T.achados.map((a) => `<li>${seguro(a)}</li>`).join('') || '<li>Sem contratos no período para os termos escolhidos.</li>'}</ul>
         <div class="leitura"><h3>Nossa leitura do seu momento</h3>${leitura.map((l) => `<p>${seguro(l)}</p>`).join('')}</div>${rodape(R)}</section>`,
       `<section class="pagina">${topo(R)}<span class="kicker">Editais abertos agora</span><h2>Onde dá para <em>entrar hoje</em></h2>
-        <p>${R.ed[0]} edital(is) recebendo propostas ${R.escopo?.editais === 'ufs' ? 'nas UFs consultadas' : 'no Brasil'}, ${R.ed_foco[0]} em ${esc(R.ufs.join(', '))}. Prazos no horário de Manaus.</p>
+        <p>${R.ed_parcial ? 'Pelo menos ' : ''}${R.ed[0]} edital(is) recebendo propostas ${R.escopo?.editais === 'ufs' ? 'nas UFs consultadas' : 'no Brasil'}, ${R.ed_foco[0]} em ${esc(R.ufs.join(', '))}. Prazos no horário de Manaus.</p>
         ${tabela(['Órgão e local', 'Objeto', 'Valor estimado', 'Propostas até'], ed.map((e) => `<tr><td><b>${esc(e[1])}</b><br>${esc(e[2] ? `${e[2]}/` : '')}${esc(e[3])}</td><td>${esc(String(e[5]).slice(0, 220))} ${linkTxt(e[7])}</td><td class="v">${e[6] ? brl(e[6]) : 'não informado'}</td><td>${esc(prazo(e[0]))}</td></tr>`), 'Nenhum edital aberto com esses termos agora.')}
         ${rodape(R)}</section>`,
       `<section class="pagina">${topo(R)}<span class="kicker">Quem compra e quem ganha</span><h2>Quem compra, quem ganha hoje e <em>onde você entra</em></h2>

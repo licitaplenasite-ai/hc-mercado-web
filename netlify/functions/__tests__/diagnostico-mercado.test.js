@@ -442,3 +442,41 @@ test("egress e subrequisições: limite por UF divide o total; 10 UFs ficam em a
     assert.ok(chamadas + 2 + 1 <= 45, `${comRpc ? "com" : "sem"} RPC: ${chamadas + 3} subrequisições`);
   }
 });
+
+// ---------- Quinta revisão de QA ----------
+test("editais do PNCP sem valor (sigilosos): só juntam no mesmo dia de prazo", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const pn = (seq, dia) => ({ numero_controle_pncp: `04312401000101-1-0000${seq}/2026`, objeto: "Manutenção de caldeira", uf: "AM", municipio: "Manaus", encerramento: `2026-12-${dia}`, fim: `2026-12-${dia}T09:00:00`, orgao: "Órgão A", valor: null });
+  assert.equal(D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pn(10, 10), pn(11, 22)] } }).resumo.ed[0], 2, "sigilosos de 10/12 e 22/12 ficam 2");
+  assert.equal(D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pn(10, 10), pn(11, 10)] } }).resumo.ed[0], 1, "sigilosos no mesmo dia são o mesmo");
+  const umComValor = [pn(10, 10), { ...pn(11, 22), valor: "300000" }];
+  assert.equal(D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: umComValor } }).resumo.ed[0], 2, "PNCP com e sem valor não juntam");
+});
+
+test("leitura nacional no teto: 'pelo menos' no texto, flags parciais, aviso e validador aceita o piso", async () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [contrato(1, { valor: "9000000" })], parcial: { contratos: true, editais: true } } });
+  assert.equal(resumo.ct12_parcial, true);
+  assert.equal(resumo.ed_parcial, true);
+  assert.match(resumo.textos.headline, /^Pelo menos R\$ 9 milhões em contratos/);
+  assert.match(resumo.textos.numeros[0][1], /pelo menos 1 contratos/);
+  assert.match(resumo.textos.numeros[2][0], /^pelo menos 0/);
+  assert.equal(D.validarValoresIA("O setor movimentou pelo menos R$ 9 milhões em pelo menos 1 contrato.", resumo).ok, true);
+  assert.match(D.mensagensIA("email", resumo, {})[0].content, /pelo menos/);
+  assert.match(D.mensagensIA("email", resumo, {})[1].content, /"parcial":true/);
+
+  const cheio = Array.from({ length: 400 }, (_, i) => contrato(i, { valor: String(1000 + i), data_assinatura: "2026-06-01" }));
+  const fetchImpl = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+    if (/\/contratos\?/.test(u) && !/cnpj_fornecedor=eq/.test(u)) return { ok: true, json: async () => (/uf=in/.test(u) ? [] : cheio) };
+    if (/rpc\//.test(u)) return { ok: true, status: 200, json: async () => [] };
+    return { ok: true, json: async () => [], headers: { get: () => "0-0/0" } };
+  };
+  const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  const j = JSON.parse(r.body);
+  assert.equal(j.resumo.ct12_parcial, true);
+  assert.equal(j.resumo.ed_parcial, false);
+  assert.ok(j.resumo.avisos.some((a) => /Contratos: a leitura do Brasil chegou ao teto de 400 linhas/.test(a)));
+  assert.match(j.resumo.textos.headline, /^Pelo menos /);
+});
