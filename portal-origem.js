@@ -58,7 +58,7 @@
 
   // Selo das licitações fora do PNCP (scripts/fontes): o id da fonte vem em dado.fonteId ou no prefixo da chave
   // "fonte:<id>:...". Linhas antigas só têm o rótulo genérico em r.fonte; Sistema S traz o próprio nome em r.fonte.
-  const ROTULOS_FONTE = { faepi: "FAEPI", faepi_cotacoes: "FAEPI", aadc: "AADC", sebrae: "SEBRAE", bll: "BLL Compras", dou: "Diário Oficial da União" };
+  const ROTULOS_FONTE = { faepi: "FAEPI", faepi_cotacoes: "FAEPI", aadc: "AADC", sebrae: "SEBRAE", bll: "BLL Compras", dou: "Diário Oficial da União", senac_am: "SENAC", senar_am: "SENAR", senar: "SENAR", sest_senat: "SEST SENAT", fiemg: "FIEMG (SESI/SENAI)", firjan: "FIRJAN (SESI/SENAI)", fiesc: "FIESC (SESI/SENAI)", fieb: "FIEB (SESI/SENAI)", sfiec: "FIEC (SESI/SENAI)", fiems: "FIEMS (SESI/SENAI)", petrobras: "Petrobras", cemig: "Cemig", itaipu: "Itaipu", banrisul: "Banrisul", correios: "Correios", tce_ce: "TCE-CE", caixa_imoveis: "Caixa — imóveis", detran_am: "DETRAN-AM" };
   function rotuloFonte(r) {
     if (!r || typeof r !== "object") return null;
     const id = String(r.fonteId || (/^fonte:([^:]+):/.exec(r.numeroControlePNCP || "") || [])[1] || "");
