@@ -15,8 +15,9 @@ const VIZINHOS = {
 };
 // Ministério da Justiça: ata nacional (viaturas, coletes...) registrada com a UF da unidade gerenciadora. Conta como
 // nacional ("BR"), nunca como compra do estado em foco (regra central dos diagnósticos da HC).
-// Raiz do CNPJ (8 dígitos): vale para todas as filiais/unidades do ministério.
-const RAIZES_ATA_NACIONAL = new Set(["00394494"]);
+// Só a matriz (CNPJ inteiro): PF e PRF têm a mesma raiz 00394494 e compram para o próprio estado. A coleta não traz
+// campo confiável de abrangência nacional da ata, então a raiz não basta.
+const CNPJ_ATA_NACIONAL = new Set(["00394494000136"]);
 // Ruído que nunca é mercado, em qualquer ramo (texto já normalizado, sem acento).
 const RUIDO_CENTRAL = ["tornado sem efeito", "torna sem efeito", "anulacao do", "revogacao do"];
 const MESES = new Set([6, 12, 24]);
@@ -38,11 +39,13 @@ function cnpjValido(c) {
 // do valor e entrariam na sintaxe do or=() do PostgREST.
 const limparTermo = (t) => String(t ?? "").toLowerCase().replace(/[^\p{L}\d -]+/gu, " ").replace(/\s+/g, " ").trim();
 const semAcento = (t) => normalizar(t).replace(/[^a-z0-9 -]+/g, " ").replace(/\s+/g, " ").trim();
-// Pelo menos 3 letras/dígitos depois de tirar o acento ("ção" sozinho não vale).
-const listaTermos = (v, max) => [...new Set(String(v ?? "").split(/[|\n]/).map(limparTermo).filter((t) => semAcento(t).replace(/[^a-z0-9]/g, "").length >= 3))].slice(0, max);
-// Termos que sozinhos casam com metade do PNCP: o diagnóstico sai, mas com aviso.
-const GENERICOS = new Set(["servico", "servicos", "aquisicao", "contratacao", "fornecimento", "material", "materiais", "compra", "empresa", "manutencao", "prestacao", "registro de precos", "equipamento", "equipamentos", "produto", "produtos", "obra", "obras"]);
-const termoGenerico = (t) => GENERICOS.has(semAcento(t)) || semAcento(t).replace(/[^a-z0-9]/g, "").length < 5;
+const nucleo = (t) => semAcento(t).replace(/[^a-z0-9]/g, "");
+const separarTermos = (v) => [...new Set(String(v ?? "").split(/[|\n]/).map(limparTermo).filter(Boolean))];
+const listaTermos = (v, max, minimo) => separarTermos(v).filter((t) => nucleo(t).length >= minimo).slice(0, max);
+// Termo do ramo: 4 letras ou mais sem acento ("pneu" passa; "ção", "gás" não). Termo da lista abaixo passa com aviso.
+const MIN_TERMO = 4;
+const GENERICOS = new Set(["servico", "material", "aquisicao", "contratacao", "empresa"]);
+const termoGenerico = (t) => GENERICOS.has(semAcento(t)) || nucleo(t).length < MIN_TERMO;
 
 function ufsPadrao(uf) {
   return UFS.includes(uf) ? [uf, ...VIZINHOS[uf]] : [];
@@ -51,9 +54,11 @@ function ufsPadrao(uf) {
 function validarPedido(b = {}) {
   const cnpj = digitos(b.cnpj);
   if (!cnpjValido(cnpj)) return { erro: "CNPJ inválido." };
-  const termos = listaTermos(b.termos, 8);
-  if (!termos.length) return { erro: "Informe pelo menos um termo do ramo (3 letras ou mais), separados por |." };
-  const exclusoes = listaTermos(b.exclusoes, 40);
+  const curtos = separarTermos(b.termos).filter((t) => nucleo(t).length < MIN_TERMO);
+  if (curtos.length) return { erro: `O termo "${curtos[0]}" é curto demais. Use ${MIN_TERMO} letras ou mais (sem contar acento).` };
+  const termos = listaTermos(b.termos, 8, MIN_TERMO);
+  if (!termos.length) return { erro: `Informe pelo menos um termo do ramo (${MIN_TERMO} letras ou mais), separados por |.` };
+  const exclusoes = listaTermos(b.exclusoes, 40, 3);
   let ufs = [...new Set((Array.isArray(b.ufs) ? b.ufs : String(b.ufs || "").split(/[ ,|]+/)).map((u) => String(u).toUpperCase()))].filter((u) => UFS.includes(u));
   // Sem lista: UF da empresa + vizinhas (padrão da tela).
   if (!ufs.length) ufs = ufsPadrao(String(b.uf || "").toUpperCase());
@@ -133,7 +138,7 @@ function classificador(f) {
     return termos.find(([, t]) => n.includes(t))?.[0] || null;
   };
 }
-const ufEfetiva = (uf, cnpjOrgao) => (RAIZES_ATA_NACIONAL.has(digitos(cnpjOrgao).slice(0, 8)) ? "BR" : (uf || "").toUpperCase() || null);
+const ufEfetiva = (uf, cnpjOrgao) => (CNPJ_ATA_NACIONAL.has(digitos(cnpjOrgao)) ? "BR" : (uf || "").toUpperCase() || null);
 const linkHttps = (...us) => us.find((u) => /^https:\/\/[^\s"'<>]+$/.test(String(u || ""))) || null;
 function linkPncp(controle, tipo) {
   const m = /^(\d{14})-([12])-0*(\d+)\/(\d{4})$/.exec(String(controle || ""));
@@ -159,8 +164,9 @@ function contratosNormalizados(linhas, cat) {
     const c = cat(x.objeto);
     if (!c) continue;
     const valor = num(x.valor);
-    // Credenciamento publica o mesmo valor-teto para cada credenciado: conta uma vez (lev_core.py).
-    const chave = `${normalizar(x.orgao)}|${normalizar(x.objeto).slice(0, 120)}|${valor}|${String(x.data_assinatura || "").slice(0, 10)}|${digitos(x.cnpj_fornecedor) || normalizar(x.fornecedor)}`;
+    // Credenciamento publica o mesmo valor-teto para cada credenciado (fornecedores diferentes): conta uma vez
+    // (lev_core.py). Chave: órgão + objeto + valor + data de assinatura; o fornecedor fica de fora de propósito.
+    const chave = `${normalizar(x.orgao)}|${normalizar(x.objeto).slice(0, 120)}|${valor}|${String(x.data_assinatura || "").slice(0, 10)}`;
     if (valor > 0) { if (vistos.has(chave)) continue; vistos.add(chave); }
     const cnpjOrgao = digitos(x.cnpj_orgao) || digitos(x.numero_controle_pncp).slice(0, 14);
     saida.push({ orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), obj: titulo(x.objeto), valor,
@@ -356,19 +362,54 @@ function textosPadrao(R) {
 // Todo valor em dinheiro do texto ("R$ 9 milhões", "R $ 839 mil", "9 milhões de reais", "300 reais") precisa bater com um
 // campo de DINHEIRO do resumo (nunca contagem, ano ou mês), na precisão em que foi escrito: "R$ 9 milhões" aceita 8,5 a
 // 9,5 milhões; "R$ 1,5 milhão", 1,45 a 1,55; "R$ 839 mil", ±500.
-const UNIDADE = { mil: 1e3, milhao: 1e6, milhoes: 1e6, bilhao: 1e9, bilhoes: 1e9 };
-const NUMERO = String.raw`(\d[\d.]*(?:,\d+)?)`;
-const ESCALA = "(mil|milh[aã]o|milh[oõ]es|bilh[aã]o|bilh[oõ]es)";
-const RE_DINHEIRO = new RegExp(String.raw`R\s*\$\s*${NUMERO}(?:\s*${ESCALA}(?!\p{L}))?(?:\s+de\s+reais)?|${NUMERO}\s*(?:${ESCALA}\s+(?:de\s+)?)?reais(?!\p{L})`, "giu");
+// Conta como dinheiro: número com moeda (R$, R $, US$, "RS" digitado no lugar de R$), número com "reais" e QUALQUER
+// número com escala (mil, mi, milhão, milhões, bi, bilhão, bilhões), também por extenso ("quarenta milhões").
+const UNIDADE = { mil: 1e3, mi: 1e6, milhao: 1e6, milhoes: 1e6, bi: 1e9, bilhao: 1e9, bilhoes: 1e9 };
+const PALAVRAS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
+  treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40,
+  cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300,
+  trezentas: 300, quatrocentos: 400, quatrocentas: 400, quinhentos: 500, quinhentas: 500, seiscentos: 600, seiscentas: 600, setecentos: 700,
+  setecentas: 700, oitocentos: 800, oitocentas: 800, novecentos: 900, novecentas: 900 };
+const PAL = Object.keys(PALAVRAS).sort((a, b) => b.length - a.length).join("|");
+const NUM = String.raw`(\d[\d.]*(?:,\d+)?)`;
+const ESC = "(mil|milhoes|milhao|bilhoes|bilhao|mi|bi)";
+const RE_DINHEIRO = new RegExp([
+  String.raw`(?:r\s*\$|us\s*\$|\brs\b)\s*${NUM}(?:\s*${ESC}\b)?`,
+  String.raw`(?<![\w$])${NUM}\s*${ESC}\b`,
+  String.raw`(?<![\w$])${NUM}\s+(?:de\s+)?reais\b`,
+  String.raw`\b((?:${PAL})(?:\s+e\s+(?:${PAL}))*)\s+${ESC}\b`,
+].join("|"), "gi");
+const numeroEscrito = (n) => {
+  const [inteiro, frac = ""] = n.replace(/\.+$/, "").replace(/\.(?=\d{3}(\D|$))/g, "").split(",");
+  return { valor: Number(`${inteiro}.${frac || 0}`), casas: frac.length };
+};
+// Busca no texto sem acento e minúsculo, mas devolve o trecho original (mapa de posições caractere a caractere).
+function semAcentoComMapa(t) {
+  let s = "";
+  const mapa = [];
+  for (let i = 0; i < t.length; i++) {
+    for (const ch of t[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()) { s += ch; mapa.push(i); }
+  }
+  mapa.push(t.length);
+  return { s, mapa };
+}
 function valoresCitados(texto) {
   const saida = [];
-  for (const m of String(texto || "").matchAll(RE_DINHEIRO)) {
-    const numero = m[1] ?? m[3];
-    const unidade = UNIDADE[normalizar(m[2] || m[4] || "")] || 1;
-    const [inteiro, frac = ""] = numero.replace(/\.(?=\d{3}(\D|$))/g, "").split(",");
-    const valor = Number(`${inteiro}.${frac || 0}`) * unidade;
-    const tol = unidade === 1 ? Math.max(0.01, 10 ** -frac.length / 2) : (unidade * 10 ** -frac.length) / 2;
-    if (Number.isFinite(valor)) saida.push({ texto: m[0].trim(), valor, tol });
+  const original = String(texto || "");
+  const { s: busca, mapa } = semAcentoComMapa(original);
+  for (const m of busca.matchAll(RE_DINHEIRO)) {
+    let base, casas = 0, escala;
+    if (m[6] !== undefined) {
+      base = m[6].split(/\s+e\s+/).reduce((soma, w) => soma + PALAVRAS[w], 0);
+      escala = m[7];
+    } else {
+      ({ valor: base, casas } = numeroEscrito(m[1] ?? m[3] ?? m[5]));
+      escala = m[2] ?? m[4];
+    }
+    const unidade = UNIDADE[escala || ""] || 1;
+    const valor = base * unidade;
+    const tol = unidade === 1 ? Math.max(0.01, 10 ** -casas / 2) : (unidade * 10 ** -casas) / 2;
+    if (Number.isFinite(valor)) saida.push({ texto: original.slice(mapa[m.index], mapa[m.index + m[0].length]).trim(), valor, tol });
   }
   return saida;
 }
@@ -390,11 +431,16 @@ function validarValoresIA(texto, resumo) {
   return { ok: invalidos.length === 0, invalidos };
 }
 
-// E-mail: só sai link de edital que está no levantamento; qualquer outro endereço é apagado do texto.
+// E-mail: só sai link de edital do levantamento, idêntico. Qualquer outro endereço some: URL, domínio solto
+// ("pncp.gov.br.golpe.io"), wa.me, e-mail. Domínio = rótulos separados por ponto terminando em 2+ letras, para não
+// apagar valor ("1.461.950") nem "S.A.".
+const RE_ENDERECO = /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z][\w-]+(?:\/[^\s<>"')\]]*)?/gi;
 function limparLinksEmail(texto, R) {
   const permitidos = new Set((R?.editais || []).map((e) => e?.[7]).filter(Boolean));
-  return String(texto || "").replace(/(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi, (u) => (permitidos.has(u.replace(/[.,;:!?]+$/, "")) ? u : ""))
-    .replace(/[ \t]+$/gm, "");
+  return String(texto || "").replace(RE_ENDERECO, (u) => {
+    const limpo = u.replace(/[.,;:!?]+$/, "");
+    return permitidos.has(limpo) ? u : u.slice(limpo.length);
+  }).replace(/[ \t]+$/gm, "");
 }
 
 // ---------- Qualificação (regras da skill hc-prospeccao + ofertas do Radar SICAF) ----------
@@ -498,7 +544,7 @@ function amostraObjetos(linhas, max = 40) {
 }
 
 module.exports = {
-  UFS, VIZINHOS, RAIZES_ATA_NACIONAL, LIMITES, cnpjValido, ufsPadrao, validarPedido, consultas, padraoIlike, padraoBusca, extenso, brl, normalizar,
+  UFS, VIZINHOS, CNPJ_ATA_NACIONAL, LIMITES, cnpjValido, ufsPadrao, validarPedido, consultas, padraoIlike, padraoBusca, extenso, brl, normalizar,
   classificador, contratosNormalizados, editaisNormalizados, prospeccaoNormalizada, precosNormalizados, vendasDaEmpresa, montarResumo, textosPadrao,
   valoresCitados, valoresDinheiro, validarValoresIA, limparLinksEmail, variantesIlike, cnaeGarantia, ofertasRadar, qualificar, mensagensIA, lerJsonIA, filtrarSugestoesRuido, amostraObjetos, linkPncp, hojeBrasilia,
 };

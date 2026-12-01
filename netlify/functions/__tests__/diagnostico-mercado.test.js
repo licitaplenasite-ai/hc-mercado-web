@@ -245,25 +245,38 @@ test("e-mail: só ficam links de editais do resumo; objeto vai entre delimitador
 
 test("termos: 3 letras sem acento, busca nas duas grafias e aviso de termo genérico", () => {
   assert.match(D.validarPedido({ cnpj: CNPJ, termos: "çã|ãé", ufs: ["AM"] }).erro, /termo/);
-  const f = D.validarPedido({ cnpj: CNPJ, termos: "manutencao|caldeira", ufs: ["AM"] });
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "manutencao|caldeira|serviço", ufs: ["AM"] });
   const url = decodeURIComponent(D.consultas(f, AGORA).contratos(["AM"]));
   assert.match(url, /objeto\.ilike\."\*manutencao\*"/);
   assert.match(url, /objeto\.ilike\."\*manuten__o\*"/);
   assert.equal(f.avisosTermos.length, 1);
-  assert.match(f.avisosTermos[0], /"manutencao" é genérico/);
+  assert.match(f.avisosTermos[0], /"serviço" é genérico/);
+  const pneu = D.validarPedido({ cnpj: CNPJ, termos: "pneu", ufs: ["AM"] });
+  assert.deepEqual([pneu.termos, pneu.avisosTermos], [["pneu"], []], "pneu passa sem aviso");
+  assert.match(D.validarPedido({ cnpj: CNPJ, termos: "caldeira|gás", ufs: ["AM"] }).erro, /"gás" é curto demais/);
+  assert.match(D.validarPedido({ cnpj: CNPJ, termos: "ção", ufs: ["AM"] }).erro, /curto demais/);
   const { resumo } = D.montarResumo({ filtro: f, brutos: { contratos: [contrato(1, { objeto: "MANUTENÇÃO de caldeira" })] }, agora: AGORA });
   assert.equal(resumo.ct12[0], 1, "classificação ignora acento e caixa");
   assert.ok(resumo.avisos.some((a) => /genérico/.test(a)));
 });
 
-test("ata nacional do MJ pela raiz do CNPJ (qualquer filial) e dedup com data e fornecedor", () => {
+test("credenciamento: mesmo órgão, data e teto com fornecedores diferentes conta uma vez", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const cred = (n, cnpj) => contrato(n, { valor: "10000000", cnpj_fornecedor: cnpj, fornecedor: `Credenciado ${n}` });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [cred(1, "11444777000161"), cred(2, "99888777000166"), cred(3, "11222333000181")] } });
+  assert.deepEqual(resumo.ct12, [1, 10000000]);
+  const outraData = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [contrato(1), contrato(2, { data_assinatura: "2026-07-01" })] } });
+  assert.equal(outraData.resumo.ct12[0], 2, "mesmo valor em outra data é outro contrato");
+});
+
+test("MJ: só a matriz 00394494000136 é nacional; PF/PRF (mesma raiz) ficam no estado", () => {
   const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
   const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [
-    contrato(1), contrato(2, { data_assinatura: "2026-07-01" }), contrato(3, { cnpj_fornecedor: "11444777000161", fornecedor: "Outra" }),
-    contrato(4, { cnpj_orgao: "00394494000217", orgao: "MJ filial" }),
+    contrato(1, { cnpj_orgao: "00394494000136", orgao: "Ministério da Justiça" }),
+    contrato(2, { cnpj_orgao: "00394494001523", orgao: "Polícia Federal", valor: "200" }),
   ] } });
-  assert.equal(resumo.ct12[0], 4, "mesmo valor com outra data ou outro fornecedor não é repetição");
-  assert.equal(resumo.ct12_foco[0], 3, "filial do MJ (00394494...) conta como nacional");
+  assert.deepEqual(resumo.ct12_foco, [1, 200], "PF no AM conta como compra local");
+  assert.equal(resumo.maiores_br.find((m) => m[0] === "Ministério da Justiça")[2], "BR");
 });
 
 test("cadastro devolve só os campos mapeados (sem sócios) e gerar tem teto por minuto", async () => {
@@ -279,4 +292,20 @@ test("cadastro devolve só os campos mapeados (sem sócios) e gerar tem teto por
   const limitado = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }),
     { validarSessao: sessaoOk, env, fetchImpl, limitar: async (_u, nome) => (nome === "diagnostico-gerar" ? { ok: false, status: 429, erro: "Muitos pedidos" } : { ok: true }) });
   assert.equal(limitado.statusCode, 429);
+});
+
+test("validador: escala sem moeda, US$, RS e números por extenso contam como dinheiro", () => {
+  const R = { ct12: [12, 9000000], ed: [40, 120000] };
+  for (const ok of ["9 milhões", "nove milhões de reais", "US$ 9 milhões", "RS 9 mi", "cento e vinte mil", "R$ 120 mil"]) assert.equal(D.validarValoresIA(ok, R).ok, true, ok);
+  for (const ruim of ["40 milhões", "quarenta milhões", "US$ 40 mil", "RS 7 mil", "12 mil contratos", "2 bi", "R$ 12", "trinta e dois mil reais"]) assert.equal(D.validarValoresIA(ruim, R).ok, false, ruim);
+  assert.equal(D.validarValoresIA("São 12 contratos e 40 editais em AM, PA e RS.", R).ok, true, "contagem e UF sem escala não é dinheiro");
+});
+
+test("links do e-mail: domínio parecido com o PNCP, wa.me e e-mail somem; valores e S.A. ficam", () => {
+  const bom = "https://pncp.gov.br/app/editais/04312401000101/2026/10";
+  const R = { editais: [["2026-12-10T08:00", "Órgão", "Manaus", "AM", "x", "obj", 1, bom]] };
+  const t = D.limparLinksEmail(`Edital: ${bom}. Golpe: https://pncp.gov.br.golpe.io/app/editais/1 e pncp.gov.br.golpe.io; fale em wa.me/5592999999999 ou fulano@golpe.com. Valor R$ 1.461.950 da Caldeiras S.A.`, R);
+  assert.match(t, /Edital: https:\/\/pncp\.gov\.br\/app\/editais\/04312401000101\/2026\/10\./);
+  assert.doesNotMatch(t, /golpe|wa\.me/);
+  assert.match(t, /R\$ 1\.461\.950 da Caldeiras S\.A\./);
 });
