@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { PGlite } = require("@electric-sql/pglite");
+const D = require("../netlify/functions/_diagnostico_mercado");
+const P = require("../netlify/functions/prospeccao");
 
 // PGlite em memória roda supabase/diagnostico_mercado.sql de verdade (2 vezes: idempotente) e prova a RLS: só quem passa
 // admin_planos_autorizado() (dono com 2 fatores, de planos_e_recursos.sql) lê e grava. Aqui a função é um esboço que lê
@@ -44,7 +46,24 @@ test("diagnostico_mercado.sql: idempotente e fechado para quem não é o dono co
     await db.exec("insert into public.prospeccao_itens values ('a5','ata','SP','Caldeira nova','2028-06-01',1,'caldeira nova'), ('a6','ata','AM','Caldeira 2','2027-03-01',1,'caldeira dois'); insert into public.prospeccao_busca select id, tipo, uf, data_ref, valor_total, busca from public.prospeccao_itens where id in ('a5','a6')");
     assert.deepEqual((await como(true, rpc.replace("%s", "array['AM','SP']"))).rows.map((r) => r.id), ["a1", "a2", "a6"]);
     assert.equal((await como(true, rpc.replace("%s", "array['AM','SP']").replace(", 100)", ", 2)"))).rows.length, 2, "para no limite somando as UFs");
-    await assert.rejects(como(true, rpc.replace("%s", "null").replace("null, '[[", "'2028-12-31', '[[")), /parâmetros inválidos/, "janela maior que 1 ano é recusada");
+    await assert.rejects(como(true, rpc.replace("%s", "null").replace("null, '[[", "'2028-01-06', '[[")), /parâmetros inválidos/, "janela maior que 400 dias é recusada");
+    // Contrato JS x SQL: os parâmetros exatos que a rota monta (consultas().prospeccaoRpc) passam pela RPC nos três tipos.
+    await db.exec("insert into public.prospeccao_itens values ('p1','pca','AM','Caldeira','2027-12-20',1,'caldeira'), ('c1','contrato','SP','Caldeira','2027-05-01',1,'caldeira'); insert into public.prospeccao_busca select id, tipo, uf, data_ref, valor_total, busca from public.prospeccao_itens where id in ('p1','c1'); insert into public.dados_robo values ('prospeccao_busca_pronta', '{}') on conflict do nothing");
+    const filtro = D.validarPedido({ cnpj: "11222333000181", termos: "caldeira", ufs: ["AM", "SP"] });
+    const q = D.consultas(filtro, Date.parse("2026-12-01T15:00:00Z"));
+    const frases = P.validar({ tipo: "ata", palavras: filtro.termos.join(","), dias: 365 }).frases;
+    const chamar = async (tipo, ufs) => {
+      const { corpo: c } = q.prospeccaoRpc(tipo, ufs, frases);
+      await db.exec("set teste.dono = 'sim'; set role authenticated;");
+      try {
+        return (await db.query("select id from public.diagnostico_prospeccao($1, case when $2::jsonb is null then null else array(select jsonb_array_elements_text($2::jsonb)) end, $3::date, $4::date, $5::jsonb, $6) order by id",
+          [c.p_tipo, c.p_ufs === null ? null : JSON.stringify(c.p_ufs), c.p_de, c.p_ate, JSON.stringify(c.p_frases), c.p_limite])).rows.map((r) => r.id);
+      } finally { await db.exec("reset role"); }
+    };
+    assert.deepEqual(await chamar("pca", filtro.ufs), ["p1"], "PCA com p_ate = hoje + 400 (2027-12-20 entra)");
+    assert.deepEqual(await chamar("contrato", filtro.ufs), ["c1"]);
+    assert.deepEqual(await chamar("ata", filtro.ufs), ["a1", "a6"]);
+    assert.deepEqual(await chamar("ata", null), ["a1", "a6"]);
     await assert.rejects(como(false, rpc.replace("%s", "null")), /não autorizado/);
     await assert.rejects(como(true, rpc.replace("%s", "null").replace('"caldeira"', '"cal%"')), /palavra inválida/);
     await db.exec("delete from public.dados_robo");
