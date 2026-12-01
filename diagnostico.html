@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico de Mercado — Admin</title>
+<link rel="icon" type="image/png" href="favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript>
+<link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="menu-lateral.css">
+<script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}if(t!=="escuro")document.documentElement.classList.add("tema-claro");document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
+<style>
+/* Ferramenta pessoal do dono (não é vendida). Tela: Design System (ds-tokens.css), cabeçalho igual ao da Prospecção.
+   Relatório: sempre claro (vai para PDF e para o cliente), paleta marinho/royal com destaque ciano #22D3EE, A4 na impressão. */
+*{box-sizing:border-box}[hidden]{display:none!important}
+[data-theme="dark"]{color-scheme:dark}[data-theme="light"]{color-scheme:light}
+body{margin:0;background:var(--surface-page);color:var(--text-primary);font:var(--text-body);font-family:var(--font-sans)}
+button,input,select,textarea{font-family:var(--font-sans)}
+:is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 24px;background:var(--surface-default);border-bottom:1px solid var(--border-default)}
+.topo-marca-linha{display:flex;align-items:center;gap:8px;min-width:0}
+header .marca{display:flex;align-items:center;gap:8px;color:var(--text-primary);text-decoration:none;font:600 16px/24px var(--font-sans)}
+.marca-placa{display:inline-grid;place-content:center;width:32px;height:32px;flex:none}.marca-placa img{width:24px;height:24px;display:block}
+.selo-admin{font:600 11px/16px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--marca-escuro);color:#fff}
+.acoes{display:flex;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 16px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:500 14px/16px var(--font-sans);cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--surface-sunken)}
+.btn.primario{background:var(--action-strong);border-color:transparent;color:var(--action-on)}.btn.primario:hover{background:var(--action-strong-hover)}
+.btn.ia{border-color:var(--marca-medio);color:var(--marca-texto)}
+.btn[disabled]{opacity:.6;cursor:wait}
+.tema-icone{width:40px;padding:0;font-size:16px}
+main{max-width:1180px;margin:0 auto;padding:24px 24px 56px}
+.topo h1{font:600 30px/38px "Fraunces",Georgia,serif;margin:0 0 4px;color:var(--marca-titulo)}
+.nota,.topo p{color:var(--text-secondary);line-height:1.5;margin:0}
+.card{background:var(--surface-default);border:1px solid var(--border-default);border-radius:var(--radius-card);padding:16px;margin:16px 0}
+.card h2{font:600 18px/26px "Fraunces",Georgia,serif;margin:0 0 8px;color:var(--marca-titulo)}
+.grade{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;align-items:end}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
+label{display:block;font:var(--text-label);color:var(--text-primary);margin:0 0 6px}
+input,select,textarea{width:100%;min-height:40px;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:var(--text-body)}
+textarea{min-height:72px;resize:vertical}
+.empresa-info{margin-top:8px;font-size:13px;color:var(--text-secondary)}
+.ufs{display:flex;flex-wrap:wrap;gap:6px}
+.ufs label{display:inline-flex;align-items:center;gap:4px;margin:0;padding:4px 10px;border:1px solid var(--border-default);border-radius:999px;font:500 12px/18px var(--font-sans);cursor:pointer;background:var(--surface-default)}
+.ufs input{width:auto;min-height:0;margin:0}
+.ufs label:has(input:checked){background:var(--marca-claro);border-color:var(--marca-medio);color:var(--marca-escuro)}
+.linha-botoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.aviso{margin:12px 0;border:1px solid var(--info-border);border-radius:var(--radius-card);padding:12px 16px;color:var(--info-text);background:var(--info-bg)}
+.aviso.erro{color:var(--error-text);border-color:var(--error-border);background:var(--error-bg)}
+.historico{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.historico button{width:100%;text-align:left;background:var(--surface-sunken);border:1px solid var(--border-default);border-radius:var(--radius-control);padding:8px 12px;cursor:pointer;color:var(--text-primary)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border-default);border-radius:999px;background:var(--surface-sunken);font:500 12px/18px var(--font-sans);margin:0 6px 6px 0;cursor:pointer;color:var(--text-primary)}
+.interno{border-style:dashed;border-color:var(--marca-medio)}
+.interno h2::after{content:" · uso interno";font:600 11px/16px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--marca-texto)}
+table.simples{width:100%;border-collapse:collapse;font-size:13px}
+table.simples th,table.simples td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border-default);vertical-align:top}
+@media(max-width:820px){.grade>*{grid-column:span 12}main{padding:16px}header{padding:8px 12px}}
+
+/* ---------------- Relatório (sempre claro) ---------------- */
+#relatorio{--r-marinho:#0a1b4f;--r-royal:#1f4fd8;--r-ciano:#22d3ee;--r-claro:#f2f7ff;--r-linha:#dbe4f5;--r-texto:#16213e;--r-suave:#4d5b7c;
+  color:var(--r-texto);font:14px/1.55 "Inter",system-ui,sans-serif;margin-top:24px}
+.pagina{background:#fff;border-radius:18px;box-shadow:0 10px 40px rgba(10,27,79,.12);padding:48px 56px 28px;margin:0 auto 28px;max-width:860px;position:relative;overflow:hidden}
+.pagina h2{font:500 30px/1.15 "Fraunces",Georgia,serif;color:var(--r-marinho);margin:6px 0 14px;letter-spacing:-.01em}
+.pagina h2 em{font-style:italic;color:var(--r-royal)}
+.pagina h3{font:600 17px/1.3 "Fraunces",Georgia,serif;color:var(--r-marinho);margin:18px 0 8px}
+.kicker{display:flex;align-items:center;gap:10px;font:700 11px/1 "Inter",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--r-royal)}
+.kicker::before{content:"";width:34px;height:2px;background:var(--r-ciano)}
+.topo-pag{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--r-suave);margin-bottom:22px}
+.marca-hc{font:600 15px/1 "Inter",sans-serif;color:var(--r-marinho);display:flex;align-items:center;gap:8px}
+.marca-hc i{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,var(--r-royal),var(--r-ciano));display:inline-block}
+.rodape{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--r-linha);margin-top:28px;padding-top:12px;font-size:11px;color:var(--r-suave)}
+.capa{background:radial-gradient(900px 420px at 110% -10%,rgba(34,211,238,.22),transparent 60%),linear-gradient(160deg,#0a1b4f 0%,#0c2470 60%,#123099 100%);color:#e8efff;min-height:1000px;display:flex;flex-direction:column}
+.capa::after{content:"";position:absolute;right:-120px;bottom:120px;width:420px;height:420px;border:44px solid rgba(34,211,238,.10);border-radius:50%}
+.capa .marca-hc{color:#fff}.capa .topo-pag{color:#b9c8f0}
+.pill{display:inline-block;background:var(--r-ciano);color:var(--r-marinho);font:700 11px/1.4 "Inter",sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:8px 14px;border-radius:999px;margin-top:90px;max-width:100%}
+.capa h1{font:500 50px/1.08 "Fraunces",Georgia,serif;color:#fff;margin:22px 0 22px;letter-spacing:-.015em;position:relative;z-index:1}
+.capa h1 em{font-style:italic;color:var(--r-ciano)}
+.capa .sub{color:#c7d4f6;max-width:640px;position:relative;z-index:1}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:18px 28px;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:22px 26px;margin-top:auto;background:rgba(10,27,79,.35);position:relative;z-index:1}
+.meta dt{font:700 10px/1 "Inter",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--r-ciano);margin-bottom:6px}
+.meta dd{margin:0;color:#fff;font-size:13.5px}
+.capa .rodape{border-color:rgba(255,255,255,.18);color:#b9c8f0}
+.numeros{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:18px 0}
+.numero{background:var(--r-claro);border:1px solid var(--r-linha);border-radius:14px;padding:18px}
+.numero b{display:block;font:500 28px/1.1 "Fraunces",Georgia,serif;color:var(--r-marinho)}
+.numero span{font-size:12.5px;color:var(--r-suave)}
+ul.lista{list-style:none;padding:0;margin:0}
+ul.lista li{position:relative;padding:8px 0 8px 22px;border-bottom:1px solid var(--r-linha)}
+ul.lista li::before{content:"";position:absolute;left:2px;top:15px;width:9px;height:9px;transform:rotate(45deg);background:var(--r-ciano);border-radius:2px}
+.leitura{background:linear-gradient(135deg,#0a1b4f,#1f4fd8);color:#eaf1ff;border-radius:14px;padding:18px 22px;margin-top:18px}
+.leitura h3{color:#fff;margin-top:0}.leitura b{color:var(--r-ciano)}
+table.tab{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;border:1px solid var(--r-linha);border-radius:12px;overflow:hidden}
+table.tab th{background:var(--r-marinho);color:#fff;text-align:left;font:700 10px/1.3 "Inter",sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:9px 10px}
+table.tab td{padding:9px 10px;border-top:1px solid var(--r-linha);vertical-align:top}
+table.tab tr:nth-child(even) td{background:#f8faff}
+table.tab td.v{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rgba(31,79,216,.35)}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.caixa{border:1px solid var(--r-linha);border-radius:14px;padding:16px 18px;background:#fff}
+.caixa h3{margin-top:0}
+.barras{display:grid;gap:6px;margin:8px 0 4px}
+.barra{display:grid;grid-template-columns:70px 1fr 110px;gap:10px;align-items:center;font-size:12px}
+.barra i{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,var(--r-royal),var(--r-ciano))}
+.cta{margin-top:18px;border-radius:14px;padding:18px 22px;background:var(--r-claro);border-left:4px solid var(--r-ciano);font-weight:600;color:var(--r-marinho)}
+.vazio{color:var(--r-suave);font-style:italic}
+@media(max-width:760px){.pagina{padding:28px 20px}.capa h1{font-size:34px}.numeros,.duas,.meta{grid-template-columns:1fr}}
+
+@media print{
+  @page{size:A4;margin:0}
+  html,body{background:#fff!important}
+  header,.no-print{display:none!important}
+  main{max-width:none;padding:0;margin:0}
+  #relatorio{margin:0}
+  .pagina{box-shadow:none;border-radius:0;max-width:none;width:210mm;min-height:297mm;margin:0;padding:16mm 16mm 12mm;page-break-after:always;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .capa{min-height:297mm}
+  table.tab tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="no-print"><div class="topo-marca-linha"><a class="marca" href="admin.html" title="Voltar ao Admin"><span class="marca-placa"><img src="logo-icone.svg" alt=""></span>LicitaPlena</a><span class="selo-admin">Admin</span></div><div class="acoes"><a class="btn" href="admin.html">Admin</a><button class="btn tema-icone" id="btn-tema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">☾</button></div></header>
+<main>
+  <div class="no-print">
+    <div class="topo"><h1>Diagnóstico de Mercado</h1><p>Ferramenta pessoal do dono: contratos, editais abertos, PCA, quem compra, quem vende e preços pagos de um ramo, para uma empresa. Lê só a base do LicitaPlena; nada é enviado a ninguém.</p></div>
+    <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+
+    <form class="card" id="form" autocomplete="off">
+      <h2>Empresa e ramo</h2>
+      <div class="grade">
+        <div class="c4"><label for="f-cnpj">CNPJ da empresa</label><input id="f-cnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" required></div>
+        <div class="c2" style="grid-column:span 2"><button class="btn" type="button" id="btn-cnpj">Buscar empresa</button></div>
+        <div class="c6"><label for="f-contato">Preparado para (nome e cargo do contato)</label><input id="f-contato" maxlength="120" placeholder="Ex.: Ana Souza, diretora comercial"></div>
+        <div class="c12"><div class="empresa-info" id="empresa-info">Digite o CNPJ: o nome, o CNAE, a UF e o porte vêm da base aberta da Receita.</div></div>
+        <div class="c5"><label for="f-ramo-sel">Ramo salvo</label><select id="f-ramo-sel"><option value="">Escolher um ramo salvo…</option></select></div>
+        <div class="c4"><label for="f-ramo">Nome do ramo</label><input id="f-ramo" maxlength="80" placeholder="Ex.: Caldeiras e vapor"></div>
+        <div class="c3 linha-botoes"><button class="btn" type="button" id="btn-ramo-salvar">Salvar ramo</button><button class="btn" type="button" id="btn-ramo-apagar">Apagar</button></div>
+        <div class="c6"><label for="f-termos">Termos do ramo (separe com |)</label><textarea id="f-termos" placeholder="caldeira|gerador de vapor|lenha" required></textarea><p class="nota">Escreva com acento: letra acentuada vale qualquer letra na busca.</p></div>
+        <div class="c6"><label for="f-exclusoes">Exclusões (separe com |)</label><textarea id="f-exclusoes" placeholder="caldeirão|panela|asfalto"></textarea><p class="nota">Compra que cita qualquer uma destas palavras sai do levantamento.</p></div>
+        <div class="c12"><label>UFs em foco (padrão: a da empresa e as vizinhas)</label><div class="ufs" id="ufs"></div></div>
+        <div class="c3"><label for="f-meses">Período dos contratos</label><select id="f-meses"><option value="6">6 meses</option><option value="12" selected>12 meses</option><option value="24">24 meses</option></select></div>
+        <div class="c9" style="grid-column:span 9"><div class="linha-botoes" style="justify-content:flex-end"><button class="btn primario" type="submit" id="btn-gerar">Gerar diagnóstico</button></div></div>
+      </div>
+    </form>
+
+    <section class="card" id="card-historico"><h2>Diagnósticos salvos</h2><p class="nota" id="historico-estado">Carregando…</p><ul class="historico" id="historico"></ul></section>
+
+    <section class="card" id="barra" hidden>
+      <h2>Relatório pronto</h2>
+      <div class="linha-botoes">
+        <button class="btn primario" type="button" id="btn-imprimir">Imprimir / salvar PDF</button>
+        <button class="btn" type="button" id="btn-xlsx">Baixar planilha (.xlsx)</button>
+        <button class="btn" type="button" id="btn-salvar">Salvar no histórico</button>
+      </div>
+      <p class="nota" style="margin:12px 0 6px">Agentes da Plena (usam só os números calculados; valor citado que não existe no levantamento é recusado):</p>
+      <div class="linha-botoes">
+        <button class="btn ia" type="button" data-ia="leitura">Escrever leitura e achados</button>
+        <button class="btn ia" type="button" data-ia="ruido">Sugerir exclusões</button>
+        <button class="btn ia" type="button" data-ia="email">Rascunho de e-mail</button>
+        <button class="btn ia" type="button" data-ia="qualificacao">Qualificar a empresa</button>
+      </div>
+    </section>
+
+    <section class="card" id="painel-ruido" hidden><h2>Exclusões sugeridas</h2><p class="nota">Clique para acrescentar à lista de exclusões e gere de novo.</p><div id="ruido-lista" style="margin-top:8px"></div></section>
+    <section class="card" id="painel-email" hidden><h2>Rascunho de e-mail</h2><p class="nota">Não é enviado: copie, revise e envie você mesmo.</p><label for="email-texto" style="margin-top:8px">Texto</label><textarea id="email-texto" rows="16"></textarea><div class="linha-botoes" style="margin-top:8px"><button class="btn" type="button" id="btn-copiar">Copiar</button></div></section>
+    <section class="card interno" id="painel-qualificacao" hidden><h2>Qualificação</h2><div id="qualificacao"></div></section>
+    <section class="card interno" id="painel-pca-interno" hidden><h2>PCA do próximo ano</h2><p class="nota">Não aparece no relatório, no PDF, no e-mail nem na planilha.</p><div id="pca-interno"></div></section>
+    <section class="card" id="painel-avisos" hidden><h2>Avisos da coleta</h2><ul id="avisos-lista"></ul></section>
+  </div>
+
+  <div id="relatorio" aria-live="polite"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Texto do servidor/IA: tudo escapado, só <b> e <em> voltam a valer.
+  const seguro = (s) => esc(s).replace(/&lt;(\/?)(b|em)&gt;/g, '<$1$2>');
+  const url = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? esc(u) : '');
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); // eslint-disable-line no-undef -- globais de supabase-config.js
+  const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+  const CHAVE_RAMOS = 'lp_diag_ramos';
+  let estado = null; // {resumo, linhas, qualificacao, filtros}
+  let cadastro = null;
+  let tabelasOk = { ramos: true, historico: true };
+
+  function aviso(texto, erro) { $('aviso').hidden = !texto; $('aviso').textContent = texto || ''; $('aviso').className = erro ? 'aviso erro' : 'aviso'; if (texto) $('aviso').scrollIntoView({ block: 'nearest' }); }
+  const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+  const brlCent = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  // Mesma regra de extenso() de _diagnostico_mercado.js (testada lá).
+  function extenso(v) {
+    v = Number(v) || 0;
+    const fmt = (n) => n.toFixed(1).replace('.', ',').replace(/,0$/, '');
+    const g = (d, um, varios) => { const n = Math.round((v / d) * 10) / 10; return `R$ ${fmt(n)} ${n < 2 ? um : varios}`; };
+    if (Math.round((v / 1e6) * 10) / 10 >= 1000) return g(1e9, 'bilhão', 'bilhões');
+    if (Math.round(v / 1e3) >= 1000) return g(1e6, 'milhão', 'milhões');
+    return v >= 1e3 ? `R$ ${Math.round(v / 1e3)} mil` : `R$ ${Math.round(v)}`;
+  }
+  const data = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+  const prazo = (d) => (d && d.length > 10 ? `${data(d)} ${d.slice(11, 16)} (Manaus)` : data(d));
+  const cnpjMask = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  const lista = (v) => v.split('|').map((t) => t.trim()).filter(Boolean);
+
+  async function api(corpo) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { location.replace('login.html?voltar=/diagnostico'); throw new Error('sem sessão'); }
+    const r = await fetch('/api/diagnostico-mercado', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(corpo) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { location.replace('login.html?voltar=/diagnostico'); throw new Error('sessão'); }
+    if (!r.ok) throw new Error(j.erro || 'Não foi possível concluir agora.');
+    return j;
+  }
+
+  // ---------- Formulário ----------
+  $('ufs').innerHTML = UFS.map((u) => `<label><input type="checkbox" value="${u}">${u}</label>`).join('');
+  const ufsMarcadas = () => [...$('ufs').querySelectorAll('input:checked')].map((i) => i.value);
+  const marcarUfs = (l) => $('ufs').querySelectorAll('input').forEach((i) => { i.checked = l.includes(i.value); });
+
+  async function buscarEmpresa() {
+    const cnpj = $('f-cnpj').value.replace(/\D/g, '');
+    if (cnpj.length !== 14) { aviso('Digite os 14 números do CNPJ.', true); return; }
+    $('btn-cnpj').disabled = true;
+    try {
+      const r = await api({ acao: 'cadastro', cnpj });
+      cadastro = r.cadastro;
+      const c = cadastro;
+      $('empresa-info').innerHTML = c
+        ? `<b>${esc(c.razao_social || '')}</b>${c.nome_fantasia ? ` (${esc(c.nome_fantasia)})` : ''} · ${esc(c.municipio || '')}/${esc(c.uf || '')} · ${esc(c.porte || 'porte não informado')}${c.cnae_principal ? ` · CNAE ${esc(c.cnae_principal.codigo)} ${esc(c.cnae_principal.descricao || '')}` : ''}${c.situacao ? ` · ${esc(c.situacao)}` : ''}`
+        : 'Empresa não encontrada na base aberta da Receita. Dá para gerar mesmo assim, escolhendo as UFs.';
+      if (r.ufs_sugeridas?.length && !ufsMarcadas().length) marcarUfs(r.ufs_sugeridas);
+      aviso('');
+    } catch (e) { aviso(e.message, true); } finally { $('btn-cnpj').disabled = false; }
+  }
+  $('btn-cnpj').addEventListener('click', buscarEmpresa);
+  $('f-cnpj').addEventListener('change', buscarEmpresa);
+
+  // ---------- Ramos salvos (tabela diagnostico_ramos; sem ela, no navegador) ----------
+  const ramosLocais = () => { try { return JSON.parse(localStorage.getItem(CHAVE_RAMOS) || '[]'); } catch { return []; } };
+  let ramos = [];
+  async function carregarRamos() {
+    const { data: linhas, error } = await sb.from('diagnostico_ramos').select('id,nome,termos,exclusoes').order('nome');
+    tabelasOk.ramos = !error;
+    ramos = error ? ramosLocais() : linhas;
+    $('f-ramo-sel').innerHTML = '<option value="">Escolher um ramo salvo…</option>' + ramos.map((r, i) => `<option value="${i}">${esc(r.nome)}</option>`).join('');
+  }
+  $('f-ramo-sel').addEventListener('change', () => {
+    const r = ramos[Number($('f-ramo-sel').value)];
+    if (!r) return;
+    $('f-ramo').value = r.nome; $('f-termos').value = r.termos; $('f-exclusoes').value = r.exclusoes || '';
+  });
+  $('btn-ramo-salvar').addEventListener('click', async () => {
+    const r = { nome: $('f-ramo').value.trim(), termos: $('f-termos').value.trim(), exclusoes: $('f-exclusoes').value.trim() };
+    if (r.nome.length < 2 || r.termos.length < 3) { aviso('Dê um nome ao ramo e pelo menos um termo.', true); return; }
+    if (tabelasOk.ramos) {
+      const { error } = await sb.from('diagnostico_ramos').upsert({ ...r, atualizado_em: new Date().toISOString() }, { onConflict: 'nome' });
+      if (error) { aviso('Não foi possível salvar o ramo agora.', true); return; }
+    } else {
+      try { localStorage.setItem(CHAVE_RAMOS, JSON.stringify([...ramosLocais().filter((x) => x.nome !== r.nome), r])); } catch { aviso('O navegador não deixou salvar.', true); return; }
+    }
+    aviso(tabelasOk.ramos ? 'Ramo salvo.' : 'Ramo salvo só neste navegador (a tabela de ramos ainda não foi criada no banco).');
+    await carregarRamos();
+  });
+  $('btn-ramo-apagar').addEventListener('click', async () => {
+    const r = ramos[Number($('f-ramo-sel').value)];
+    if (!r || !window.confirm(`Apagar o ramo "${r.nome}"?`)) return;
+    if (tabelasOk.ramos) { const { error } = await sb.from('diagnostico_ramos').delete().eq('id', r.id); if (error) { aviso('Não foi possível apagar.', true); return; } }
+    else { try { localStorage.setItem(CHAVE_RAMOS, JSON.stringify(ramosLocais().filter((x) => x.nome !== r.nome))); } catch { /* sem armazenamento */ } }
+    await carregarRamos();
+  });
+
+  // ---------- Gerar ----------
+  $('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const filtros = { cnpj: $('f-cnpj').value.replace(/\D/g, ''), uf: cadastro?.uf || '', termos: $('f-termos').value, exclusoes: $('f-exclusoes').value,
+      ufs: ufsMarcadas(), meses: Number($('f-meses').value), ramo: $('f-ramo').value.trim() };
+    $('btn-gerar').disabled = true; $('btn-gerar').textContent = 'Gerando… (até 30 s)';
+    try {
+      const r = await api({ acao: 'gerar', ...filtros });
+      estado = { ...r, filtros: { ...filtros, contato: $('f-contato').value.trim() } };
+      desenhar();
+      aviso('');
+      $('relatorio').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { aviso(e.message, true); } finally { $('btn-gerar').disabled = false; $('btn-gerar').textContent = 'Gerar diagnóstico'; }
+  });
+
+  // ---------- Relatório ----------
+  function rodape(R) {
+    return `<div class="rodape"><span>Fonte: PNCP (pncp.gov.br) e Compras.gov.br (resultados e PCA), base do LicitaPlena; consulta em ${data(R.hoje)}. Valores estimados pelos órgãos; confirmar sempre no edital.</span><span>HC Licitações</span></div>`;
+  }
+  const topo = (R) => `<div class="topo-pag"><span class="marca-hc"><i></i>HC Licitações</span><span>Diagnóstico · ${esc(R.ramo)}${R.cadastro?.razao_social ? ` · ${esc(R.cadastro.razao_social)}` : ''}</span></div>`;
+  const linkTxt = (u, t = 'ver no PNCP') => (url(u) ? `<a href="${url(u)}" target="_blank" rel="noopener noreferrer">${/pncp\.gov\.br/.test(u) ? t : 'ver na fonte'}</a>` : '');
+  const tabela = (cab, linhas, vazio) => (linhas.length
+    ? `<table class="tab"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table>`
+    : `<p class="vazio">${vazio}</p>`);
+
+  function proximosPassos(R) {
+    const ufs = R.ufs.join(', ');
+    const p = [];
+    if (R.ed_foco[0]) p.push(`Separar os <b>${R.ed_foco[0]} editais abertos em ${esc(ufs)}</b> e conferir prazo, exigências de habilitação e garantia de cada um.`);
+    else if (R.ed[0]) p.push(`Avaliar os <b>${R.ed[0]} editais abertos</b> fora do foco: atender outra UF pode valer pela margem.`);
+    p.push(R.empresa?.ja_vende ? 'Revisar os contratos que a empresa já tem e as renovações que vêm aí.' : 'Deixar o <b>SICAF</b> e as certidões em dia antes do primeiro edital.');
+    if (R.atas_foco) p.push(`Mapear as <b>${R.atas_foco} atas vigentes</b> no foco: adesão (carona) é um caminho mais curto que uma nova licitação.`);
+    if (R.pca.total[0]) p.push(`Acompanhar o <b>PCA ${R.pca.ano}</b>: ${R.pca.total[0]} compra(s) planejada(s) nas UFs do foco.`);
+    p.push('Monitorar os órgãos que mais compram e chegar antes, com apresentação e estudo de preço.');
+    return p.slice(0, 5);
+  }
+
+  function desenhar() {
+    const { resumo: R } = estado;
+    const T = R.textos;
+    const contato = estado.filtros?.contato || '';
+    const empresa = R.cadastro?.razao_social || cnpjMask(R.cadastro?.cnpj);
+    const foco = (r) => R.ufs.includes(r);
+    const ed = R.editais.filter((e) => foco(e[3])).concat(R.editais.filter((e) => !foco(e[3]))).slice(0, 12);
+    const leitura = T.leitura?.length ? T.leitura : (R.empresa?.ja_vende
+      ? [`A empresa já vende ao governo: <b>${R.empresa.n} contrato(s)</b> encontrados no PNCP, somando ${extenso(R.empresa.valor)}${R.empresa.ultimo ? `, o último em ${data(R.empresa.ultimo)}` : ''}.`]
+      : ['Não encontramos contrato da empresa no PNCP nem resultado homologado no Compras.gov.br. Isso não prova que ela nunca participou: vale confirmar na conversa.']);
+    const maxMes = Math.max(1, ...R.pca.por_mes.map((m) => m[2]));
+    const paginas = [
+      `<section class="pagina capa">${topo(R)}<span class="pill">Diagnóstico · ${esc(R.ramo)} no setor público</span>
+        <h1>${seguro(T.headline).replace(esc(extenso(R.ct12[1])), `<em>${esc(extenso(R.ct12[1]))}</em>`)}</h1>
+        <p class="sub">Levantamento dos contratos assinados nos últimos ${R.periodo_meses} meses, dos editais abertos, das atas vigentes, dos planos de contratação (PCA) e dos preços pagos, classificados pelo objeto de cada compra.</p>
+        <dl class="meta"><div><dt>Preparado para</dt><dd>${esc(contato || empresa)}</dd></div><div><dt>Empresa</dt><dd>${esc(empresa)}${R.cadastro?.cnpj ? ` · CNPJ ${esc(cnpjMask(R.cadastro.cnpj))}` : ''}</dd></div>
+        <div><dt>Ramo analisado</dt><dd>${esc(R.termos.join(' · '))}</dd></div><div><dt>Foco regional</dt><dd>${esc(R.ufs.join(', '))}</dd></div>
+        <div><dt>Período</dt><dd>${R.periodo_meses} meses de contratos · editais abertos em ${data(R.hoje)}</dd></div><div><dt>Fonte</dt><dd>PNCP e Compras.gov.br, consulta de ${data(R.hoje)}</dd></div></dl>
+        ${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Resumo</span><h2>O mercado de <em>${esc(R.ramo)}</em> em números</h2>
+        <div class="numeros">${T.numeros.map(([n, t]) => `<div class="numero"><b>${esc(n)}</b><span>${esc(t)}</span></div>`).join('')}</div>
+        <h3>O que encontramos</h3><ul class="lista">${T.achados.map((a) => `<li>${seguro(a)}</li>`).join('') || '<li>Sem contratos no período para os termos escolhidos.</li>'}</ul>
+        <div class="leitura"><h3>Nossa leitura do seu momento</h3>${leitura.map((l) => `<p>${seguro(l)}</p>`).join('')}</div>${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Editais abertos agora</span><h2>Onde dá para <em>entrar hoje</em></h2>
+        <p>${R.ed[0]} edital(is) recebendo propostas no Brasil, ${R.ed_foco[0]} em ${esc(R.ufs.join(', '))}. Prazos no horário de Manaus.</p>
+        ${tabela(['Órgão e local', 'Objeto', 'Valor estimado', 'Propostas até'], ed.map((e) => `<tr><td><b>${esc(e[1])}</b><br>${esc(e[2] ? `${e[2]}/` : '')}${esc(e[3])}</td><td>${esc(String(e[5]).slice(0, 220))} ${linkTxt(e[7])}</td><td class="v">${e[6] ? brl(e[6]) : 'não informado'}</td><td>${esc(prazo(e[0]))}</td></tr>`), 'Nenhum edital aberto com esses termos agora.')}
+        ${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Quem compra e quem ganha</span><h2>Quem compra, quem ganha hoje e <em>onde você entra</em></h2>
+        <h3>Quem mais contratou em ${esc(R.ufs.join(', '))} (${R.periodo_meses} meses)</h3>
+        ${tabela(['Órgão', 'UF', 'Contratos', 'Valor'], R.orgaos_foco.slice(0, 8).map((o) => `<tr><td>${esc(o[0])}</td><td>${esc(o[1])}</td><td class="v">${o[2]}</td><td class="v">${brl(o[3])}</td></tr>`), 'Nenhum contrato no foco regional no período.')}
+        <h3>Maiores contratos no foco</h3>
+        ${tabela(['Órgão', 'O que contratou', 'Valor'], R.maiores_foco.slice(0, 5).map((m) => `<tr><td><b>${esc(m[0])}</b><br>${esc(m[1] ? `${m[1]}/` : '')}${esc(m[2])}</td><td>${esc(String(m[3]).slice(0, 200))}${m[6] ? ` · <i>${esc(m[6])}</i>` : ''} ${linkTxt(m[7])}</td><td class="v">${brl(m[4])}</td></tr>`), 'Sem contratos no foco.')}
+        <div class="duas"><div class="caixa"><h3>Quem ganha hoje</h3><ul class="lista">${R.forn_foco.slice(0, 5).map((f) => `<li><b>${esc(f[0])}</b>: ${f[1]} contrato(s), ${extenso(f[2])}</li>`).join('') || '<li>Sem fornecedor identificado no foco.</li>'}</ul></div>
+        <div class="caixa"><h3>Onde você entra</h3><ul class="lista">${[
+          R.orgaos_foco[0] ? `<b>${esc(R.orgaos_foco[0][0])}</b> e os demais compradores do foco, quando os contratos vencerem.` : '',
+          R.ed_foco[0] ? `Nos <b>${R.ed_foco[0]} editais abertos</b> do foco.` : '',
+          R.atas_foco ? `Em adesão às <b>${R.atas_foco} atas vigentes</b> do foco.` : '',
+          Object.entries(R.cat).sort((a, b) => b[1][1] - a[1][1])[0]?.[1][1] ? `Na linha <b>${esc(Object.entries(R.cat).sort((a, b) => b[1][1] - a[1][1])[0][0])}</b>, a que mais movimentou no período.` : '',
+        ].filter(Boolean).map((t) => `<li>${t}</li>`).join('') || '<li>Ramo com pouco movimento no período: vale ampliar os termos ou as UFs.</li>'}</ul></div></div>
+        ${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Preços e atas</span><h2>Preços pagos e <em>atas vigentes</em></h2>
+        <h3>Faixa de preço unitário homologado</h3>
+        ${tabela(['Linha', 'Unidade', 'Itens', 'Menor', 'Mediana', 'Maior'], R.precos.stats.slice(0, 8).map((s) => `<tr><td>${esc(s[0])}</td><td>${esc(s[1])}</td><td class="v">${s[2]}</td><td class="v">${brlCent(s[3])}</td><td class="v">${brlCent(s[4])}</td><td class="v">${brlCent(s[5])}</td></tr>`), 'Sem preço homologado no foco para esses termos.')}
+        <h3>Últimos preços pagos</h3>
+        ${tabela(['Item', 'Valor unitário', 'Fornecedor', 'UF e data'], R.precos.itens.slice(0, 10).map((p) => `<tr><td>${esc(String(p[0]).slice(0, 140))} ${linkTxt(p[7])}</td><td class="v">${brlCent(p[2])}${p[1] && p[1] !== '-' ? ` / ${esc(p[1])}` : ''}</td><td>${esc(p[4])}</td><td>${esc(p[5])} · ${data(p[6])}</td></tr>`), 'Sem preços no período.')}
+        <h3>Atas vigentes no foco (${R.atas_foco})</h3>
+        ${tabela(['Órgão', 'Item', 'Fornecedor', 'Vigência'], R.atas_lista.slice(0, 8).map((a) => `<tr><td>${esc(a[0])} (${esc(a[1])})</td><td>${esc(String(a[2]).slice(0, 140))}${a[4] ? ` · ${brlCent(a[4])}` : ''} ${linkTxt(a[6], 'ver ata')}</td><td>${esc(a[3])}</td><td>${data(a[5])}</td></tr>`), 'Nenhuma ata vigente no foco para esses termos.')}
+        ${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Plano de contratação ${R.pca.ano}</span><h2>PCA: o que os órgãos <em>planejam comprar</em></h2>
+        <p>${R.pca.total[0]} item(ns) planejado(s) em ${esc(R.ufs.join(', '))}${R.pca.total[1] ? `, somando ${extenso(R.pca.total[1])}` : ''}, com data prevista a partir de hoje.</p>
+        ${R.pca.por_mes.length ? `<div class="barras">${R.pca.por_mes.map((m) => `<div class="barra"><span>${esc(m[0].split('-').reverse().join('/'))}</span><i style="width:${Math.max(2, Math.round((m[2] / maxMes) * 100))}%"></i><span>${m[1]} · ${extenso(m[2])}</span></div>`).join('')}</div>` : ''}
+        <h3>Órgãos com mais compras planejadas</h3>
+        ${tabela(['Órgão', 'UF', 'Itens', 'Valor'], R.pca.por_orgao.slice(0, 8).map((o) => `<tr><td>${esc(o[0])}</td><td>${esc(o[1])}</td><td class="v">${o[2]}</td><td class="v">${brl(o[3])}</td></tr>`), 'Nenhuma compra planejada no PCA para esses termos.')}
+        ${rodape(R)}</section>`,
+      `<section class="pagina">${topo(R)}<span class="kicker">Próximos passos</span><h2>Como transformar o diagnóstico em <em>contrato</em></h2>
+        <ul class="lista">${proximosPassos(R).map((p) => `<li>${p}</li>`).join('')}</ul>
+        <div class="cta">Próximo passo: uma conversa de 15 minutos para escolher os 3 primeiros editais e órgãos-alvo.</div>
+        ${rodape(R)}</section>`,
+    ];
+    $('relatorio').innerHTML = paginas.join('');
+    $('barra').hidden = false;
+    desenharInternos();
+  }
+
+  function desenharInternos() {
+    const R = estado.resumo;
+    const pi = R.pca_interno;
+    $('painel-pca-interno').hidden = !pi?.total?.[0];
+    if (pi?.total?.[0]) {
+      $('pca-interno').innerHTML = `<p>${pi.total[0]} item(ns) do PCA ${pi.ano}, ${esc(extenso(pi.total[1]))}.</p><table class="simples"><thead><tr><th>Órgão</th><th>UF</th><th>Itens</th><th>Valor</th></tr></thead><tbody>${
+        pi.por_orgao.slice(0, 10).map((o) => `<tr><td>${esc(o[0])}</td><td>${esc(o[1])}</td><td>${o[2]}</td><td>${brl(o[3])}</td></tr>`).join('')}</tbody></table>`;
+    }
+    const q = estado.qualificacao;
+    $('painel-qualificacao').hidden = !q;
+    if (q) $('qualificacao').innerHTML = `<p><b>Perfil: ${esc(q.perfil)}</b> · ${esc(q.evidencia)}</p><p>Ofertas recomendadas (ordem do Radar): ${q.ofertas.map((o) => `<span class="chip">${esc(o.nome)}</span>`).join('')}</p>${q.cnae_garantia ? '<p class="nota">CNAE em que o edital costuma exigir garantia contratual.</p>' : ''}<div id="qualificacao-ia"></div>`;
+    const avisos = [...(R.avisos || []), ...Object.entries(R.linhas_cortadas || {}).map(([k, n]) => `${k}: ${n} linhas no total; a planilha traz as primeiras.`)];
+    $('painel-avisos').hidden = !avisos.length;
+    $('avisos-lista').innerHTML = avisos.map((a) => `<li>${esc(a)}</li>`).join('');
+  }
+
+  $('btn-imprimir').addEventListener('click', () => window.print());
+
+  // ---------- Planilha ----------
+  $('btn-xlsx').addEventListener('click', () => {
+    if (!estado) return;
+    if (!window.XLSX) { aviso('A biblioteca da planilha não carregou. Recarregue a página.', true); return; }
+    const X = window.XLSX, L = estado.linhas, wb = X.utils.book_new();
+    const aba = (nome, cab, linhas) => X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([cab, ...linhas]), nome);
+    const m = estado.resumo.periodo_meses;
+    aba(`Contratos ${m} meses`, ['UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Fornecedor (quem ganhou)', 'CNPJ fornecedor', 'Valor contratado (R$)', 'Assinatura', 'Link'], L.contratos);
+    aba('Atas vigentes', ['UF', 'Cidade', 'Órgão', 'Linha', 'Item', 'Fornecedor', 'Valor unitário (R$)', 'Quantidade', 'Vigência até', 'Link'], L.atas);
+    aba('Abertos agora', ['Propostas até (Manaus)', 'UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Valor estimado (R$)', 'Link', 'Fonte'], L.editais);
+    aba('Quem vende', ['Fornecedor', 'CNPJ', 'Contratos', 'Valor contratado (R$)', 'UFs', 'Linhas'], L.fornecedores);
+    aba('Preços', ['Linha', 'Item', 'Unidade', 'Valor unitário (R$)', 'Quantidade', 'Fornecedor', 'CNPJ fornecedor', 'UF', 'Data', 'Fonte', 'Link'], L.precos);
+    aba('PCA', ['Data prevista', 'UF', 'Cidade', 'Órgão', 'Linha', 'Item', 'Quantidade', 'Valor (R$)', 'Link'], L.pca);
+    const nome = (estado.resumo.cadastro?.razao_social || estado.resumo.cadastro?.cnpj || 'empresa').replace(/[^\p{L}\d]+/gu, '-').slice(0, 40);
+    X.writeFile(wb, `Diagnostico-${nome}-${estado.resumo.hoje}.xlsx`);
+  });
+
+  // ---------- Histórico (tabela diagnosticos_mercado; sem ela, não salva e avisa) ----------
+  async function carregarHistorico() {
+    const { data: linhas, error } = await sb.from('diagnosticos_mercado').select('id,cnpj,empresa,ramo,criado_em').order('criado_em', { ascending: false }).limit(30);
+    tabelasOk.historico = !error;
+    $('historico-estado').textContent = error ? 'O histórico ainda não está ligado no banco (falta aplicar supabase/diagnostico_mercado.sql). A ferramenta funciona, só não salva.' : (linhas.length ? '' : 'Nenhum diagnóstico salvo ainda.');
+    $('historico').innerHTML = (linhas || []).map((h) => `<li><button type="button" data-abrir="${h.id}"><b>${esc(h.empresa || cnpjMask(h.cnpj))}</b> · ${esc(h.ramo || '')} · ${esc(new Date(h.criado_em).toLocaleString('pt-BR'))}</button></li>`).join('');
+  }
+  $('historico').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-abrir]');
+    if (!b) return;
+    const { data: h, error } = await sb.from('diagnosticos_mercado').select('dados,filtros').eq('id', Number(b.dataset.abrir)).maybeSingle();
+    if (error || !h) { aviso('Não foi possível abrir este diagnóstico.', true); return; }
+    estado = { ...h.dados, filtros: h.filtros };
+    desenhar();
+    $('relatorio').scrollIntoView({ behavior: 'smooth' });
+  });
+  $('btn-salvar').addEventListener('click', async () => {
+    if (!estado) return;
+    if (!tabelasOk.historico) { aviso('O histórico ainda não está ligado no banco: aplique supabase/diagnostico_mercado.sql. Nada foi salvo.', true); return; }
+    const R = estado.resumo;
+    const { error } = await sb.from('diagnosticos_mercado').insert({ cnpj: R.cadastro?.cnpj || estado.filtros.cnpj, empresa: R.cadastro?.razao_social || null, ramo: R.ramo,
+      filtros: estado.filtros, dados: { resumo: R, linhas: estado.linhas, qualificacao: estado.qualificacao } });
+    if (error) { aviso('Não foi possível salvar agora (confira a verificação em 2 etapas).', true); return; }
+    aviso('Diagnóstico salvo no histórico.');
+    void carregarHistorico();
+  });
+
+  // ---------- Agentes de IA ----------
+  document.querySelectorAll('[data-ia]').forEach((b) => b.addEventListener('click', async () => {
+    if (!estado) return;
+    const modo = b.dataset.ia;
+    const amostra = modo === 'ruido' ? [...estado.linhas.contratos.map((r) => r[4]), ...estado.linhas.editais.map((r) => r[5])].filter((o, i, a) => o && a.indexOf(o) === i).slice(0, 40) : undefined;
+    b.disabled = true;
+    try {
+      const r = await api({ acao: 'ia', modo, resumo: estado.resumo, amostra, contato: estado.filtros?.contato || '' });
+      if (modo === 'leitura') {
+        estado.resumo.textos = { ...estado.resumo.textos, headline: r.headline || estado.resumo.textos.headline, achados: r.achados.length ? r.achados : estado.resumo.textos.achados, leitura: r.leitura, origem: 'ia' };
+        desenhar(); aviso('Leitura escrita pela Plena a partir dos números do levantamento. Revise antes de enviar.');
+      } else if (modo === 'ruido') {
+        $('painel-ruido').hidden = false;
+        $('ruido-lista').innerHTML = r.exclusoes.length ? r.exclusoes.map((s) => `<button type="button" class="chip" data-excluir="${esc(s.termo)}" title="${esc(s.motivo)}">+ ${esc(s.termo)}</button>`).join('') : '<p class="nota">Nenhum ruído evidente na amostra.</p>';
+      } else if (modo === 'email') {
+        $('painel-email').hidden = false;
+        $('email-texto').value = `Assunto: ${r.assunto}\n\n${r.texto}`;
+      } else {
+        $('qualificacao-ia').innerHTML = `<p>${esc(r.resumo)}</p><ul>${r.por_que_ofertas.map((t) => `<li>${esc(t)}</li>`).join('')}</ul><p><b>Pergunta útil:</b> ${esc(r.pergunta_util)}</p><p><b>Próximo passo:</b> ${esc(r.proximo_passo)}</p>`;
+      }
+    } catch (e) { aviso(e.message, true); } finally { b.disabled = false; }
+  }));
+  $('ruido-lista').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-excluir]');
+    if (!b) return;
+    const atual = lista($('f-exclusoes').value);
+    if (!atual.includes(b.dataset.excluir)) $('f-exclusoes').value = [...atual, b.dataset.excluir].join('|');
+    b.disabled = true;
+    aviso('Exclusão acrescentada. Gere o diagnóstico de novo para aplicar.');
+  });
+  $('btn-copiar').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('email-texto').value); aviso('Texto copiado.'); } catch { $('email-texto').select(); }
+  });
+
+  $('btn-tema').addEventListener('click', () => {
+    const escuro = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = escuro ? 'dark' : 'light';
+    document.documentElement.classList.toggle('tema-claro', !escuro);
+    try { localStorage.setItem('licitaplena_tema', escuro ? 'escuro' : 'claro'); } catch { /* sem armazenamento */ }
+  });
+
+  // ---------- Trava: só o dono, com 2 fatores (o servidor confere de novo em toda chamada) ----------
+  (async () => {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { location.replace('login.html?voltar=/diagnostico'); return; }
+    const { data: nivel } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (nivel?.currentLevel !== 'aal2') { location.replace('admin.html'); return; }
+    try { await api({ acao: 'verificar' }); } catch { location.replace('painel.html'); return; }
+    $('form').hidden = false;
+    await Promise.all([carregarRamos(), carregarHistorico()]);
+  })().catch(() => aviso('Não foi possível validar a sessão. Recarregue a página.', true));
+  $('form').hidden = true;
+})();
+</script>
+</body>
+</html>

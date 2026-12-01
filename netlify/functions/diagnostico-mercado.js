@@ -1,0 +1,180 @@
+// Diagnóstico de Mercado (diagnostico.html): ferramenta PESSOAL do dono, não é vendida e não aparece no menu do cliente.
+// Só passa admin com role=owner E sessão com 2 fatores (aal2): mesma trava de admin-excluir-cliente.js. Sem chave de
+// serviço a rota fica fechada (503): ela lê as tabelas grandes com a chave de serviço (a RLS desligaria o trigram).
+// Sem autenticação servidor a servidor: só a sessão do dono (o Radar pode chamar depois, com outra trava, se decidido).
+//
+// POST /api/diagnostico-mercado   (Authorization: Bearer <sessão do dono>)   — contrato estável, não mudar sem avisar:
+//   {acao:"verificar"}                         -> {ok:true}
+//   {acao:"cadastro", cnpj}                    -> {cadastro:{razao_social,cnae_principal{codigo,descricao},uf,porte,...}|null, ufs_sugeridas:[UF]}
+//   {acao:"gerar", cnpj, uf?, termos, exclusoes?, ufs?, meses?, ramo?}
+//        termos/exclusoes: "termo1|termo2" (texto); ufs: ["AM","PA"] (sem ufs: uf da empresa + vizinhas); meses: 6|12|24 (padrão 12)
+//     -> {resumo, linhas, qualificacao}
+//        resumo: chaves do resumo.json da HC. Pares [quantidade, valor] em REAIS (number, sem arredondar): ct12, ct12_foco,
+//          vig, vig_foco, ed, ed_foco; atas/atas_foco (quantidade); cat {termo:[contratos, valor R$, editais]};
+//          orgaos_foco/orgaos_br [órgão, UF, contratos, valor R$]; forn_foco [fornecedor, contratos, valor R$];
+//          maiores_foco/maiores_br [órgão, cidade, UF, objeto, valor R$, assinatura, fornecedor, link];
+//          editais [prazo "AAAA-MM-DDTHH:MM" no fuso America/Manaus (ou só data), órgão, cidade, UF, linha, objeto, valor R$, link];
+//          pca {ano, total, por_orgao, por_mes, itens}; pca_interno {interno:true, ...} = PCA do ano seguinte, SÓ uso interno;
+//          precos {stats [linha, unidade, n, mín, mediana, máx], itens}; empresa (já vende?); cadastro; textos (frases prontas,
+//          valores por extenso "R$ 9 milhões"); avisos [texto]. linhas: topo N de cada aba da planilha (resposta pequena).
+//   {acao:"ia", modo:"leitura"|"ruido"|"email"|"qualificacao", resumo, amostra?, contato?}
+//     -> leitura {headline, achados[], leitura[]} | ruido {exclusoes[{termo,motivo,exemplos}]} | email {assunto, texto} |
+//        qualificacao {qualificacao, resumo, por_que_ofertas[], pergunta_util, proximo_passo}
+//     Todo "R$" citado pela IA precisa existir no resumo (validarValoresIA); senão 422 e nada é mostrado.
+// Orçamento: gerar faz até ~16 subrequisições (login 1, admins 1, 6 leituras com reserva por UF, vendas 3, Receita 0-2).
+const { cabecalhosPadrao, exigirUsuarioLogado, limitarContaPorMinuto, SUPABASE_URL } = require("./_auth");
+const { responderComFallback, haProvedorConfigurado } = require("./_ia_provedores");
+const A = require("./_analise_cnpj");
+const D = require("./_diagnostico_mercado");
+
+const TIMEOUT_MS = 9000;
+const LIMITE_IA_POR_MINUTO = 6;
+const MAX_CORPO = 400000;
+
+const resposta = (headers, statusCode, body) => ({ statusCode, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify(body) });
+
+async function lerServico(caminho, { chave, fetchImpl = fetch, timeoutMs = TIMEOUT_MS, contar = false } = {}) {
+  const r = await fetchImpl(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+    headers: { apikey: chave, Authorization: `Bearer ${chave}`, Accept: "application/json", ...(contar ? { Prefer: "count=exact", Range: "0-0" } : {}) },
+    signal: globalThis.AbortSignal.timeout(timeoutMs),
+  });
+  if (!r.ok) throw new Error(`${caminho.split("?")[0]} HTTP ${r.status}`);
+  if (contar) return Number(String(r.headers.get("content-range") || "").split("/")[1]) || 0;
+  const corpo = await r.json();
+  if (!Array.isArray(corpo)) throw new Error(`${caminho.split("?")[0]} resposta inválida`);
+  return corpo;
+}
+
+// Trava do dono: login válido -> 2 fatores (aal2 no JWT já validado pelo Supabase) -> admins.role = owner.
+async function exigirDono(event, { env = process.env, fetchImpl = fetch, validarSessao = exigirUsuarioLogado } = {}) {
+  const sessao = await validarSessao(event);
+  if (!sessao.ok) return sessao;
+  const jwt = (event.headers?.authorization || event.headers?.Authorization || "").replace(/^Bearer\s+/i, "");
+  let aal = null;
+  try { aal = JSON.parse(Buffer.from(jwt.split(".")[1] || "", "base64url").toString("utf8")).aal; } catch { aal = null; }
+  if (aal !== "aal2") return { ok: false, status: 403, erro: "Página só do dono, com a verificação em 2 etapas. Entre pelo Admin com o código." };
+  const chave = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!chave) return { ok: false, status: 503, erro: "Diagnóstico indisponível: serviço administrativo não configurado." };
+  try {
+    const admin = await lerServico(`admins?email=eq.${encodeURIComponent(sessao.email || "")}&select=role&limit=1`, { chave, fetchImpl, timeoutMs: 8000 });
+    if (admin[0]?.role !== "owner") return { ok: false, status: 403, erro: "Acesso não autorizado." };
+  } catch (e) {
+    console.warn("diagnostico-mercado: trava", e.message);
+    return { ok: false, status: 503, erro: "Não foi possível confirmar o acesso agora. Tente de novo." };
+  }
+  return { ok: true, userId: sessao.userId, chave };
+}
+
+async function cadastroDaEmpresa(cnpj, { chave, fetchImpl }) {
+  try {
+    const [guardado] = await lerServico(`empresas_cadastro?cnpj=eq.${cnpj}&select=*&limit=1`, { chave, fetchImpl, timeoutMs: 5000 });
+    if (guardado) return guardado;
+  } catch { /* cache indisponível: tenta a base aberta da Receita */ }
+  try { return await A.buscarCadastro(fetchImpl, cnpj, 8000); } catch (e) { console.warn("diagnostico-mercado: Receita", e.message); return null; }
+}
+
+// Nacional primeiro; se estourar o tempo (tabela grande), as mesmas condições só nas UFs escolhidas.
+async function nacionalOuFoco(montar, ufs, ler, nome, avisos) {
+  try { return await ler(montar(null)); } catch (e) {
+    console.warn(`diagnostico-mercado: ${nome} nacional`, e.message);
+    avisos.push(`${nome}: a busca no Brasil inteiro demorou demais; o número nacional considera só as UFs escolhidas.`);
+    return ler(montar(ufs));
+  }
+}
+async function talvez(promessa, nome, avisos, padrao = []) {
+  try { return await promessa; } catch (e) {
+    console.warn(`diagnostico-mercado: ${nome}`, e.message);
+    avisos.push(`${nome}: não foi possível ler agora; a seção sai sem esses dados.`);
+    return padrao;
+  }
+}
+
+async function gerar(filtro, { chave, fetchImpl, agora = Date.now() }) {
+  const q = D.consultas(filtro, agora);
+  const ler = (c) => lerServico(c, { chave, fetchImpl });
+  const avisos = [];
+  const [contratos, editais, atas, vigentes, pca, precos, vc, vh, vr, cadastro] = await Promise.all([
+    talvez(nacionalOuFoco(q.contratos, filtro.ufs, ler, "Contratos", avisos), "Contratos", avisos),
+    talvez(nacionalOuFoco(q.editais, filtro.ufs, ler, "Editais abertos", avisos), "Editais abertos", avisos),
+    talvez(nacionalOuFoco(q.atas, filtro.ufs, ler, "Atas vigentes", avisos), "Atas vigentes", avisos),
+    talvez(ler(q.vigentes(filtro.ufs)), "Contratos vigentes", avisos),
+    talvez(ler(q.pca(filtro.ufs)), "PCA", avisos),
+    talvez(ler(q.precos(filtro.ufs)), "Preços pagos", avisos),
+    talvez(ler(q.vendasContratos()), "Vendas da empresa", avisos, null),
+    lerServico(q.vendasHistorico(), { chave, fetchImpl }).catch(() => []), // tabela da análise por CNPJ: opcional
+    lerServico(q.vendasResultados(), { chave, fetchImpl, contar: true }).catch(() => null),
+    cadastroDaEmpresa(filtro.cnpj, { chave, fetchImpl }),
+  ]);
+  const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
+  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos, editais, atas, vigentes, pca, precos }, agora, empresa,
+    cadastro: cadastro ? { razao_social: cadastro.razao_social, nome_fantasia: cadastro.nome_fantasia, cnpj: filtro.cnpj, uf: cadastro.uf, municipio: cadastro.municipio,
+      porte: cadastro.porte, opcao_mei: cadastro.opcao_mei, data_abertura: cadastro.data_abertura, situacao: cadastro.situacao, cnae_principal: cadastro.cnae_principal } : null,
+    avisos });
+  if (!resumo.cadastro) resumo.cadastro = { cnpj: filtro.cnpj };
+  return { resumo, linhas, qualificacao: D.qualificar(resumo) };
+}
+
+async function agenteIA(corpo, { responder = responderComFallback } = {}) {
+  const modo = String(corpo.modo || "");
+  if (!["leitura", "ruido", "email", "qualificacao"].includes(modo)) return { status: 400, body: { erro: "Agente desconhecido." } };
+  const R = corpo.resumo;
+  if (!R || !Array.isArray(R.ct12) || !Array.isArray(R.termos)) return { status: 400, body: { erro: "Gere o diagnóstico antes de chamar o agente." } };
+  if (!haProvedorConfigurado()) return { status: 503, body: { erro: "Nenhum provedor de IA configurado." } };
+  const amostra = Array.isArray(corpo.amostra) ? corpo.amostra.map((o) => String(o).slice(0, 220)).slice(0, 40) : [];
+  const qualificacao = D.qualificar(R);
+  const r = await responder(D.mensagensIA(modo, R, { amostra, contato: String(corpo.contato || "").slice(0, 80), qualificacao }),
+    { maxTokens: 1400, orcamentoMs: 40000, corpoExtra: { response_format: { type: "json_object" } } });
+  if (!r.ok) return { status: 503, body: { erro: r.erro } };
+  const j = D.lerJsonIA(r.texto);
+  if (!j) return { status: 502, body: { erro: "A IA respondeu fora do formato. Tente de novo." } };
+  if (modo === "ruido") return { status: 200, body: { exclusoes: D.filtrarSugestoesRuido(j.exclusoes, amostra) } };
+  const v = D.validarValoresIA(JSON.stringify(j), R);
+  if (!v.ok) return { status: 422, body: { erro: `A IA citou valores que não estão no levantamento (${v.invalidos.join(", ")}). Nada foi aproveitado; tente de novo.` } };
+  const lista = (x, n) => (Array.isArray(x) ? x.map((s) => String(s).slice(0, 600)).slice(0, n) : []);
+  if (modo === "leitura") return { status: 200, body: { headline: String(j.headline || "").slice(0, 200), achados: lista(j.achados, 4), leitura: lista(j.leitura, 3) } };
+  if (modo === "email") return { status: 200, body: { assunto: String(j.assunto || "").slice(0, 160), texto: String(j.texto || "").slice(0, 4000) } };
+  return { status: 200, body: { qualificacao, resumo: String(j.resumo || "").slice(0, 600), por_que_ofertas: lista(j.por_que_ofertas, 5),
+    pergunta_util: String(j.pergunta_util || "").slice(0, 300), proximo_passo: String(j.proximo_passo || "").slice(0, 300) } };
+}
+
+async function tratar(event, deps = {}) {
+  const headers = cabecalhosPadrao(event);
+  if (event.httpMethod === "OPTIONS") return resposta(headers, 204, {});
+  if (event.httpMethod !== "POST") return resposta(headers, 405, { erro: "Método não permitido." });
+  const dono = await exigirDono(event, deps);
+  if (!dono.ok) return resposta(headers, dono.status, { erro: dono.erro });
+  if ((event.body || "").length > MAX_CORPO) return resposta(headers, 413, { erro: "Pedido grande demais." });
+  let corpo;
+  try { corpo = JSON.parse(event.body || "{}"); } catch { return resposta(headers, 400, { erro: "Pedido inválido." }); }
+  const fetchImpl = deps.fetchImpl || fetch;
+  try {
+    if (corpo.acao === "verificar") return resposta(headers, 200, { ok: true });
+    if (corpo.acao === "cadastro") {
+      const cnpj = String(corpo.cnpj || "").replace(/\D/g, "");
+      if (!D.cnpjValido(cnpj)) return resposta(headers, 400, { erro: "CNPJ inválido." });
+      const cadastro = await cadastroDaEmpresa(cnpj, { chave: dono.chave, fetchImpl });
+      return resposta(headers, 200, { cadastro, ufs_sugeridas: D.ufsPadrao(cadastro?.uf) });
+    }
+    if (corpo.acao === "gerar") {
+      const filtro = D.validarPedido(corpo);
+      if (filtro.erro) return resposta(headers, 400, { erro: filtro.erro });
+      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora }));
+    }
+    if (corpo.acao === "ia") {
+      const ritmo = await limitarContaPorMinuto(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);
+      if (!ritmo.ok) return resposta(headers, ritmo.status, { erro: ritmo.erro });
+      const r = await agenteIA(corpo, deps);
+      return resposta(headers, r.status, r.body);
+    }
+    return resposta(headers, 400, { erro: "Ação desconhecida." });
+  } catch (e) {
+    console.error("diagnostico-mercado:", e.message);
+    return resposta(headers, 503, { erro: "Não foi possível montar o diagnóstico agora. Tente de novo em instantes." });
+  }
+}
+
+exports.handler = (event) => tratar(event);
+exports.tratar = tratar;
+exports.exigirDono = exigirDono;
+exports.agenteIA = agenteIA;
+exports.gerar = gerar;

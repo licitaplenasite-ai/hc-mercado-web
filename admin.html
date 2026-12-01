@@ -55,11 +55,12 @@
   .admin-corpo { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; max-width: 1320px; margin: 0 auto; padding: 28px 24px; align-items: start; }
   main { min-width: 0; }
   .tabs { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 16px; }
-  .tabs button {
+  .tabs button, .tabs a.tab-link {
     background: transparent; border: 1px solid transparent; color: var(--texto-fraco); text-align: left;
     padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600;
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
   }
+  .tabs a.tab-link { text-decoration: none; }
   .tabs button:hover { background: var(--cartao); }
   .tabs button.ativo { background: var(--action-tint); color: var(--action-text); border-color: var(--action-text); }
   .contador { min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 12px; text-align: center; background: var(--attention-bg); color: var(--attention-text); border: 1px solid var(--attention-border); }
@@ -355,6 +356,8 @@
       <button data-status="saude" id="tab-saude" style="display:none;">Saúde do sistema<span class="contador" data-contador="saude" hidden></span></button>
       <button data-status="boletim" id="tab-boletim" style="display:none;">Boletim<span class="contador" data-contador="boletim" hidden></span></button>
       <button data-status="equipe" id="tab-equipe" style="display:none;">Equipe e acessos</button>
+      <!-- Ferramenta pessoal do dono (não é vendida): abre em página própria, com a mesma trava (owner + 2 fatores). -->
+      <a class="tab-link" href="diagnostico.html" id="tab-diagnostico" style="display:none;">Diagnóstico de mercado</a>
     </nav>
   <main>
     <div id="secao-visao">
@@ -889,7 +892,7 @@
 
   function configurarAcessoEquipe() {
     // Só o proprietário vê dinheiro, planos, normas, robôs, boletim e equipe (o banco confere de novo, com 2 fatores).
-    for (const id of ["tab-pedidos", "tab-cobranca", "tab-planos", "tab-normas", "tab-saude", "tab-boletim", "tab-equipe"]) {
+    for (const id of ["tab-pedidos", "tab-cobranca", "tab-planos", "tab-normas", "tab-saude", "tab-boletim", "tab-equipe", "tab-diagnostico"]) {
       document.getElementById(id).style.display = adminAtual && adminAtual.role === "owner" ? "" : "none";
     }
   }

@@ -78,8 +78,11 @@ import * as planilhaIa from "../../netlify/functions/planilha-ia.js";
 import * as acelerarEsteira from "../../netlify/functions/acelerar-esteira.js";
 // Ficha do órgão ao vivo do PNCP: logado e aprovado, cota diária; até 4 chamadas ao PNCP + cache (~17 subrequisições).
 import * as orgaoPncp from "../../netlify/functions/orgao-pncp.js";
+// Diagnóstico de Mercado (diagnostico.html): só o dono (admin owner com 2 fatores); ~16 subrequisições ou 1 chamada à IA.
+import * as diagnosticoMercado from "../../netlify/functions/diagnostico-mercado.js";
 
 const ROTAS = {
+  "diagnostico-mercado": diagnosticoMercado,
   "orgao-pncp": orgaoPncp,
   "acelerar-esteira": acelerarEsteira,
   "vinculo-compra-portal": vinculoCompraPortal,
