@@ -11,8 +11,9 @@
 --     uma por UF + nacional. Hoje: _uf_idx, _encerramento_idx, _objeto_trgm_idx. Novo: oportunidades_abertas_uf_encerramento_idx.
 --  3. comprasgov_resultados?select=…&uf=in.(XX)&data_resultado=gte.<corte>&or=(descricao_item.ilike…)&order=data_resultado.desc&limit=600
 --     uma por UF. Hoje: _uf_idx, _data_idx, _descricao_item_trgm_idx. Novo: comprasgov_resultados_uf_data_idx.
---  4. rpc/diagnostico_prospeccao (atas Brasil, atas foco, vigentes, PCA): prospeccao_busca_tipo_uf_data_idx e
---     prospeccao_busca_tipo_data_idx (index-only, já existem em prospeccao.sql). Nada novo.
+--  4. rpc/diagnostico_prospeccao (atas Brasil, atas foco, vigentes, PCA): uma consulta por UF, LIKE nas palavras,
+--     janela de 365 dias. Atas: prospeccao_busca_ata_texto_trgm_idx (existe). Pca/contrato: tipo_uf_data_idx hoje e,
+--     com OK do dono, o trigram parcial do fim deste arquivo.
 --  5. contratos?cnpj_fornecedor=eq.X&order=data_assinatura.desc&limit=200: contratos_cnpj_fornecedor_idx (existe).
 --     historico_contratos_fornecedor?fornecedor_ni=eq.X: índice da análise por CNPJ (analise_cnpj_v2.sql).
 --     comprasgov_resultados?cnpj_fornecedor=eq.X (count): comprasgov_resultados_fornecedor_idx (existe).
@@ -22,3 +23,9 @@
 create index concurrently if not exists contratos_uf_data_idx on public.contratos (uf, data_assinatura desc);
 create index concurrently if not exists oportunidades_abertas_uf_encerramento_idx on public.oportunidades_abertas (uf, encerramento);
 create index concurrently if not exists comprasgov_resultados_uf_data_idx on public.comprasgov_resultados (uf, data_resultado desc);
+
+-- PRECISA OK DO DONO antes de rodar (prospeccao_busca: pca 1,42 M + contrato 546 mil linhas; leva minutos e ocupa disco).
+-- Mesmo padrão do trigram das atas em prospeccao.sql (gin_trgm_ops, parcial por tipo). Serve a RPC diagnostico_prospeccao
+-- para pca e contrato (medido 01/12: 14 s numa UF sem ele). Para rodar: tire o "-- " do começo da linha abaixo.
+-- Se o pg_trgm estiver em outro esquema (ver prospeccao_atas_rapida.sql, passo 0), troque gin_trgm_ops por <esquema>.gin_trgm_ops.
+-- create index concurrently if not exists prospeccao_busca_pca_contrato_texto_trgm_idx on public.prospeccao_busca using gin (texto gin_trgm_ops) where tipo in ('pca', 'contrato');

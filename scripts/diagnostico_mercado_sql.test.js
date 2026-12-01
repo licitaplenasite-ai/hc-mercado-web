@@ -40,6 +40,11 @@ test("diagnostico_mercado.sql: idempotente e fechado para quem não é o dono co
     const rpc = "select id from public.diagnostico_prospeccao('ata', %s, '2026-12-01', null, '[[\"caldeira\"],[\"gerador\",\"vapor\"]]'::jsonb, 100) order by id";
     assert.deepEqual((await como(true, rpc.replace("%s", "null"))).rows.map((r) => r.id), ["a1", "a2"]);
     assert.deepEqual((await como(true, rpc.replace("%s", "array['AM']"))).rows.map((r) => r.id), ["a1"]);
+    // Uma consulta por UF somando até o limite; janela fechada em p_de + 365 (a5 de 2028 fica de fora).
+    await db.exec("insert into public.prospeccao_itens values ('a5','ata','SP','Caldeira nova','2028-06-01',1,'caldeira nova'), ('a6','ata','AM','Caldeira 2','2027-03-01',1,'caldeira dois'); insert into public.prospeccao_busca select id, tipo, uf, data_ref, valor_total, busca from public.prospeccao_itens where id in ('a5','a6')");
+    assert.deepEqual((await como(true, rpc.replace("%s", "array['AM','SP']"))).rows.map((r) => r.id), ["a1", "a2", "a6"]);
+    assert.equal((await como(true, rpc.replace("%s", "array['AM','SP']").replace(", 100)", ", 2)"))).rows.length, 2, "para no limite somando as UFs");
+    await assert.rejects(como(true, rpc.replace("%s", "null").replace("null, '[[", "'2028-12-31', '[[")), /parâmetros inválidos/, "janela maior que 1 ano é recusada");
     await assert.rejects(como(false, rpc.replace("%s", "null")), /não autorizado/);
     await assert.rejects(como(true, rpc.replace("%s", "null").replace('"caldeira"', '"cal%"')), /palavra inválida/);
     await db.exec("delete from public.dados_robo");

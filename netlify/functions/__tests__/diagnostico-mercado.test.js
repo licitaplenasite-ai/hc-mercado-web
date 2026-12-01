@@ -480,3 +480,20 @@ test("leitura nacional no teto: 'pelo menos' no texto, flags parciais, aviso e v
   assert.ok(j.resumo.avisos.some((a) => /Contratos: a leitura do Brasil chegou ao teto de 400 linhas/.test(a)));
   assert.match(j.resumo.textos.headline, /^Pelo menos /);
 });
+
+// ---------- Segundo teste em produção (Botuverá) ----------
+test("cópia de outra fonte com texto reescrito: mesmo município, valor e dia de prazo junta com o PNCP", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "lenha", ufs: ["SC"] });
+  const pncp = { numero_controle_pncp: "83102772000161-1-000045/2026", objeto: "LENHA DE EUCALIPTO SECA PARA O FUNCIONAMENTO DAS CALDEIRAS DA ESCOLA", uf: "SC", municipio: "Botuverá", encerramento: "2026-12-11", fim: "2026-12-11T08:00:00", orgao: "MUNICIPIO DE BOTUVERA", valor: "29264" };
+  const copia = { chave: "pcp:9", numero_controle_pncp: null, objeto: "[Portal de Compras Públicas] - Processo para seleção de proposta para registro de preços LENHA DE EUCALIPTO SECA, conforme termo", uf: "SC", municipio: "BOTUVERÁ", encerramento: "2026-12-11", fim: "2026-12-11T08:00:00", orgao: "Prefeitura Municipal de Botuverá", valor: "29264.00", link_oficial: "https://www.portaldecompraspublicas.com.br/processos/sc/botuvera/9" };
+  for (const ordem of [[pncp, copia], [copia, pncp]]) {
+    const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: ordem } });
+    assert.equal(resumo.ed[0], 1);
+    assert.equal(resumo.editais[0][0], "2026-12-11T07:00");
+    assert.match(resumo.editais[0][7], /pncp\.gov\.br\/app\/editais\/83102772000161\/2026\/45/);
+  }
+  const outroDia = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pncp, { ...copia, encerramento: "2026-12-12", fim: "2026-12-12T08:00:00" }] } }).resumo;
+  assert.equal(outroDia.ed[0], 2, "prazo em outro dia não junta");
+  const doisPncp = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pncp, { ...pncp, numero_controle_pncp: "83102772000161-1-000046/2026", objeto: "Lenha para a creche" }] } }).resumo;
+  assert.equal(doisPncp.ed[0], 2, "dois do PNCP no mesmo município e dia não se juntam só pela cidade");
+});

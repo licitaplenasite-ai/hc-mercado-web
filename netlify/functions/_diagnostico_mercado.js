@@ -198,8 +198,9 @@ function contratosNormalizados(linhas, cat) {
 // Edital repetido: republicado no PNCP (novo sequencial, prazo adiado) ou copiado por outra fonte (Portal de Compras
 // Públicas etc.). Objeto = 80 primeiros caracteres sem acento e sem o prefixo "[Portal ...]".
 //   c: CNPJ do órgão + objeto. Sem o dia do prazo: a republicação adia o prazo. Fica a linha de prazo mais novo.
-//   m: UF + município + objeto + dia do prazo, para a cópia sem CNPJ (sem o dia, editais diferentes do mesmo município
-//      com o mesmo texto se juntariam).
+//   m: UF + município + dia do prazo, SEM o objeto, e só quando um dos lados é cópia de outra fonte: a cópia reescreve o
+//      texto ("[Portal de Compras Públicas] - Processo para seleção ... LENHA DE EUCALIPTO" x "LENHA DE EUCALIPTO SECA").
+//      Dois editais do PNCP nunca se juntam por esta chave.
 // Valor: bate se for igual ou se um dos dois não tiver valor (a cópia costuma vir sem). Entre iguais fica a do PNCP
 // (link /app/editais), depois a de prazo mais novo; se a que fica não tem valor, herda o da outra.
 const objetoChave = (o) => trecho(String(o || "").replace(/^\s*\[[^\]]*\]\s*/, "")).slice(0, 80);
@@ -216,7 +217,9 @@ function editaisNormalizados(linhas, cat, hoje) {
       link: linkPncp(x.numero_controle_pncp, "editais") || linkHttps(x.link_oficial, x.link_edital, x.link_origem), fonte: x.fonte || (x.numero_controle_pncp ? "PNCP" : null),
       pncp, valorBruto };
     const obj = objetoChave(x.objeto);
-    const chaves = [cnpjOrgao && `c:${cnpjOrgao}|${obj}`, x.municipio && `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${obj}|${fim.slice(0, 10)}`].filter(Boolean);
+    const chaveC = cnpjOrgao ? `c:${cnpjOrgao}|${obj}` : null;
+    const chaveM = trecho(x.municipio) ? `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${fim.slice(0, 10)}` : null;
+    const chaves = [chaveC, chaveM].filter(Boolean);
     // Valor ausente só é curinga quando um dos lados é cópia de outra fonte. Dois do PNCP: valor igual, ou os dois sem
     // valor (sigiloso) e o mesmo dia de prazo; sigilosos de dias diferentes são editais diferentes.
     const compativel = (i) => {
@@ -225,7 +228,7 @@ function editaisNormalizados(linhas, cat, hoje) {
       if (a.valorBruto === null && valorBruto === null) return a.fim.slice(0, 10) === fim.slice(0, 10);
       return a.valorBruto === valorBruto;
     };
-    const achado = chaves.flatMap((k) => indice.get(k) || []).find(compativel);
+    const achado = [...(indice.get(chaveC) || []).filter(compativel), ...(indice.get(chaveM) || []).filter((i) => (!finais[i].pncp || !pncp) && compativel(i))][0];
     const registrar = (i) => chaves.forEach((k) => { const l = indice.get(k) || []; if (!l.includes(i)) indice.set(k, [...l, i]); });
     if (achado === undefined) { registrar(finais.length); finais.push(r); continue; }
     const atual = finais[achado];

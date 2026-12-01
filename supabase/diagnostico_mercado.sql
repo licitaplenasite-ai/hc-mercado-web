@@ -81,44 +81,57 @@ create trigger diagnosticos_mercado_reter after insert on public.diagnosticos_me
   for each statement execute function public.diagnosticos_mercado_reter();
 
 -- Atas, contratos vigentes e PCA do diagnóstico: a mesma busca da tela Prospecção (buscar_prospeccao), só que para o dono
--- (admin_planos_autorizado, com 2 fatores), com várias UFs de uma vez (p_ufs nulo = Brasil) e sem os três níveis.
--- Filtra na cópia estreita prospeccao_busca (index-only em (tipo, uf, data_ref) include texto) e só lê de
--- prospeccao_itens as até p_limite linhas devolvidas, pelo id. Frase = todas as palavras dela no texto; frases somam (or).
+-- (admin_planos_autorizado, com 2 fatores), sem os três níveis. Frase = todas as palavras dela no texto; frases somam (or).
+-- Medido em produção (01/12): com uf = any(array) o planejador ia pelo tipo_data_idx e filtrava 1,39 M linhas (86 s).
+-- Por isso: (1) uma consulta por UF (uf = literal, usa tipo_uf_data_idx), juntando até p_limite; p_ufs nulo = Brasil
+-- numa consulta só; (2) LIKE '%palavra%' montado como texto (palavras validadas [a-z0-9], quote_literal), para o
+-- trigram parcial (prospeccao_busca_ata_texto_trgm_idx; pca/contrato em diagnostico_mercado_indices.sql) poder entrar;
+-- (3) janela fechada: p_ate nulo vira p_de + 365 dias. Lê de prospeccao_itens só as linhas devolvidas, pelo id.
 -- Enquanto a carga da cópia não terminou (sem prospeccao_busca_pronta), filtra em prospeccao_itens.busca.
 create or replace function public.diagnostico_prospeccao(p_tipo text, p_ufs text[], p_de date, p_ate date, p_frases jsonb, p_limite integer default 600)
 returns setof public.prospeccao_itens
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  f jsonb; w text;
+  f jsonb; w text; b text; cond text := ''; v_uf text; n bigint; v_restante integer := p_limite;
   pronta boolean := exists (select 1 from public.dados_robo where chave = 'prospeccao_busca_pronta');
+  col text := case when pronta then 'b.texto' else 'b.busca' end;
+  tabela text := case when pronta then 'public.prospeccao_busca' else 'public.prospeccao_itens' end;
+  v_ate date := coalesce(p_ate, p_de + 365);
+  sql_base text;
 begin
   if not public.admin_planos_autorizado() then raise exception 'Acesso não autorizado' using errcode = '42501'; end if;
   if p_tipo is null or p_tipo not in ('pca', 'ata', 'contrato') or p_de is null or p_limite is null or p_limite not between 1 and 1000
-     or (p_ufs is not null and (cardinality(p_ufs) not between 1 and 27 or exists (select 1 from unnest(p_ufs) u where u !~ '^[A-Z]{2}$')))
+     or v_ate < p_de or v_ate > p_de + 366
+     or (p_ufs is not null and (cardinality(p_ufs) not between 1 and 27 or exists (select 1 from unnest(p_ufs) u where u is null or u !~ '^[A-Z]{2}$')))
      or jsonb_typeof(p_frases) is distinct from 'array' or jsonb_array_length(p_frases) not between 1 and 8 then
     raise exception 'diagnostico_prospeccao: parâmetros inválidos' using errcode = '22023';
   end if;
   for f in select value from jsonb_array_elements(p_frases) loop
     if jsonb_typeof(f) <> 'array' or jsonb_array_length(f) not between 1 and 5 then raise exception 'diagnostico_prospeccao: frase inválida' using errcode = '22023'; end if;
+    b := '';
     for w in select value from jsonb_array_elements_text(f) loop
+      -- Só [a-z0-9]: sem curinga do LIKE (% e _) nem aspas; o texto da cópia também é só [a-z0-9] e espaço.
       if w !~ '^[a-z0-9]+$' or length(w) not between 2 and 300 then raise exception 'diagnostico_prospeccao: palavra inválida' using errcode = '22023'; end if;
+      b := b || ' and ' || col || ' like ' || quote_literal('%' || w || '%');
     end loop;
+    cond := cond || ' or (' || substr(b, 6) || ')';
   end loop;
-  if pronta then
-    return query select p.* from public.prospeccao_itens p join (
-      select b.id, b.data_ref, b.valor_total from public.prospeccao_busca b
-      where b.tipo = p_tipo and b.data_ref >= p_de and (p_ate is null or b.data_ref <= p_ate) and (p_ufs is null or b.uf = any (p_ufs))
-        and exists (select 1 from jsonb_array_elements(p_frases) fr
-                    where not exists (select 1 from jsonb_array_elements_text(fr) pa where strpos(b.texto, pa) = 0))
-      order by b.data_ref, b.valor_total desc nulls last limit p_limite) s on s.id = p.id
-    order by s.data_ref, s.valor_total desc nulls last;
-  else
-    return query select p.* from public.prospeccao_itens p
-      where p.tipo = p_tipo and p.data_ref >= p_de and (p_ate is null or p.data_ref <= p_ate) and (p_ufs is null or p.uf = any (p_ufs))
-        and exists (select 1 from jsonb_array_elements(p_frases) fr
-                    where not exists (select 1 from jsonb_array_elements_text(fr) pa where strpos(p.busca, pa) = 0))
-      order by p.data_ref, p.valor_total desc nulls last limit p_limite;
+  cond := '(' || substr(cond, 5) || ')';
+  -- tipo, datas e UF entram como literal (já validados): o planejador vê constantes e casa o índice parcial (tipo = 'ata').
+  sql_base := 'select p.* from public.prospeccao_itens p join (select b.id, b.data_ref, b.valor_total from ' || tabela || ' b'
+    || ' where b.tipo = ' || quote_literal(p_tipo) || ' and b.data_ref between ' || quote_literal(p_de) || '::date and ' || quote_literal(v_ate) || '::date'
+    || ' {UF} and ' || cond || ' order by b.data_ref, b.valor_total desc nulls last limit {LIMITE}) s on s.id = p.id order by s.data_ref, s.valor_total desc nulls last';
+  if p_ufs is null then
+    -- replace e não format(): os padrões do LIKE têm % e quebrariam o format.
+    return query execute replace(replace(sql_base, '{UF}', ''), '{LIMITE}', v_restante::text);
+    return;
   end if;
+  foreach v_uf in array p_ufs loop
+    return query execute replace(replace(sql_base, '{UF}', 'and b.uf = ' || quote_literal(v_uf)), '{LIMITE}', v_restante::text);
+    get diagnostics n = row_count;
+    v_restante := v_restante - n::integer;
+    exit when v_restante <= 0;
+  end loop;
 end;
 $$;
 revoke all on function public.diagnostico_prospeccao(text, text[], date, date, jsonb, integer) from public, anon;
