@@ -12,6 +12,7 @@
 // Variáveis de ambiente:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória fora do SIMULAR
 //   FONTES=aadc                adaptadores a rodar, separados por vírgula (padrão: todos de ADAPTADORES)
+//   FONTES_PULAR=caixa_imoveis adaptadores a pular (ex.: os que só respondem de IP no Brasil, fora de runner brasileiro)
 //   SIMULAR=0                  1 = sem banco, imprime o que encontrou
 //   LIMITE_MINUTOS=8           orçamento de tempo do robô inteiro
 //   LIMITE_POR_FONTE_MINUTOS=3 teto de cada fonte (listagem + PDFs), para uma fonte lenta não comer o tempo das outras
@@ -177,7 +178,8 @@ async function main() {
   const banco = SIMULAR ? null : require("./supabase_dados");
   if (banco) banco.chaveServico(); // falha cedo, com a instrução de configuração
   const desdeIso = new Date(Date.now() - RETENCAO_DIAS * 86400000).toISOString().slice(0, 10);
-  const pedidas = (process.env.FONTES || Object.keys(ADAPTADORES).join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+  const pular = new Set((process.env.FONTES_PULAR || "").split(",").map((s) => s.trim()).filter(Boolean));
+  const pedidas = (process.env.FONTES || Object.keys(ADAPTADORES).join(",")).split(",").map((s) => s.trim()).filter((s) => s && !pular.has(s));
   const status = { em: new Date().toISOString(), fontes: {} };
   let falhas = 0;
   console.log(`Fontes fora do PNCP: ${pedidas.join(", ")}. Publicações desde ${desdeIso}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""}`);

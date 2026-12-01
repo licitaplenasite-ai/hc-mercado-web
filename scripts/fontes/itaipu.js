@@ -48,13 +48,31 @@ function itemDoProcesso(p, agoraIso) {
   };
 }
 
+// Resposta do webservice -> { d: [...] }. Exceção no servidor cai na página "Erro" (HTML, via /Core/erro.aspx).
+function lerResposta(texto) {
+  if (/^\s*</.test(texto)) {
+    const titulo = textoDoHtml((/<title>([\s\S]*?)<\/title>/i.exec(texto) || [])[1]) || "sem título";
+    throw new Error(`Itaipu: o mural respondeu uma página HTML ("${titulo}") em vez da lista; ${/^erro$/i.test(titulo) ? "erro interno do portal (Core/erro.aspx)" : "a estrutura mudou?"}`);
+  }
+  const resp = JSON.parse(texto);
+  if (!resp || !Array.isArray(resp.d)) throw new Error("Itaipu: mural sem lista de processos (a estrutura mudou?)");
+  return resp;
+}
+
 async function listar({ cliente, desdeIso, agoraIso = agoraBrasilia() }) {
-  const resp = await cliente.json(`${BASE}/Portal/WebService/Servicos.asmx/PesquisarProcessos`, {
+  // Igual ao navegador: abre o Mural antes (grava os cookies de idioma e de sessão) e pede JSON como o jQuery da
+  // página. Na 1ª rodada no GitHub Actions (30/11) o pedido direto, sem esses passos, recebeu HTML em vez do JSON.
+  await cliente.texto(FONTE.paginaOficial);
+  const resp = lerResposta(await cliente.texto(`${BASE}/Portal/WebService/Servicos.asmx/PesquisarProcessos`, {
     method: "POST",
     body: JSON.stringify(PEDIDO),
-    headers: { "Content-Type": "application/json; charset=utf-8", Referer: FONTE.paginaOficial },
-  });
-  if (!resp || !Array.isArray(resp.d)) throw new Error("Itaipu: mural sem lista de processos (a estrutura mudou?)");
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      Accept: "application/json, text/javascript, */*; q=0.01",
+      "X-Requested-With": "XMLHttpRequest",
+      Referer: FONTE.paginaOficial,
+    },
+  }));
   return resp.d
     .filter((p) => !ESPANHOL.test(textoDoHtml(p.sDsObjeto)))
     .map((p) => itemDoProcesso(p, agoraIso))
@@ -64,4 +82,4 @@ async function listar({ cliente, desdeIso, agoraIso = agoraBrasilia() }) {
 const detalhe = async (item) => item;
 const anexos = () => [];
 
-module.exports = { FONTE, ORGAO, listar, detalhe, anexos, itemDoProcesso, ESPANHOL };
+module.exports = { FONTE, ORGAO, listar, detalhe, anexos, itemDoProcesso, lerResposta, ESPANHOL };

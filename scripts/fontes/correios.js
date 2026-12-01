@@ -10,6 +10,7 @@
 //   -> HTML com 50 processos por página: objeto, número do edital, publicação, abertura, modalidade, dependência, UF,
 //   NUP. É o mesmo pedido que a tela "Consultar Licitações" faz. Pregão e dispensa abrem no Licitações-e (BB).
 const { textoDoHtml, decodificar, dataBr, agoraBrasilia } = require("./html_texto");
+const { FORA_DO_BRASIL } = require("./comum");
 
 const BASE = "https://editais.correios.com.br/app/consultar/licitacoes";
 const FONTE = { id: "correios", nome: "Correios — Portal do Fornecedor (licitações a ser abertas)", portal: "Portal do Fornecedor dos Correios", paginaOficial: `${BASE}/index.php` };
@@ -72,7 +73,10 @@ const totalDaPagina = (html) => Number((/Total de Registros:\s*(\d+)/i.exec(html
 async function listar({ cliente, desdeIso, maxPaginas = 5, tempoRestanteMs = () => Infinity, agoraIso = agoraBrasilia() }) {
   const itens = [];
   for (let pagina = 1; pagina <= maxPaginas && tempoRestanteMs() > 20000; pagina++) {
-    const html = await cliente.texto(`${BASE}/listarProcessos.php?situacao=${SITUACAO_A_SER_ABERTA}&modalidade=&dependencia=&ordenacao=dt_dou&periodo=dou&nEdital=&dataInicial=&dataFinal=&idProcesso=&paginaAtual=${pagina}&paginaFavoritos=N&parDefault=S`);
+    // Do Brasil a consulta responde 200; de fora, 302 para outra página (sem a lista). redirect "manual" mostra o 302.
+    const html = await cliente.texto(`${BASE}/listarProcessos.php?situacao=${SITUACAO_A_SER_ABERTA}&modalidade=&dependencia=&ordenacao=dt_dou&periodo=dou&nEdital=&dataInicial=&dataFinal=&idProcesso=&paginaAtual=${pagina}&paginaFavoritos=N&parDefault=S`, { redirect: "manual" }).catch((e) => {
+      throw /^HTTP 30\d em /.test(e.message) ? new Error(`Correios: ${FORA_DO_BRASIL} — ${e.message}`) : e;
+    });
     const total = totalDaPagina(html);
     if (pagina === 1 && Number.isNaN(total)) throw new Error("Correios: lista de licitações sem o total de registros (a estrutura mudou?)");
     const doLote = itensDaPagina(html, agoraIso);

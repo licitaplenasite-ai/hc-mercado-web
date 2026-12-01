@@ -14,7 +14,7 @@
 // Só entram "Leilão SFI" e "Licitação Aberta": "Venda Direta Online" e "Venda Online" são venda direta, não leilão.
 // shortcut: só as UFS abaixo (a página de cada imóvel é lida no detalhe, 1 por segundo e MAX_DETALHES por rodada;
 // o Brasil inteiro passa de 10 mil imóveis). Ampliar quando houver cliente de leilão em outra UF.
-const { limparEspacos } = require("./comum");
+const { limparEspacos, FORA_DO_BRASIL } = require("./comum");
 const { decodificar, textoDoHtml, dataBr } = require("./html_texto");
 
 const SITE = "https://venda-imoveis.caixa.gov.br";
@@ -90,7 +90,11 @@ async function listar({ cliente }) {
   const itens = [];
   for (const uf of UFS) {
     // ISO-8859-1: bytes() + latin1, porque texto() leria como UTF-8 e estragaria os acentos.
-    itens.push(...lerLista((await cliente.bytes(urlLista(uf))).toString("latin1")));
+    // O firewall da CAIXA (Azion + ShieldSquare) dá 403 a qualquer IP de fora do Brasil, inclusive ao GitHub Actions.
+    const csv = await cliente.bytes(urlLista(uf)).catch((e) => {
+      throw /^HTTP 403 em /.test(e.message) ? new Error(`CAIXA: ${FORA_DO_BRASIL} — ${e.message}`) : e;
+    });
+    itens.push(...lerLista(csv.toString("latin1")));
   }
   return itens;
 }

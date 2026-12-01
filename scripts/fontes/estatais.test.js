@@ -55,13 +55,24 @@ test("Cemig: pagina pelo offset, etapa publicado com disputa futura, CNPJ da uni
 });
 
 test("Itaipu: só 'Em andamento' com prazo futuro abre; processo em espanhol (margem paraguaia) sai", async () => {
-  const itens = await itaipu.listar({ cliente: { json: async () => JSON.parse(ler("itaipu/processos-andamento.json")) }, desdeIso: "2026-01-01", agoraIso: AGORA });
+  const pedidos = [];
+  const cliente = { texto: async (u, op) => { pedidos.push([u, op]); return /Mural.aspx$/.test(u) ? "<html>mural</html>" : ler("itaipu/processos-andamento.json"); } };
+  const itens = await itaipu.listar({ cliente, desdeIso: "2026-01-01", agoraIso: AGORA });
+  assert.equal(pedidos[0][0], itaipu.FONTE.paginaOficial, "abre o Mural antes, como o navegador (cookies de idioma e sessão)");
+  assert.deepEqual([pedidos[1][1].method, pedidos[1][1].headers["X-Requested-With"], pedidos[1][1].headers.Referer], ["POST", "XMLHttpRequest", itaipu.FONTE.paginaOficial]);
   assert.ok(!itens.some((i) => /^NA 1376A|^NE 0297A/.test(i.idExterno)), "objetos em espanhol ficam fora");
   assert.deepEqual(itens.filter((i) => i.aberto).map((i) => i.idExterno), ["AF 1380A-26", "AF 1792-26", "EF 1195A-26", "EF 1764B-25", "NF 1552C-25"]);
   const af = itens.find((i) => i.idExterno === "AF 1380A-26");
   assert.deepEqual([af.publicacao, af.encerramento, af.orgao.cnpj, af.orgao.uf], ["2026-11-30T12:00:00", "2026-12-04T10:00:00", "00395988000135", "PR"]);
   assert.equal(itens.find((i) => i.idExterno === "NF 1322-26").aberto, false, "em andamento, mas com prazo vencido");
   assert.equal(itens.find((i) => i.idExterno === "EF 0482-26").aberto, false, "em homologação parcial");
+});
+
+test("Itaipu: página HTML no lugar do JSON vira erro claro (o 1º Actions de 30/11 recebeu a página de erro do portal)", () => {
+  assert.throws(() => itaipu.lerResposta("\r\n<!DOCTYPE html><html><head><title>Erro</title></head></html>"), /página HTML \("Erro"\).*erro interno do portal/);
+  assert.throws(() => itaipu.lerResposta("<!DOCTYPE html><title>Login</title>"), /\("Login"\).*a estrutura mudou/);
+  assert.throws(() => itaipu.lerResposta("{}"), /mural sem lista/);
+  assert.equal(itaipu.lerResposta('{"d":[]}').d.length, 0);
 });
 
 test("Banrisul: busca só a central do Banrisul na janela, pagina até o total e abre o que tem sessão futura", async () => {
@@ -94,4 +105,10 @@ test("Correios: blocos da lista viram itens com NUP, UF da dependência, número
   assert.deepEqual([correios.numeroPncp("PGE00429/2026"), correios.numeroPncp("PGE26504/2026"), correios.numeroPncp("sem número")], ["26000429", "26000504", null]);
   assert.equal(paraLinha(correios.FONTE, pe).chave, "fonte:correios:53117024743202671");
   await assert.rejects(correios.listar({ cliente: { texto: async () => "<html></html>" }, desdeIso: "2026-08-01" }), /Correios: lista de licitações sem o total/);
+  // De fora do Brasil o portal responde 302 (check-host.net, 30/11); o cliente pede redirect "manual" e o 302 vira erro.
+  let opcoes;
+  const fora = { texto: async (u, op) => { opcoes = op; throw new Error(`HTTP 302 em ${u}`); } };
+  await assert.rejects(correios.listar({ cliente: fora, desdeIso: "2026-08-01" }), /Correios: bloqueado fora do Brasil .* HTTP 302 em /);
+  assert.equal(opcoes.redirect, "manual");
+  await assert.rejects(correios.listar({ cliente: { texto: async (u) => { throw new Error(`HTTP 500 em ${u}`); } }, desdeIso: "2026-08-01" }), /^Error: HTTP 500 em /);
 });

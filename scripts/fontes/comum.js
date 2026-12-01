@@ -9,6 +9,9 @@ const USER_AGENT = "LicitaPlenaBot/1.0 (+https://licitaplena.com.br; coletor de 
 const ROTULO_FONTE = "Portal do órgão, fora do PNCP";
 const PREFIXO_CHAVE = "fonte:";
 const LIMITE_PDF_BYTES = 15 * 1024 * 1024;
+// Portais que recusam IP de fora do Brasil (conferido em 30/11/2026 com check-host.net: 200 do nó de São Paulo,
+// 403/302 dos nós dos EUA e da Europa). O runner do GitHub Actions fica nos EUA; ver "Rodar do Brasil" no README.
+const FORA_DO_BRASIL = "bloqueado fora do Brasil (o portal recusa IP estrangeiro; rodar o robô de servidor no Brasil, ver scripts/fontes/README.md)";
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // 429 (limite do site): Retry-After em segundos, teto de 2 min; sem o cabeçalho, 30 s por tentativa (visto na FAMEP, 30/11).
@@ -137,4 +140,4 @@ function paraLinha(fonte, item) {
   return { chave, numero_controle_pncp: null, objeto: dado.objeto || "", uf: dado.uf, publicacao: dia(dado.publicacao), encerramento: dia(dado.encerramento), dado };
 }
 
-module.exports = { esperaDo429, USER_AGENT, ROTULO_FONTE, PREFIXO_CHAVE, criarCliente, textoDoPdf, chaveFonte, paraLinha, limparEspacos, dia, mascararCpf };
+module.exports = { FORA_DO_BRASIL, esperaDo429, USER_AGENT, ROTULO_FONTE, PREFIXO_CHAVE, criarCliente, textoDoPdf, chaveFonte, paraLinha, limparEspacos, dia, mascararCpf };

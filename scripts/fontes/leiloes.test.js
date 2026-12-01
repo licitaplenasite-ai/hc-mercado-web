@@ -30,6 +30,12 @@ test("CAIXA: estrutura da lista mudou = erro claro", () => {
   assert.throws(() => caixa.lerLista("qualquer;coisa\n1;2"), /cabeçalho/);
 });
 
+test("CAIXA: 403 do firewall (IP fora do Brasil) vira 'bloqueado fora do Brasil'; outro erro passa igual", async () => {
+  const com = (msg) => ({ bytes: async (u) => { throw new Error(`${msg} em ${u}`); } });
+  await assert.rejects(caixa.listar({ cliente: com("HTTP 403") }), /^Error: CAIXA: bloqueado fora do Brasil .* HTTP 403 em https:\/\/venda-imoveis/);
+  await assert.rejects(caixa.listar({ cliente: com("HTTP 404") }), /^Error: HTTP 404 em /);
+});
+
 test("CAIXA: página do imóvel dá 1º e 2º leilão, edital e publicação; encerramento = 2º leilão", async () => {
   const [item] = caixa.lerLista(bytes("caixa_imoveis/Lista_imoveis_AM-trecho.csv").toString("latin1")).filter((i) => i.idExterno === "8787704664732");
   const completo = await caixa.detalhe(item, { cliente: { texto: async () => ler("caixa_imoveis/detalhe-leilao-sfi.html") } });

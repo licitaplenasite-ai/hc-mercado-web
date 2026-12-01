@@ -126,3 +126,33 @@ Um módulo CommonJS em `scripts/fontes/<id>.js` que exporta:
   Rodar uma fonte só, à mão: Actions > "Coletar fontes fora do PNCP" > Run workflow > `fontes = aadc`.
 - Diários: `coletar-diarios-am.yml` e `coletar-diarios-oficiais.yml` (horários na tabela acima).
 - Situação da última rodada: `dados_robo`, chave `fontes_extras_status` (`{ em, fontes: { aadc: { ok, abertas, publicadas, erro } } }`).
+
+## Rodar do Brasil (CAIXA e Correios)
+
+O runner do GitHub Actions (`ubuntu-latest`) fica nos EUA. Dois portais recusam IP de fora do Brasil, com ou sem
+cookie, cabeçalho de navegador ou Referer (conferido em 30/11/2026 com check-host.net: mesmo pedido, 200 do nó de
+São Paulo e erro dos nós dos EUA, Europa e Ásia):
+
+| Fonte | O que o portal faz fora do Brasil | Mensagem do robô |
+|---|---|---|
+| `caixa_imoveis` | 403 no firewall (Azion + ShieldSquare) já no CSV público | `CAIXA: bloqueado fora do Brasil (...) — HTTP 403 em ...` |
+| `correios` | 302 para outra página no lugar da lista (F5) | `Correios: bloqueado fora do Brasil (...) — HTTP 302 em ...` |
+
+Não há caminho legítimo de contornar isso de fora (não usamos proxy de terceiros nem forjamos IP). Enquanto essas
+duas fontes rodarem no Actions hospedado, a rodada fica vermelha com essa mensagem; o resto grava normalmente.
+Para coletá-las, rodar o robô de uma máquina com IP brasileiro. Opções, da mais simples à mais cara:
+
+1. **Runner próprio do GitHub numa VPS no Brasil** (recomendado): VPS pequena em São Paulo (Magalu Cloud, Locaweb,
+   Hostinger BR, Oracle Cloud São Paulo no nível gratuito, AWS Lightsail `sa-east-1`), com o GitHub Actions runner
+   instalado e o rótulo `brasil`. Um job separado no `coletar-fontes-extras.yml` com `runs-on: [self-hosted, brasil]`
+   e `FONTES: caixa_imoveis,correios`; o job atual segue no `ubuntu-latest` sem essas duas. Os segredos continuam no
+   GitHub. Atenção: IP de datacenter brasileiro passou no teste (nó de São Paulo do check-host), mas conferir da VPS
+   antes de ligar.
+2. **Cron na própria VPS** (`node scripts/coletar_fontes_extras.js` com `FONTES` e `SUPABASE_SERVICE_ROLE_KEY` no
+   ambiente), sem passar pelo Actions; perde o aviso por e-mail e o batimento da "Saúde do sistema".
+
+Cloudflare Workers e Netlify Functions não resolvem: saem por IPs de borda sem garantia de país.
+
+`itaipu` não é bloqueio de país (o Mural abre dos EUA). Na 1ª rodada o webservice devolveu HTML no lugar do JSON;
+o adaptador agora abre o Mural antes (cookies de idioma e sessão, como o navegador) e pede JSON como o jQuery da
+página. Se voltar a falhar, a mensagem traz o título da página recebida ("Erro" = exceção no portal).
