@@ -105,7 +105,6 @@ async function porUf(montar, ufs, ler, nome, avisos, limite) {
   }
   return lidas.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
 }
-const unir = (chave, ...listas) => [...new Map(listas.flat().map((l, i) => [l[chave] || `sem-chave-${i}`, l])).values()];
 
 // Atas, vigentes e PCA: RPC diagnostico_prospeccao com a sessão do dono (lê a cópia estreita prospeccao_busca, que é
 // rápida). Devolve null quando a RPC não existe no banco (SQL ainda não aplicado).
