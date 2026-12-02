@@ -117,7 +117,7 @@ SEGMENTO_PARA_PALAVRAS_CHAVE = {
     "PRODUTOS DE LIMPEZA": ["limpeza", "higiene", "produto de limpeza"],
     "PUBLICIDADE": ["publicidade", "propaganda", "midia"],
     "QUÍMICOS": ["quimico", "reagente"],
-    "SAÚDE": ["hospitalar", "saude", "medico", "medica", "medicament", "farmaceutic", "enfermagem", "clinic", "odontolog"],
+    "SAÚDE": ["hospitalar", "saude", "medico", "medica", "medicament", "medicac", "farmaceutic", "enfermagem", "clinic", "odontolog"],
     "SEGURANÇA/PROTEÇÃO": ["seguranca", "vigilancia", "alarme", "cftv"],
     "SEGUROS": ["seguro"],
     "SISTEMA DE VALES": ["vale alimentacao", "vale refeicao", "vale transporte", "cartao beneficio"],
