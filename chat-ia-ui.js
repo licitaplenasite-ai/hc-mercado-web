@@ -100,7 +100,8 @@
       ["Critério de julgamento", primeiro(det.criterioJulgamento)],
       ["Registro de preço", srp],
       ["Prazo da proposta", legivel(prazoDossie) || (ed.encerramento ? dataHora(ed.encerramento) : "")],
-      ["Valor estimado", primeiro(det.valorEstimado, moeda(ed.valor))],
+      // Valor do cartão (sem leitura do edital) leva a origem, como na ficha do resumo.
+      ["Valor estimado", primeiro(det.valorEstimado, moeda(ed.valor) && `${moeda(ed.valor)} (valor estimado informado ${ed.numeroControlePNCP ? "no PNCP" : "no portal de origem"})`)],
       ["Portal", portal],
       ["Objeto", primeiro(id.objeto, ed.objeto)],
       ["Situação", situacaoDe(ed, agora)],

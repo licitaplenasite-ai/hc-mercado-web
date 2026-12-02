@@ -19,7 +19,7 @@ test("cartão: dossiê tem preferência; o que faltar vem do cartão da licitaç
   assert.equal(valor(c, "Critério de julgamento"), "Menor preço por item");
   assert.equal(valor(c, "Registro de preço"), "Sim");
   assert.equal(valor(c, "Prazo da proposta"), "01/12/2026 às 09h");
-  assert.match(valor(c, "Valor estimado"), /15\.000,00/, "valor vazio no dossiê usa o do cartão");
+  assert.match(valor(c, "Valor estimado"), /15\.000,00 \(valor estimado informado no PNCP\)$/, "valor vazio no dossiê usa o do cartão, com a origem");
   assert.equal(valor(c, "Portal"), "Compras.gov.br", "'Não informado' do dossiê não esconde o dado do cartão");
   assert.equal(valor(c, "Objeto"), "Aquisição de papel A4 para as escolas");
   assert.equal(valor(c, "Situação"), "Recebendo propostas");
@@ -125,4 +125,11 @@ test("formatarResposta: tentativa de XSS sai como texto e só link https vira <a
   assert.equal(f("[x](javascript:alert(1))"), "[x](javascript:alert(1))");
   assert.equal(f("[x](http://site.com)"), "[x](http://site.com)");
   assert.doesNotMatch(f('[x](https://a.com/"onmouseover="alert(1))'), /href="[^"]*"\s*onmouseover/);
+});
+
+test("valor do cartão: dossiê tem preferência; fonte fora do PNCP rotula pelo portal de origem", () => {
+  const lido = Plena.montarCartao({ detalhes: { valorEstimado: "R$ 110.000,00" } }, Plena.editalDoRegistro({ valorTotalEstimado: 107132.5 }), AGORA);
+  assert.equal(valor(lido, "Valor estimado"), "R$ 110.000,00");
+  const externo = Plena.montarCartao(null, Plena.editalDoRegistro({ valor_estimado: "5000" }), AGORA);
+  assert.match(valor(externo, "Valor estimado"), /5\.000,00 \(valor estimado informado no portal de origem\)$/);
 });
