@@ -7,8 +7,11 @@
 //   {acao:"verificar"}                         -> {ok:true}
 //   {acao:"cadastro", cnpj}                    -> {cadastro:{nome, nome_fantasia, cnae{codigo,descricao}, uf, municipio, porte, situacao}|null,
 //                                                  ufs_sugeridas:[UF]}   (só esses campos: sem sócios nem o retorno bruto da Receita)
-//   {acao:"gerar", cnpj, uf?, termos, exclusoes?, ufs?, meses?, ramo?}
+//   {acao:"gerar", etapa, cnpj, uf?, termos, exclusoes?, ufs?, meses?, ramo?}
 //        termos/exclusoes: "termo1|termo2" (texto); ufs: ["AM","PA"] (sem ufs: uf da empresa + vizinhas); meses: 6|12|24 (padrão 12)
+//        etapa: "base" | "base_brasil" | "pncp_contratos" | "pncp_editais_atas" | "pncp_brasil" -> {etapa, parte}
+//               (uma chamada por etapa, cada uma com até 45 subrequisições; a tela chama em sequência)
+//               "montar" + partes:{<etapa>: parte} -> {resumo, linhas, qualificacao}   (sem etapa: tudo numa chamada)
 //     -> {resumo, linhas, qualificacao}
 //        resumo: chaves do resumo.json da HC. Pares [quantidade, valor] em REAIS (number, sem arredondar): ct12, ct12_foco,
 //          vig, vig_foco, ed, ed_foco; atas/atas_foco (quantidade); cat {termo:[contratos, valor R$, editais]};
@@ -44,6 +47,10 @@ const LIMITE_IA_POR_MINUTO = 6;
 // Cada "gerar" faz ~16 leituras pesadas no banco: 4 por minuto bastam para o dono e seguram clique repetido.
 const LIMITE_GERAR_POR_MINUTO = 4;
 const MAX_CORPO = 400000;
+// "montar" recebe as partes das etapas (linhas já filtradas pelos termos e com texto cortado).
+const MAX_CORPO_MONTAR = 2000000;
+// Etapas seguintes à base (5 chamadas por diagnóstico) contam num ritmo próprio, mais largo.
+const LIMITE_ETAPAS_POR_MINUTO = 30;
 
 const resposta = (headers, statusCode, body) => ({ statusCode, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify(body) });
 
@@ -146,17 +153,34 @@ async function talvez(promessa, nome, avisos, padrao = []) {
   }
 }
 
-async function gerar(filtro, { chave, fetchImpl: fetchBase, agora = Date.now(), token = "", esperar }) {
-  // Todo fetch daqui em diante conta no orçamento (a base primeiro; o PNCP ao vivo usa o que sobrar).
+// ---------- Etapas do "gerar" ----------
+// O teto real é de 50 subrequisições POR CHAMADA (Cloudflare grátis). Medido em 01/12 (BIOSTEAM, 4 UFs): numa chamada só,
+// 70 consultas ao PNCP ficaram de fora. Por isso a tela chama uma etapa por vez, cada uma com orçamento próprio (45),
+// e no fim manda as partes para "montar" (que não lê nada de fora). Cada etapa devolve só as linhas que casam com os
+// termos e não caem nas exclusões, com o texto cortado, para o "montar" receber pouco.
+const ETAPAS = ["base", "base_brasil", "pncp_contratos", "pncp_editais_atas", "pncp_brasil"];
+const MAX_TEXTO = 500;
+const MAX_LINHAS_PARTE = 3000;
+
+function contexto(filtro, { chave, fetchImpl: fetchBase, agora = Date.now(), token = "", esperar }) {
   const orcamento = V.criarOrcamento(TETO_SUBREQUISICOES, SUBREQUISICOES_ANTES_DE_GERAR);
-  let gastasBase = 0;
-  const fetchImpl = (...a) => { gastasBase += 1; return fetchBase(...a); };
-  const q = D.consultas(filtro, agora);
-  const ler = (c) => lerServico(c, { chave, fetchImpl });
-  const avisos = [];
+  // Toda chamada à base passa pelo mesmo orçamento da etapa.
+  const fetchImpl = (...a) => { orcamento.gastar(); return fetchBase(...a); };
+  return { orcamento, fetchImpl, fetchBase, chave, agora, token, esperar, q: D.consultas(filtro, agora), avisos: [] };
+}
+const textoCurto = (v) => (typeof v === "string" ? v.slice(0, MAX_TEXTO) : v);
+function enxugar(filtro, lista, campos) {
+  const cat = D.classificador(filtro);
+  return (Array.isArray(lista) ? lista : []).slice(0, MAX_LINHAS_PARTE).filter((l) => l && cat(campos.map((c) => l[c] || "").join(" ")))
+    .map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, textoCurto(v)])));
+}
+
+async function etapaBase(filtro, c) {
+  const { q, chave, fetchImpl, avisos, token } = c;
+  const ler = (u) => lerServico(u, { chave, fetchImpl });
   // Mesmas frases da tela Prospecção (palavras de cada termo, plural/singular), que a cópia estreita entende.
   const frases = P.validar({ tipo: "ata", palavras: filtro.termos.join(","), dias: 365 }).frases;
-  const [ctBase, edBase, { atasBr, atasFoco, vigentes, pca }, precos, vc, vh, vr, cadastro] = await Promise.all([
+  const [contratos, editais, pr, precos, vc, vh, vr, cadastro] = await Promise.all([
     porUf(q.contratos, filtro.ufs, ler, "Contratos", avisos, q.limites.contratos),
     porUf(q.editais, filtro.ufs, ler, "Editais abertos", avisos, q.limites.editais),
     lerProspeccao(q, filtro, frases, { token, fetchImpl, chave, avisos }),
@@ -166,32 +190,79 @@ async function gerar(filtro, { chave, fetchImpl: fetchBase, agora = Date.now(), 
     lerServico(q.vendasResultados(), { chave, fetchImpl, contar: true }).catch(() => null),
     cadastroDaEmpresa(filtro.cnpj, { chave, fetchImpl }),
   ]);
-  for (let i = 0; i < gastasBase; i++) orcamento.gastar();
-
-  const vivo = await V.buscarPncpVivo({ filtro, corte: q.corte, fetchImpl: fetchBase, orcamento, esperar });
-  const ct = V.unirComOrigem("numero_controle_pncp", ctBase, vivo.contratos);
-  const ed = V.unirComOrigem("chave", edBase, vivo.editais);
-  const at = V.unirComOrigem(D.chaveAta, V.unirComOrigem(D.chaveAta, atasBr, atasFoco).linhas, vivo.atas);
-  const incompletos = [...vivo.incompletos.contrato].map((k) => k.replace("|", " / "));
-  if (incompletos.length) avisos.push(`PNCP ao vivo: ${incompletos.slice(0, 6).join("; ")} têm mais contratos nos ${filtro.meses} meses do que as páginas lidas; o total é piso ("pelo menos").`);
-  // Consulta pulada pelo limite ou página que não coube: os totais são piso.
-  if (vivo.fora_do_prazo) avisos.push(`PNCP ao vivo: ${vivo.fora_do_prazo} consulta(s) ficaram de fora pelo prazo de ${V.PRAZO_TOTAL_MS / 1000} s; os totais são piso.`);
-  const parcial = { contratos: incompletos.length > 0 || vivo.puladas > 0 || vivo.falhas > 0, editais: vivo.incompletos.edital.size > 0 || vivo.puladas > 0 || vivo.falhas > 0 };
-
-  const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
-  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas: at.linhas, vigentes, pca, precos,
-    escopo: { contratos: "ufs", editais: "ufs" }, parcial }, agora, empresa,
+  const ap = ["objeto", "descricao"];
+  return {
+    contratos: enxugar(filtro, contratos, ["objeto"]), editais: enxugar(filtro, editais, ["objeto"]), precos: enxugar(filtro, precos, ["descricao_item"]),
+    atasBr: enxugar(filtro, pr.atasBr, ap), atasFoco: enxugar(filtro, pr.atasFoco, ap), vigentes: enxugar(filtro, pr.vigentes, ap), pca: enxugar(filtro, pr.pca, ap),
+    empresa: vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, c.agora),
     cadastro: cadastro ? { razao_social: cadastro.razao_social, nome_fantasia: cadastro.nome_fantasia, cnpj: filtro.cnpj, uf: cadastro.uf, municipio: cadastro.municipio,
       porte: cadastro.porte, opcao_mei: cadastro.opcao_mei, data_abertura: cadastro.data_abertura, situacao: cadastro.situacao, cnae_principal: cadastro.cnae_principal } : null,
-    avisos });
+  };
+}
+
+// Editais abertos nas UFs fora do foco (uma leitura por UF, teto pequeno): devolve o número do Brasil, como antes.
+async function etapaBaseBrasil(filtro, c) {
+  const outras = D.UFS.filter((u) => !filtro.ufs.includes(u));
+  const lidas = await Promise.allSettled(outras.map((uf) => lerServico(c.q.editaisBrasil(uf), { chave: c.chave, fetchImpl: c.fetchImpl })));
+  const falhas = outras.filter((_, i) => lidas[i].status === "rejected");
+  if (falhas.length) c.avisos.push(`Editais do Brasil: não foi possível ler ${falhas.join(", ")} agora; o número do Brasil fica sem essas UFs.`);
+  const cheias = outras.filter((_, i) => lidas[i].status === "fulfilled" && lidas[i].value.length >= c.q.limites.editaisBrasilPorUf);
+  if (cheias.length) c.avisos.push(`Editais do Brasil: ${cheias.join(", ")} chegou ao teto de ${c.q.limites.editaisBrasilPorUf} por UF; o número do Brasil é piso.`);
+  return { editais: enxugar(filtro, lidas.flatMap((l) => (l.status === "fulfilled" ? l.value : [])), ["objeto"]), completo: !falhas.length, cheias: cheias.length > 0 };
+}
+
+async function etapaPncp(grupo, filtro, c) {
+  const vivo = await V.buscarPncpVivo({ filtro, corte: c.q.corte, fetchImpl: c.fetchBase, orcamento: c.orcamento, esperar: c.esperar, grupo });
+  return { ...vivo, contratos: enxugar(filtro, vivo.contratos, ["objeto"]), editais: enxugar(filtro, vivo.editais, ["objeto"]), atas: enxugar(filtro, vivo.atas, ["objeto"]),
+    segunda_pagina: undefined, incompletos: { contrato: [...vivo.incompletos.contrato], edital: [...vivo.incompletos.edital] } };
+}
+
+async function rodarEtapa(etapa, filtro, deps) {
+  const c = contexto(filtro, deps);
+  const parte = etapa === "base" ? await etapaBase(filtro, c)
+    : etapa === "base_brasil" ? await etapaBaseBrasil(filtro, c)
+      : await etapaPncp({ pncp_contratos: "contratos", pncp_editais_atas: "editais_atas", pncp_brasil: "brasil" }[etapa], filtro, c);
+  return { etapa, parte: { ...parte, avisos: c.avisos, subrequisicoes: c.orcamento.usadas() } };
+}
+
+// Junta as partes (o que veio da base fica; o PNCP ao vivo só completa) e monta o resumo. Não lê nada de fora.
+// Parte que faltar (etapa que falhou na tela) vira aviso e deixa os totais como piso.
+function montar(filtro, partes = {}, agora = Date.now()) {
+  const lista = (v) => (Array.isArray(v) ? v.slice(0, MAX_LINHAS_PARTE) : []);
+  const base = partes.base || {}, bb = partes.base_brasil, pc = partes.pncp_contratos, pe = partes.pncp_editais_atas, pb = partes.pncp_brasil;
+  const avisos = [...ETAPAS.flatMap((e) => lista(partes[e]?.avisos).map(String))];
+  const faltando = ETAPAS.filter((e) => !partes[e]);
+  if (faltando.length) avisos.push(`Etapa(s) que não rodaram: ${faltando.join(", ")}; os números dessas partes ficam de fora (são piso).`);
+  const ct = V.unirComOrigem("numero_controle_pncp", lista(base.contratos), lista(pc?.contratos));
+  const ed = V.unirComOrigem("chave", [...lista(base.editais), ...lista(bb?.editais)], lista(pe?.editais));
+  const at = V.unirComOrigem(D.chaveAta, V.unirComOrigem(D.chaveAta, lista(base.atasBr), lista(base.atasFoco)).linhas, lista(pe?.atas));
+  const vivos = [pc, pe, pb].filter(Boolean);
+  const soma = (k) => vivos.reduce((s, v) => s + (Number(v[k]) || 0), 0);
+  const incompletosCt = lista(pc?.incompletos?.contrato).map((k) => String(k).replace("|", " / "));
+  if (incompletosCt.length) avisos.push(`PNCP ao vivo: ${incompletosCt.slice(0, 6).join("; ")} têm mais contratos nos ${filtro.meses} meses do que as páginas lidas; o total é piso ("pelo menos").`);
+  if (soma("fora_do_prazo")) avisos.push(`PNCP ao vivo: ${soma("fora_do_prazo")} consulta(s) ficaram de fora pelo prazo de ${V.PRAZO_TOTAL_MS / 1000} s; os totais são piso.`);
+  const faltouCt = !pc || Number(pc.puladas) > 0 || Number(pc.falhas) > 0;
+  const faltouEd = !pe || Number(pe.puladas) > 0 || Number(pe.falhas) > 0 || !bb || !bb.completo || bb.cheias;
+  const parcial = { contratos: incompletosCt.length > 0 || faltouCt, editais: lista(pe?.incompletos?.edital).length > 0 || faltouEd };
+  const { resumo, linhas } = D.montarResumo({ filtro, agora, empresa: base.empresa || null, cadastro: base.cadastro || null, avisos,
+    brutos: { contratos: ct.linhas, editais: ed.linhas, atas: at.linhas, vigentes: lista(base.vigentes), pca: lista(base.pca), precos: lista(base.precos),
+      escopo: { contratos: "ufs", editais: bb?.completo ? "brasil" : "ufs" }, parcial } });
   const o = resumo.origem_ao_vivo;
   resumo.avisos.push(`PNCP ao vivo: ${o.contratos + o.editais + o.atas} linha(s) do diagnóstico vieram direto da busca do PNCP, por faltarem na base `
-    + `(contratos ${o.contratos}, editais ${o.editais}, atas ${o.atas}; ${vivo.feitas} consulta(s)${vivo.puladas ? `, ${vivo.puladas} ficaram de fora pelo limite de subrequisições` : ""}${vivo.falhas ? `, ${vivo.falhas} falharam` : ""}).`);
+    + `(contratos ${o.contratos}, editais ${o.editais}, atas ${o.atas}; ${soma("feitas")} consulta(s)${soma("puladas") ? `, ${soma("puladas")} ficaram de fora pelo limite de subrequisições` : ""}${soma("falhas") ? `, ${soma("falhas")} falharam` : ""}).`);
   // Tamanho do Brasil: contagem da busca do PNCP por termo (todos os anos, sem exclusões), sem paginar tudo.
-  resumo.pncp_brasil = { contratos_por_termo: vivo.total_brasil, fonte: "Busca do PNCP (pncp.gov.br/api/search), contagem total, todos os anos" };
-  resumo.subrequisicoes = orcamento.usadas();
+  resumo.pncp_brasil = { contratos_por_termo: pb?.total_brasil || {}, editais_abertos_por_termo: pb?.total_brasil_editais || {},
+    fonte: "Busca do PNCP (pncp.gov.br/api/search), contagem total; contratos de todos os anos, editais recebendo proposta" };
+  resumo.subrequisicoes = Object.fromEntries(ETAPAS.filter((e) => partes[e]).map((e) => [e, Number(partes[e].subrequisicoes) || 0]));
   if (!resumo.cadastro) resumo.cadastro = { cnpj: filtro.cnpj };
   return { resumo, linhas, qualificacao: D.qualificar(resumo) };
+}
+
+// Tudo numa chamada (Netlify e testes; no Cloudflare passa de 50 subrequisições: a tela usa as etapas).
+async function gerar(filtro, deps) {
+  const partes = {};
+  for (const etapa of ETAPAS) partes[etapa] = (await rodarEtapa(etapa, filtro, deps)).parte;
+  return montar(filtro, partes, deps.agora);
 }
 
 async function agenteIA(corpo, { responder = responderComFallback } = {}) {
@@ -223,9 +294,10 @@ async function tratar(event, deps = {}) {
   if (event.httpMethod !== "POST") return resposta(headers, 405, { erro: "Método não permitido." });
   const dono = await exigirDono(event, deps);
   if (!dono.ok) return resposta(headers, dono.status, { erro: dono.erro });
-  if ((event.body || "").length > MAX_CORPO) return resposta(headers, 413, { erro: "Pedido grande demais." });
+  if ((event.body || "").length > MAX_CORPO_MONTAR) return resposta(headers, 413, { erro: "Pedido grande demais." });
   let corpo;
   try { corpo = JSON.parse(event.body || "{}"); } catch { return resposta(headers, 400, { erro: "Pedido inválido." }); }
+  if (!(corpo.acao === "gerar" && corpo.etapa === "montar") && (event.body || "").length > MAX_CORPO) return resposta(headers, 413, { erro: "Pedido grande demais." });
   const fetchImpl = deps.fetchImpl || fetch;
   try {
     if (corpo.acao === "verificar") return resposta(headers, 200, { ok: true });
@@ -236,12 +308,21 @@ async function tratar(event, deps = {}) {
       return resposta(headers, 200, { cadastro, ufs_sugeridas: D.ufsPadrao(cadastro?.uf) });
     }
     if (corpo.acao === "gerar") {
-      const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-gerar", LIMITE_GERAR_POR_MINUTO);
+      const etapa = corpo.etapa === undefined ? null : String(corpo.etapa);
+      if (etapa !== null && etapa !== "montar" && !ETAPAS.includes(etapa)) return resposta(headers, 400, { erro: "Etapa desconhecida." });
+      // A base (e o "tudo numa chamada") contam no ritmo do gerar; as demais etapas, num ritmo próprio.
+      const [nomeRitmo, limiteRitmo] = etapa === null || etapa === "base" ? ["diagnostico-gerar", LIMITE_GERAR_POR_MINUTO] : ["diagnostico-etapa", LIMITE_ETAPAS_POR_MINUTO];
+      const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, nomeRitmo, limiteRitmo);
       if (!ritmo.ok) return resposta(headers, ritmo.status, { erro: ritmo.erro });
       const filtro = D.validarPedido(corpo);
       if (filtro.erro) return resposta(headers, 400, { erro: filtro.erro });
+      if (etapa === "montar") {
+        if (!corpo.partes || typeof corpo.partes !== "object" || !corpo.partes.base) return resposta(headers, 400, { erro: "Faltou a etapa base." });
+        return resposta(headers, 200, montar(filtro, corpo.partes, deps.agora));
+      }
       const token = (event.headers?.authorization || event.headers?.Authorization || "").replace(/^Bearer\s+/i, "");
-      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora, token, esperar: deps.esperar }));
+      const ctx = { chave: dono.chave, fetchImpl, agora: deps.agora, token, esperar: deps.esperar };
+      return resposta(headers, 200, etapa === null ? await gerar(filtro, ctx) : await rodarEtapa(etapa, filtro, ctx));
     }
     if (corpo.acao === "ia") {
       const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);
@@ -261,3 +342,6 @@ exports.tratar = tratar;
 exports.exigirDono = exigirDono;
 exports.agenteIA = agenteIA;
 exports.gerar = gerar;
+exports.montar = montar;
+exports.rodarEtapa = rodarEtapa;
+exports.ETAPAS = ETAPAS;

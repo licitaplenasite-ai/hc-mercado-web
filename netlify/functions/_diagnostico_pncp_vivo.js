@@ -15,6 +15,8 @@ const TIMEOUT_MS = 8000;
 const ESPERAS_429_MS = [600, 1800];
 const POR_PAGINA = 100;
 const EM_PARALELO = 4;
+// Contratos por UF e termo: até 5 páginas (como o fetch_gen.py da HC) enquanto a janela não couber.
+const MAX_PAGINAS_CONTRATOS = 5;
 const ORIGEM = "pncp_ao_vivo";
 // Prazo total da fase ao vivo: chamada que não começou até lá fica de fora (e o total vira piso, "pelo menos").
 const PRAZO_TOTAL_MS = 25000;
@@ -73,18 +75,23 @@ async function buscar(url, { fetchImpl, orcamento, esperar = dormir }) {
   }
 }
 
-async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, prazoMs = PRAZO_TOTAL_MS, relogio = Date.now }) {
+// grupo (cada um roda numa chamada própria da tela, com orçamento próprio): "contratos" (por UF e termo, paginado),
+// "editais_atas" (editais recebendo proposta e atas vigentes por UF e termo), "brasil" (contagem nacional por termo de
+// contratos e de editais abertos, tam_pagina=1) ou "todos" (os três, numa chamada só: testes e Netlify).
+async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, prazoMs = PRAZO_TOTAL_MS, relogio = Date.now, grupo = "todos" }) {
   const limite = relogio() + prazoMs;
   const termos = filtro.termos, ufs = filtro.ufs;
   const tarefas = [];
   const add = (t) => tarefas.push(t);
-  for (const uf of ufs) for (const termo of termos) add({ tipo: "contrato", status: "todos", uf, termo });
-  for (const termo of termos) add({ tipo: "contrato", status: "todos", uf: null, termo, contagem: true });
-  for (const uf of ufs) for (const termo of termos) add({ tipo: "edital", status: "recebendo_proposta", uf, termo });
-  for (const uf of ufs) for (const termo of termos) add({ tipo: "ata", status: "vigente", uf, termo });
+  const quer = (g) => grupo === "todos" || grupo === g;
+  if (quer("contratos")) for (const uf of ufs) for (const termo of termos) add({ tipo: "contrato", status: "todos", uf, termo });
+  if (quer("brasil")) for (const termo of termos) add({ tipo: "contrato", status: "todos", uf: null, termo, contagem: true });
+  if (quer("editais_atas")) for (const uf of ufs) for (const termo of termos) add({ tipo: "edital", status: "recebendo_proposta", uf, termo });
+  if (quer("editais_atas")) for (const uf of ufs) for (const termo of termos) add({ tipo: "ata", status: "vigente", uf, termo });
+  if (quer("brasil")) for (const termo of termos) add({ tipo: "edital", status: "recebendo_proposta", uf: null, termo, contagem: true });
 
   // incompletos: UF|termo cuja janela não coube nas páginas lidas (o número vira piso, "pelo menos").
-  const saida = { contratos: [], editais: [], atas: [], total_brasil: {}, por_uf: {}, feitas: 0, falhas: 0, puladas: 0, fora_do_prazo: 0, segunda_pagina: [],
+  const saida = { contratos: [], editais: [], atas: [], total_brasil: {}, total_brasil_editais: {}, por_uf: {}, feitas: 0, falhas: 0, puladas: 0, fora_do_prazo: 0, segunda_pagina: [],
     incompletos: { contrato: new Set(), edital: new Set() } };
   const executar = async (t) => {
     if (relogio() >= limite) { saida.puladas += 1; saida.fora_do_prazo += 1; return; }
@@ -92,7 +99,7 @@ async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, pr
     if (r.sem_orcamento) { saida.puladas += 1; return; }
     if (r.erro) { saida.falhas += 1; console.warn(`diagnostico-mercado: PNCP ao vivo ${t.tipo}/${t.uf || "BR"}: ${r.erro}`); return; }
     saida.feitas += 1;
-    if (t.contagem) { saida.total_brasil[t.termo] = r.total; return; }
+    if (t.contagem) { (t.tipo === "edital" ? saida.total_brasil_editais : saida.total_brasil)[t.termo] = r.total; return; }
     const chave = `${t.uf}|${t.termo}`;
     if (t.tipo === "contrato") {
       saida.por_uf[chave] = r.total;
@@ -101,7 +108,7 @@ async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, pr
       // Ordem -data: página cheia sem nenhum contrato fora da janela = ainda há contratos dos 12 meses depois dela.
       const completo = r.itens.length < POR_PAGINA || r.itens.some((d) => { const c = contratoDaBusca(d); return c?.data_assinatura && c.data_assinatura < corte; });
       if (completo) saida.incompletos.contrato.delete(chave); else saida.incompletos.contrato.add(chave);
-      if (!completo && !t.pagina) saida.segunda_pagina.push({ ...t, pagina: 2 });
+      if (!completo && (t.pagina || 1) < MAX_PAGINAS_CONTRATOS) saida.segunda_pagina.push({ ...t, pagina: (t.pagina || 1) + 1 });
     } else if (t.tipo === "edital") {
       saida.editais.push(...r.itens.map(editalDaBusca).filter(Boolean));
       if (r.itens.length >= POR_PAGINA) saida.incompletos.edital.add(chave);
@@ -112,7 +119,8 @@ async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, pr
     for (let i = 0; i < lista.length; i += EM_PARALELO) await Promise.all(lista.slice(i, i + EM_PARALELO).map(executar));
   };
   await rodar(tarefas);
-  await rodar(saida.segunda_pagina);
+  // Páginas seguintes, em rodadas, enquanto houver janela por cobrir, orçamento e prazo.
+  while (saida.segunda_pagina.length) { const lote = saida.segunda_pagina.splice(0); await rodar(lote); }
   return saida;
 }
 

@@ -144,6 +144,10 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
       </div>
     </form>
 
+    <div class="card" id="progresso" role="progressbar" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0" hidden>
+      <p class="nota" id="progresso-texto" style="margin-bottom:8px"></p>
+      <div style="height:8px;border-radius:8px;background:var(--surface-sunken);overflow:hidden"><div id="progresso-barra" style="height:100%;width:0;background:linear-gradient(90deg,var(--marca-medio),var(--destaque));transition:width .3s"></div></div>
+    </div>
     <section class="card" id="card-historico"><h2>Diagnósticos salvos</h2><p class="nota" id="historico-estado">Carregando…</p><ul class="historico" id="historico"></ul></section>
 
     <section class="card" id="barra" hidden>
@@ -272,18 +276,42 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
   });
 
   // ---------- Gerar ----------
+  const ETAPAS = [['base', 'Base do LicitaPlena'], ['base_brasil', 'Editais do Brasil'], ['pncp_contratos', 'Contratos no PNCP'],
+    ['pncp_editais_atas', 'Editais e atas no PNCP'], ['pncp_brasil', 'Totais do Brasil no PNCP']];
+  function progresso(i, nome) {
+    $('progresso').hidden = i === null;
+    if (i === null) return;
+    const total = ETAPAS.length + 1;
+    $('progresso-barra').style.width = `${Math.round(((i + 1) / total) * 100)}%`;
+    $('progresso-texto').textContent = `${i + 1}/${total} ${nome}…`;
+    $('progresso').setAttribute('aria-valuenow', String(i + 1));
+  }
   $('form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const filtros = { cnpj: $('f-cnpj').value.replace(/\D/g, ''), uf: cadastro?.uf || '', termos: $('f-termos').value, exclusoes: $('f-exclusoes').value,
       ufs: ufsMarcadas(), meses: Number($('f-meses').value), ramo: $('f-ramo').value.trim() };
-    $('btn-gerar').disabled = true; $('btn-gerar').textContent = 'Gerando… (até 30 s)';
+    $('btn-gerar').disabled = true; $('btn-gerar').textContent = 'Gerando…';
     try {
-      const r = await api({ acao: 'gerar', ...filtros });
+      // Uma chamada por etapa (cada uma tem o próprio limite de 50 subrequisições no servidor), em sequência, só com o
+      // clique do botão. A base é obrigatória; etapa do PNCP que falhar segue sem ela (o "montar" avisa e marca piso).
+      const partes = {};
+      for (let i = 0; i < ETAPAS.length; i++) {
+        const [etapa, nome] = ETAPAS[i];
+        progresso(i, nome);
+        try {
+          partes[etapa] = (await api({ acao: 'gerar', etapa, ...filtros })).parte;
+        } catch (e) {
+          if (etapa === 'base') throw e;
+          aviso(`${nome}: ${e.message} Segue sem esta etapa.`, true);
+        }
+      }
+      progresso(ETAPAS.length, 'Montando o relatório');
+      const r = await api({ acao: 'gerar', etapa: 'montar', ...filtros, partes });
       estado = { ...r, filtros: { ...filtros, contato: $('f-contato').value.trim() } };
       desenhar();
       aviso('');
       $('relatorio').scrollIntoView({ behavior: 'smooth' });
-    } catch (e) { aviso(e.message, true); } finally { $('btn-gerar').disabled = false; $('btn-gerar').textContent = 'Gerar diagnóstico'; }
+    } catch (e) { aviso(e.message, true); } finally { $('btn-gerar').disabled = false; $('btn-gerar').textContent = 'Gerar diagnóstico'; progresso(null); }
   });
 
   // ---------- Relatório ----------

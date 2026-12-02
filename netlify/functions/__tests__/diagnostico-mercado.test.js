@@ -420,28 +420,32 @@ test("concentração: o aviso também olha o total do foco", () => {
   assert.ok(resumo.avisos.some((a) => /90% do total em AM \(Hospital X, R\$ 900 mil\)/.test(a)), resumo.avisos.join(" / "));
 });
 
-test("egress e subrequisições: limite por UF divide o total; 10 UFs ficam em até 45 subrequisições com ou sem a RPC", async () => {
+test("egress e subrequisições: limite por UF divide o total; cada etapa fica em até 45 subrequisições com 10 UFs, com ou sem a RPC", async () => {
   const q1 = D.consultas(D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }), AGORA);
   const ufs10 = ["AM", "PA", "RR", "AC", "RO", "MT", "AP", "MA", "TO", "PI"];
   const q10 = D.consultas(D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ufs10 }), AGORA);
-  assert.deepEqual([q1.limites.contratos, q10.limites.contratos, q10.limites.editais, q10.limites.precos], [1200, 120, 40, 60]);
+  assert.deepEqual([q1.limites.contratos, q10.limites.contratos, q10.limites.editais, q10.limites.precos], [1000, 100, 40, 30]);
+  assert.deepEqual(D.LIMITES.prospeccaoPorTipo, { ata: 600, pca: 600, contrato: 250 });
   assert.match(decodeURIComponent(q10.contratos(null)), /limit=400/);
   assert.doesNotMatch(decodeURIComponent(q10.editais(["AM"])), /publicacao|[,=]dado(?!->)/, "só as colunas usadas, nada do jsonb inteiro");
   for (const comRpc of [true, false]) {
-    let chamadas = 0;
-    const fetchImpl = async (url) => {
-      chamadas += 1;
-      const u = decodeURIComponent(String(url));
-      if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
-      if (/rpc\/diagnostico_prospeccao/.test(u)) return comRpc ? { ok: true, status: 200, json: async () => [] } : { ok: false, status: 404 };
-      return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
-    };
-    const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ufs10 }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
-    assert.equal(r.statusCode, 200);
-    // + login e ritmo (injetados aqui) = o total real; a Receita de reserva (minhareceita) conta 1 a mais no pior caso.
-    // + login e ritmo (injetados aqui). A Receita de reserva, se chamada, já passa pelo contador.
-    assert.ok(chamadas + 2 <= 45, `${comRpc ? "com" : "sem"} RPC: ${chamadas + 2} subrequisições`);
-    assert.equal(JSON.parse(r.body).resumo.subrequisicoes, chamadas + 2);
+    for (const etapa of H.ETAPAS) {
+      let chamadas = 0;
+      const fetchImpl = async (url) => {
+        chamadas += 1;
+        const u = decodeURIComponent(String(url));
+        if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+        if (/rpc\/diagnostico_prospeccao/.test(u)) return comRpc ? { ok: true, status: 200, json: async () => [] } : { ok: false, status: 404 };
+        // Página cheia de contratos recentes: a busca tenta paginar até acabar o orçamento.
+        if (/api\/search/.test(u)) return { ok: true, status: 200, json: async () => ({ items: /tipos_documento=contrato/.test(u) ? Array.from({ length: 100 }, (_, i) => docContrato(i + 1)) : [], total: 999 }) };
+        return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
+      };
+      const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", etapa, cnpj: CNPJ, termos: "caldeira|lenha|vapor", ufs: ufs10 }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+      assert.equal(r.statusCode, 200, r.body);
+      // + login e ritmo (injetados aqui). A Receita de reserva, se chamada, já passa pelo contador.
+      assert.ok(chamadas + 2 <= 45, `${etapa} ${comRpc ? "com" : "sem"} RPC: ${chamadas + 2} subrequisições`);
+      assert.equal(JSON.parse(r.body).parte.subrequisicoes, chamadas + 2, etapa);
+    }
   }
 });
 
@@ -547,7 +551,7 @@ test("PNCP ao vivo: respeita o orçamento e tenta de novo no 429 com espera", as
   assert.deepEqual(esperas, [600]);
   assert.equal(orcamento.usadas(), 45);
   assert.equal(r.feitas, 4);
-  assert.equal(r.puladas, 4 + 2 + 4 + 4 - 4, "o resto das 14 tarefas ficou de fora");
+  assert.equal(r.puladas, 4 + 2 + 4 + 4 + 2 - 4, "o resto das 16 tarefas ficou de fora");
   assert.match(V.urlBusca({ termo: "lenha", tipo: "edital", status: "recebendo_proposta", uf: "SC" }), /^https:\/\/pncp\.gov\.br\/api\/search\/\?q=lenha&tipos_documento=edital&ordenacao=-data&pagina=1&tam_pagina=100&status=recebendo_proposta&ufs=SC$/);
 });
 
@@ -558,8 +562,8 @@ test("PNCP ao vivo: prazo total de 25 s; o que não começou fica de fora e cont
   const fetchImpl = async () => { chamadas += 1; agora += 13000; return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) }; };
   const r = await V.buscarPncpVivo({ filtro, corte: "2025-12-01", fetchImpl, orcamento: V.criarOrcamento(45, 0), relogio: () => agora });
   assert.equal(V.PRAZO_TOTAL_MS, 25000);
-  assert.ok(chamadas < 7, `parou no prazo (${chamadas} chamadas de 7 tarefas)`);
-  assert.equal(r.fora_do_prazo, 7 - chamadas);
+  assert.ok(chamadas < 8, `parou no prazo (${chamadas} chamadas de 8 tarefas)`);
+  assert.equal(r.fora_do_prazo, 8 - chamadas);
   assert.equal(r.puladas, r.fora_do_prazo);
 });
 
@@ -595,4 +599,51 @@ test("atas: a mesma ata da base e da busca ao vivo aparece uma vez na lista e na
   assert.equal(j.resumo.atas_lista.length, 2, "lista sem a ata repetida");
   assert.deepEqual(j.linhas.atas.map((l) => l[10]).sort(), ["base", "pncp_ao_vivo"]);
   assert.equal(D.chaveAta({ link: "https://pncp.gov.br/app/atas/04312401000101/2026/000012/1" }), D.chaveAta({ link: "https://pncp.gov.br/app/atas/04312401000101/2026/12/1" }));
+});
+
+// ---------- Etapas (uma chamada por etapa) e montar ----------
+test("etapas + montar: base e PNCP ao vivo se juntam sem repetir; editais do Brasil voltam; parte que falta vira piso", async () => {
+  const filtro = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", exclusoes: "caldeirão", ufs: ["AM"] });
+  const partes = {
+    base: { contratos: [contrato(1, { numero_controle_pncp: "04312401000101-2-000001/2026", valor: "50000", data_assinatura: "2026-09-01" })],
+      editais: [{ chave: "04312401000101-1-000010/2026", numero_controle_pncp: "04312401000101-1-000010/2026", objeto: "Caldeira a gás", uf: "AM", municipio: "Manaus", encerramento: "2026-12-10", fim: "2026-12-10T09:00:00", orgao: "Órgão A", valor: "300000" }],
+      atasBr: [{ id: "ata:x", uf: "SP", objeto: "Caldeira", data_ref: "2027-01-01", link: "https://pncp.gov.br/app/atas/11111111000191/2026/5/1" }], atasFoco: [], vigentes: [], pca: [], precos: [],
+      empresa: null, cadastro: { razao_social: "Empresa", cnpj: CNPJ }, avisos: ["aviso da base"], subrequisicoes: 20 },
+    base_brasil: { editais: [{ chave: "11111111000191-1-000003/2026", numero_controle_pncp: "11111111000191-1-000003/2026", objeto: "Caldeira", uf: "SP", municipio: "Campinas", encerramento: "2026-12-15", fim: "2026-12-15T09:00:00", orgao: "Órgão SP", valor: "10" }], completo: true, cheias: false, avisos: [], subrequisicoes: 29 },
+    pncp_contratos: { contratos: [V.contratoDaBusca(docContrato(1)), V.contratoDaBusca(docContrato(2, { valor_global: 70000 }))], incompletos: { contrato: [], edital: [] }, feitas: 2, puladas: 0, falhas: 0, fora_do_prazo: 0, avisos: [], subrequisicoes: 5 },
+    pncp_editais_atas: { editais: [V.editalDaBusca({ numero_controle_pncp: "04312401000101-1-000010/2026", description: "Caldeira a gás", uf: "AM", orgao_nome: "Órgão A", municipio_nome: "Manaus", valor_total_estimado: 300000, data_fim_vigencia: "2026-12-10T09:00:00" })],
+      atas: [V.ataDaBusca({ numero_controle_pncp: "11111111000191-1-000005/2026-000001", item_url: "/atas/11111111000191/2026/000005/1", description: "Caldeira", uf: "SP", data_fim_vigencia: "2027-01-01" })],
+      incompletos: { contrato: [], edital: [] }, feitas: 2, puladas: 0, falhas: 0, fora_do_prazo: 0, avisos: [], subrequisicoes: 5 },
+  };
+  const r = H.montar(filtro, partes, AGORA);
+  assert.deepEqual(r.resumo.ct12, [2, 120000], "contrato 1 da base e do PNCP conta uma vez");
+  assert.deepEqual(r.resumo.ed, [2, 300010], "edital do foco (base = PNCP, uma vez) + o de SP lido pela etapa base_brasil");
+  assert.equal(r.resumo.escopo.editais, "brasil");
+  assert.equal(r.resumo.atas, 1, "mesma ata (cnpj/ano/seq) da base e do PNCP");
+  assert.equal(r.resumo.ct12_parcial, false);
+  assert.equal(r.resumo.ed_parcial, false);
+  assert.ok(r.resumo.avisos.some((a) => /Etapa\(s\) que não rodaram: pncp_brasil/.test(a)));
+  assert.ok(r.resumo.avisos.includes("aviso da base"));
+  assert.deepEqual(r.resumo.subrequisicoes, { base: 20, base_brasil: 29, pncp_contratos: 5, pncp_editais_atas: 5 });
+  const semVivo = H.montar(filtro, { base: partes.base }, AGORA).resumo;
+  assert.equal(semVivo.ct12_parcial, true, "sem a etapa de contratos do PNCP o total é piso");
+  assert.equal(semVivo.escopo.editais, "ufs");
+});
+
+test("tratar: etapa desconhecida é recusada; montar exige a base; etapa devolve só linhas do ramo, com texto curto", async () => {
+  const fetchImpl = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+    if (/\/contratos\?/.test(u) && /uf=in/.test(u)) return { ok: true, json: async () => [contrato(1, { objeto: `Manutenção de caldeira ${"x".repeat(900)}` }), contrato(2, { objeto: "Caldeirão de cozinha" }), contrato(3, { objeto: "Papel A4" })] };
+    return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
+  };
+  const pedir = (corpo) => H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", exclusoes: "caldeirão", ufs: ["AM"], ...corpo }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  assert.equal((await pedir({ etapa: "outra" })).statusCode, 400);
+  assert.equal((await pedir({ etapa: "montar", partes: {} })).statusCode, 400);
+  const base = JSON.parse((await pedir({ etapa: "base" })).body);
+  assert.equal(base.etapa, "base");
+  assert.equal(base.parte.contratos.length, 1, "caldeirão (exclusão) e papel (fora do ramo) não viajam");
+  assert.equal(base.parte.contratos[0].objeto.length, 500);
+  const montado = JSON.parse((await pedir({ etapa: "montar", partes: { base: base.parte } })).body);
+  assert.equal(montado.resumo.ct12[0], 1);
 });

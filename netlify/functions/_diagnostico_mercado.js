@@ -89,13 +89,16 @@ const inUfs = (ufs) => `in.(${ufs.join(",")})`;
 const SEL_CONTRATO = "numero_controle_pncp,objeto,uf,cnpj_fornecedor,data_assinatura,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,fornecedor:dado->>nomeFornecedor,valor:dado->>valor";
 const SEL_EDITAL = "chave,numero_controle_pncp,objeto,uf,encerramento,fim:dado->>encerramento,orgao:dado->>orgao,cnpj_orgao:dado->>cnpjOrgao,municipio:dado->>municipio,valor:dado->>valorTotalEstimado,link_oficial:dado->>linkOficial,link_edital:dado->>linkEdital,link_origem:dado->>linkSistemaOrigem,fonte:dado->>fonte";
 const SEL_PROSPECCAO = "id,uf,orgao_cnpj,orgao_nome,municipio,objeto,descricao,quantidade,valor_unitario,valor_total,data_ref,fornecedor_cnpj,fornecedor_nome,link";
+const SEL_ATA_BRASIL = "id,uf,orgao_cnpj,objeto,descricao,data_ref,valor_total,link";
 const SEL_PRECO = "descricao_item,uf,cnpj_fornecedor,data_resultado,numero_controle_pncp,fornecedor:dado->fornecedor->>nome,unidade:dado->item->>unidadeMedida,valor_unit:dado->resultado->>valorUnitarioHomologado,qtd:dado->resultado->>quantidadeHomologada,cnpj_orgao:dado->compra->>cnpjOrgao";
-// Teto de linhas por "gerar" (só as colunas usadas; nada do dado jsonb inteiro). O total por tabela é dividido entre as
-// UFs (com um mínimo por UF), então 1 UF ou 10 UFs trazem o mesmo volume. Pior caso medido por linha (objeto longo):
-// contratos 1.600 x ~0,5 KB + editais 600 x ~0,7 KB + preços 600 x ~0,5 KB + prospecção 4 x 250 x ~0,8 KB
-// + vendas 400 x ~0,5 KB ≈ 2,5 MB de entrada. Quem chega no teto ganha aviso (os números contam só o que veio).
-const LIMITES = { contratosNacional: 400, contratosUfs: 1200, editaisNacional: 200, editaisUfs: 400, precosUfs: 600, prospeccao: 250, vendas: 200 };
-const MINIMO_POR_UF = { contratos: 100, editais: 40, precos: 60 };
+// Teto de linhas lidas do Supabase por diagnóstico completo (só as colunas usadas; nada do dado jsonb inteiro). O total
+// por tabela é dividido entre as UFs (com um mínimo por UF). Pior caso por linha (objeto longo): contratos 1.000 x 0,5 KB
+// + editais do foco 400 x 0,6 KB + editais das outras UFs 27 x 30 x 0,6 KB + preços 300 x 0,5 KB + atas do foco 600 x
+// 0,8 KB + atas do Brasil 600 x 0,4 KB (colunas mínimas) + PCA 600 x 0,8 KB + vigentes 250 x 0,8 KB + vendas 400 x 0,5 KB
+// ≈ 3,0 MB. Quem chega no teto ganha aviso (os números contam só o que veio).
+const LIMITES = { contratosNacional: 400, contratosUfs: 1000, editaisNacional: 200, editaisUfs: 400, editaisBrasilPorUf: 30, precosUfs: 300, prospeccao: 250,
+  prospeccaoPorTipo: { ata: 600, pca: 600, contrato: 250 }, vendas: 200 };
+const MINIMO_POR_UF = { contratos: 100, editais: 40, precos: 30 };
 const limitePorUf = (tabela, n) => Math.max(MINIMO_POR_UF[tabela], Math.floor(LIMITES[`${tabela}Ufs`] / Math.max(1, n)));
 
 // Caminhos do PostgREST (relativos a /rest/v1/). ufs null = nacional. Cada leitura usa colunas indexadas
@@ -106,6 +109,7 @@ function consultas(f, agora = Date.now()) {
   const q = (tabela, params) => `${tabela}?${new URLSearchParams(params).toString()}`;
   const n = f.ufs.length;
   const limites = { contratos: limitePorUf("contratos", n), editais: limitePorUf("editais", n), precos: limitePorUf("precos", n), prospeccao: LIMITES.prospeccao,
+    prospeccaoPorTipo: LIMITES.prospeccaoPorTipo, editaisBrasilPorUf: LIMITES.editaisBrasilPorUf,
     contratosNacional: LIMITES.contratosNacional, editaisNacional: LIMITES.editaisNacional };
   const comUf = (p, ufs, col = "uf") => (ufs ? { ...p, [col]: inUfs(ufs) } : p);
   const pi = (tipo, ufs, ate) => {
@@ -116,13 +120,16 @@ function consultas(f, agora = Date.now()) {
   };
   return {
     contratos: (ufs) => q("contratos", comUf({ select: SEL_CONTRATO, data_assinatura: `gte.${corte}`, or: ouIlike("objeto", f.termos), order: "data_assinatura.desc", limit: String(ufs ? limites.contratos : LIMITES.contratosNacional) }, ufs)),
+    // Editais das UFs fora do foco (etapa base_brasil): mesmo filtro, teto pequeno por UF.
+    editaisBrasil: (uf) => q("oportunidades_abertas", { select: SEL_EDITAL, encerramento: `gte.${hoje}`, or: ouIlike("objeto", f.termos), order: "encerramento.asc", limit: String(LIMITES.editaisBrasilPorUf), uf: inUfs([uf]) }),
     editais: (ufs) => q("oportunidades_abertas", comUf({ select: SEL_EDITAL, encerramento: `gte.${hoje}`, or: ouIlike("objeto", f.termos), order: "encerramento.asc", limit: String(ufs ? limites.editais : LIMITES.editaisNacional) }, ufs)),
     atas: (ufs) => pi("ata", ufs),
     vigentes: (ufs) => pi("contrato", ufs),
     pca: (ufs) => pi("pca", ufs, hojeBrasilia(agora, 400)),
     // RPC diagnostico_prospeccao (supabase/diagnostico_mercado.sql): mesma busca, lida na cópia estreita prospeccao_busca.
-    prospeccaoRpc: (tipo, ufs, frases) => ({ caminho: `rpc/diagnostico_prospeccao?select=${SEL_PROSPECCAO}`,
-      corpo: { p_tipo: tipo, p_ufs: ufs, p_de: hoje, p_ate: tipo === "pca" ? hojeBrasilia(agora, 400) : null, p_frases: frases, p_limite: LIMITES.prospeccao } }),
+    // Atas do Brasil (ufs nulo) só precisam de contagem e chave: colunas mínimas.
+    prospeccaoRpc: (tipo, ufs, frases) => ({ caminho: `rpc/diagnostico_prospeccao?select=${tipo === "ata" && !ufs ? SEL_ATA_BRASIL : SEL_PROSPECCAO}`,
+      corpo: { p_tipo: tipo, p_ufs: ufs, p_de: hoje, p_ate: tipo === "pca" ? hojeBrasilia(agora, 400) : null, p_frases: frases, p_limite: LIMITES.prospeccaoPorTipo[tipo] } }),
     precos: (ufs) => q("comprasgov_resultados", comUf({ select: SEL_PRECO, data_resultado: `gte.${corte}`, or: ouIlike("descricao_item", f.termos), order: "data_resultado.desc", limit: String(limites.precos) }, ufs)),
     vendasContratos: () => q("contratos", { select: SEL_CONTRATO, cnpj_fornecedor: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
     vendasHistorico: () => q("historico_contratos_fornecedor", { select: "numero_controle_pncp,orgao_nome,orgao_cnpj,uf,objeto,valor_global,data_assinatura,link_pncp", fornecedor_ni: `eq.${f.cnpj}`, order: "data_assinatura.desc", limit: String(LIMITES.vendas) }),
