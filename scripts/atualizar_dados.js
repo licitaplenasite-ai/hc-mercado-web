@@ -21,6 +21,8 @@
 //   LIMITE_HORAS_UF_PENDENTE=24   -> UF sem coleta concluída há mais que isso aparece como pendente no painel
 //   LIMITE_HORAS_SEM_COBERTURA=48 -> UF (ou scan nacional) parada há mais que isso vira ALARME (::warning:: no
 //                                    Actions + dados_robo.coleta_alarme na Saúde do sistema), sem derrubar o job
+//   LIMITE_HIDRATACAO_CONTRATOS=250000 -> máximo de contratos baixados do Supabase antes da coleta (os mais
+//                                    recentes por data_assinatura; ver hidratarContratosDoSupabase)
 //   LOTE_UPSERT_OPORTUNIDADES=200 -> linhas por upsert em oportunidades_abertas (ver sincronizarOportunidadesNoSupabase)
 //   MODO_SECO=1, UFS_SECO=RR,AP   -> teste local sem chave e sem gravar nada (ver modoSeco())
 //
@@ -1411,7 +1413,14 @@ async function coletarMercadoSegmentos(caminhoArquivo) {
 //   3) DEPOIS: separa o resultado em metadado (pequeno, vai pro git) + registros
 //      (vão só pro Supabase via upsert), e apaga do banco o que passou da
 //      retenção.
-const { upsertEmLotes, baixarTodasAsLinhas, removerMaisAntigosQue, salvarBlob, buscarBlob } = require("./supabase_dados");
+const { upsertEmLotes, baixarTodasAsLinhas, baixarMaisRecentes, removerMaisAntigosQue, salvarBlob, buscarBlob } = require("./supabase_dados");
+// Teto da hidratação de contratos = MAX_REGISTROS de coletarContratos: o array em memória já era
+// podado a 250 mil antes de virar contratos_recentes.json (lido por coletar_empresas.js) e o resumo
+// dados_robo/dashboard_mercado, então baixar além disso só gastava memória e tempo. Com a tabela
+// acima do teto, essas duas saídas continuam limitadas a 250 mil contratos (os mais recentes por
+// data_assinatura, mais os novos da execução). Os IDs já gravados fora desse recorte só voltam a
+// ser reenviados (upsert idempotente) se o PNCP devolvê-los de novo.
+const LIMITE_HIDRATACAO_CONTRATOS = parseInt(process.env.LIMITE_HIDRATACAO_CONTRATOS || "250000", 10);
 
 function hashProgressoAtas(progresso) {
   // JSONB pode reordenar chaves, mas a ordem de itens/resultados continua significativa.
@@ -1426,7 +1435,7 @@ async function hidratarContratosDoSupabase(caminhoArquivo, caminhoMeta) {
     console.log("[supabase] Sem metadado anterior de contratos — tratando como 1ª execução.");
     return;
   }
-  const linhas = await baixarTodasAsLinhas("contratos", "dado", "numero_controle_pncp");
+  const linhas = await baixarMaisRecentes("contratos", "dado", "data_assinatura", "numero_controle_pncp", LIMITE_HIDRATACAO_CONTRATOS);
   const registros = linhas.map((l) => l.dado);
   const pendente = await buscarBlob("dados_robo", "contratos_coleta_pendente");
   if (pendente && pendente.atualizadoEm === meta.atualizadoEm) {

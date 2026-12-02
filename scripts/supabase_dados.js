@@ -117,6 +117,47 @@ async function baixarTodasAsLinhas(tabela, selecao = "*", chave = null) {
   return linhas;
 }
 
+// Só as `maximo` linhas mais recentes por colunaData (desc, nulos por último). Pagina por
+// chave composta (colunaData, chave), sem OFFSET: com a carga retroativa a tabela contratos
+// passa de milhões de linhas e baixá-la inteira estourava memória/tempo do robô diário.
+async function baixarMaisRecentes(tabela, selecao, colunaData, chave, maximo) {
+  const linhas = [];
+  const colunas = encodeURIComponent(`${selecao},${colunaData},${chave}`);
+  let limite = 1000;
+  let ultima = null;
+  while (linhas.length < maximo) {
+    const qtd = Math.min(limite, maximo - linhas.length);
+    let caminho = `${tabela}?select=${colunas}&order=${colunaData}.desc.nullslast,${chave}.desc&limit=${qtd}`;
+    if (ultima && ultima[colunaData] === null) {
+      caminho += `&${colunaData}=is.null&${chave}=lt.${encodeURIComponent(ultima[chave])}`;
+    } else if (ultima) {
+      const d = `"${ultima[colunaData]}"`;
+      caminho += `&or=${encodeURIComponent(`(${colunaData}.lt.${d},and(${colunaData}.eq.${d},${chave}.lt."${ultima[chave]}"),${colunaData}.is.null)`)}`;
+    }
+    let pagina;
+    try {
+      pagina = await (await restFetch(caminho)).json();
+    } catch (e) {
+      if (limite <= LOTE_MINIMO || !ehTimeout(e)) throw e;
+      limite = Math.ceil(limite / 2);
+      console.warn(`[supabase] ${tabela}: timeout lendo uma página; repetindo com ${limite} linhas.`);
+      continue;
+    }
+    linhas.push(...pagina);
+    if (pagina.length < qtd) break;
+    ultima = pagina[pagina.length - 1];
+  }
+  return linhas;
+}
+
+// Contagem pelo planejador (count=estimated): barata em tabela grande, sem varrer as linhas.
+async function contarLinhasEstimado(tabela) {
+  const resp = await restFetch(`${tabela}?select=*&limit=1`, { method: "HEAD", headers: { Prefer: "count=estimated" } });
+  const total = Number(String(resp.headers.get("content-range") || "").split("/")[1]);
+  if (!Number.isFinite(total)) throw new Error(`Contagem de ${tabela} sem content-range.`);
+  return total;
+}
+
 // Remove da tabela tudo que ficou mais velho que a data de corte (mesma lógica
 // de retenção de 730 dias que o robô já aplicava no JSON local).
 async function removerMaisAntigosQue(tabela, colunaData, dataLimiteIso) {
@@ -143,4 +184,4 @@ async function salvarBlob(tabela, chave, dado) {
   });
 }
 
-module.exports = { restFetch, upsertEmLotes, baixarTodasAsLinhas, removerMaisAntigosQue, chaveServico, buscarBlob, salvarBlob };
+module.exports = { restFetch, upsertEmLotes, baixarTodasAsLinhas, baixarMaisRecentes, contarLinhasEstimado, removerMaisAntigosQue, chaveServico, buscarBlob, salvarBlob };

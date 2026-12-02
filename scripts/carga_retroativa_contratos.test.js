@@ -103,3 +103,12 @@ test("checkpoint concluída sai sem buscar nada; última janela marca concluída
   assert.equal((await executarCarga(f.deps, OPCOES)).motivo, "concluida");
   assert.equal(f.salvos.at(-1).concluida, true);
 });
+
+test("página que falha em todas as retentativas para com motivo falha e mantém o checkpoint na mesma página", async () => {
+  const f = montar({ respostas: Array.from({ length: 5 }, () => resposta(503, {})) });
+  const r = await executarCarga(f.deps, OPCOES);
+  assert.equal(r.motivo, "falha");
+  assert.equal(f.urls.length, 5);
+  assert.deepEqual(f.esperas.filter((ms) => ms >= 5000), [5000, 10000, 20000, 40000]);
+  assert.equal(f.salvos.at(-1).janela.proximaPagina, 1);
+});

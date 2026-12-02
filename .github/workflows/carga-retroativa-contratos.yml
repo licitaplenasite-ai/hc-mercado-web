@@ -39,5 +39,6 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           LIMITE_MINUTOS: ${{ inputs.limite_minutos || '40' }}
           TETO_DB_GB: "14"
-          INTERVALO_MS_CONTRATOS: "1000"
+          # 1,5 s por chamada: divide o PNCP com a prospecção ("20 */3"), que roda quase o dia todo.
+          INTERVALO_MS_CONTRATOS: "1500"
         run: node scripts/carga_retroativa_contratos.js

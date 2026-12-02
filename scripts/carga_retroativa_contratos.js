@@ -9,15 +9,19 @@
 //   SUPABASE_SERVICE_ROLE_KEY      -> obrigatória (ver scripts/supabase_dados.js)
 //   LIMITE_MINUTOS=40              -> orçamento de tempo por execução; para limpo e salva o checkpoint
 //   TETO_DB_GB=14                  -> para antes de uma janela se o tamanho ESTIMADO da tabela contratos passar disso
+//                                     (linhas pelo count=estimated do planejador x BYTES_POR_LINHA_CONTRATOS)
 //   BYTES_POR_LINHA_CONTRATOS=1510 -> estimativa por linha (medido 02/12: 374 MB / 247.716 linhas)
 //   DIAS_CARGA=365                 -> quanto voltar a partir da 1ª execução (fixado no checkpoint)
-//   INTERVALO_MS_CONTRATOS=1000    -> intervalo mínimo entre chamadas ao PNCP (1 chamada/s)
+//   INTERVALO_MS_CONTRATOS=1500    -> intervalo mínimo entre chamadas ao PNCP. 1,5 s e não 1 s: a prospecção
+//                                     (prospeccao.yml, "20 */3", até 150 min) usa o mesmo PNCP quase o dia todo,
+//                                     e reduzir o ritmo é mais simples que encaixar horários entre as duas.
 //
 // Checkpoint: dados_robo, chave "contratos_carga_retroativa" (janela e página atuais, histórico
-// por janela e a marca "concluida"). Com "concluida" o robô sai na hora.
+// por janela e a marca "concluida"). Com "concluida" o robô sai na hora. Página que desiste após as
+// retentativas salva o checkpoint e encerra com código 1 (job vermelho no Actions).
 
 const { fetchComRetentativa, esperaAposRateLimitMs, contratoDoPncp, linhaContratoSupabase } = require("./atualizar_dados");
-const { restFetch, upsertEmLotes, buscarBlob, salvarBlob } = require("./supabase_dados");
+const { restFetch, upsertEmLotes, contarLinhasEstimado, buscarBlob, salvarBlob } = require("./supabase_dados");
 
 const CHAVE_CHECKPOINT = "contratos_carga_retroativa";
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -33,7 +37,7 @@ function opcoesDoAmbiente(env = process.env) {
     tetoGb: parseFloat(env.TETO_DB_GB || "14"),
     bytesPorLinha: parseInt(env.BYTES_POR_LINHA_CONTRATOS || "1510", 10),
     diasCarga: parseInt(env.DIAS_CARGA || "365", 10),
-    intervaloMs: parseInt(env.INTERVALO_MS_CONTRATOS || "1000", 10),
+    intervaloMs: parseInt(env.INTERVALO_MS_CONTRATOS || "1500", 10),
   };
 }
 
@@ -171,13 +175,6 @@ async function executarCarga(deps, opcoes = opcoesDoAmbiente()) {
   }
 }
 
-async function contarLinhasContratos() {
-  const resp = await restFetch("contratos?select=numero_controle_pncp&limit=1", { method: "HEAD", headers: { Prefer: "count=exact" } });
-  const total = Number(String(resp.headers.get("content-range") || "").split("/")[1]);
-  if (!Number.isFinite(total)) throw new Error("Contagem de contratos sem content-range; o teto do banco não pode ser conferido.");
-  return total;
-}
-
 async function idsJaNoBanco(ids) {
   const existentes = new Set();
   for (let i = 0; i < ids.length; i += 100) {
@@ -195,12 +192,14 @@ async function main() {
     log: (m) => console.log(m),
     lerCheckpoint: () => buscarBlob("dados_robo", CHAVE_CHECKPOINT),
     salvarCheckpoint: (estado) => salvarBlob("dados_robo", CHAVE_CHECKPOINT, estado),
-    contarLinhas: contarLinhasContratos,
+    contarLinhas: () => contarLinhasEstimado("contratos"),
     idsExistentes: idsJaNoBanco,
     upsert: (linhas) => upsertEmLotes("contratos", linhas, "numero_controle_pncp"),
   });
-  if (resultado.motivo === "teto" || resultado.motivo === "falha") {
-    console.log(`::warning::Carga retroativa de contratos parou (${resultado.motivo}); ver log.`);
+  if (resultado.motivo === "teto") console.log("::warning::Carga retroativa de contratos parou no teto do banco; ver log.");
+  if (resultado.motivo === "falha") {
+    console.log("::error::Carga retroativa de contratos desistiu de uma página após as retentativas; checkpoint salvo.");
+    process.exitCode = 1;
   }
 }
 

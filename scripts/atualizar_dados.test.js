@@ -393,6 +393,7 @@ for (const tipo of ["Contratos", "Mercado", "Oportunidades"]) {
       lerJsonExistente: async () => ({ dataFinal: "20261001" }),
       buscarBlob: async () => { throw new Error("leitura falhou"); },
       baixarTodasAsLinhas: async () => { throw new Error("leitura falhou"); },
+      baixarMaisRecentes: async () => { throw new Error("leitura falhou"); }, LIMITE_HIDRATACAO_CONTRATOS: 10,
       console: { log() {} },
     });
     vm.runInContext(codigo.slice(comeco, final), ambiente);
@@ -649,7 +650,8 @@ for (const etapa of ["Contratos", "Mercado"]) {
       if (cenario === "corrompido") pendente[contratos ? "hash" : "hashIdsJanelas"] = "corrompido";
       let gravado;
       const ambiente = vm.createContext({ lerJsonExistente: async () => meta, buscarBlob: async () => pendente,
-        baixarTodasAsLinhas: async () => [], console: { log() {} }, hashProgressoAtas,
+        baixarTodasAsLinhas: async () => [], baixarMaisRecentes: async () => [], LIMITE_HIDRATACAO_CONTRATOS: 10,
+        console: { log() {} }, hashProgressoAtas,
         fsTeste: { writeFile: async (_caminho, valor) => { gravado = JSON.parse(valor); } } });
       const nome = `hidratar${etapa}DoSupabase`;
       const comeco = codigo.indexOf(`async function ${nome}(`);
@@ -665,6 +667,25 @@ for (const etapa of ["Contratos", "Mercado"]) {
     });
   }
 }
+
+// 02/12: com a carga retroativa a tabela passa de milhões de linhas; a hidratação baixa só os
+// LIMITE_HIDRATACAO_CONTRATOS mais recentes (o mesmo teto MAX_REGISTROS que já podava o array).
+test("hidratação de contratos baixa só os mais recentes até o teto, nunca a tabela inteira", async () => {
+  let gravado;
+  const chamadas = [];
+  const ambiente = vm.createContext({
+    lerJsonExistente: async () => ({ atualizadoEm: "atual" }), buscarBlob: async () => null, hashProgressoAtas,
+    baixarTodasAsLinhas: async () => { throw new Error("não deveria baixar a tabela inteira"); },
+    baixarMaisRecentes: async (...args) => { chamadas.push(args); return [{ dado: { numeroControlePNCP: "recente" } }]; },
+    LIMITE_HIDRATACAO_CONTRATOS: 250000, console: { log() {} },
+    fsTeste: { writeFile: async (_caminho, valor) => { gravado = JSON.parse(valor); } },
+  });
+  const comeco = codigo.indexOf("async function hidratarContratosDoSupabase(");
+  vm.runInContext(codigo.slice(comeco, codigo.indexOf("\n}\n", comeco) + 2).replace('await import("node:fs/promises")', "fsTeste"), ambiente);
+  await ambiente.hidratarContratosDoSupabase("ignorado", "ignorado");
+  assert.deepEqual(chamadas, [["contratos", "dado", "data_assinatura", "numero_controle_pncp", 250000]]);
+  assert.deepEqual(gravado.registros, [{ numeroControlePNCP: "recente" }]);
+});
 
 test("falha no blob de progresso das atas preserva checkpoint anterior", async () => {
   const { ambiente, arquivos } = ambienteMain();
