@@ -42,6 +42,9 @@ const MAX_BYTES_REQUISICAO_RESUMO = 48000;
 // anexos + duas tentativas longas de modelo. Um timeout do provedor não pode virar
 // uma resposta HTML/504 que o navegador interpreta como "não conectou".
 const MAX_DOCUMENTOS_PARA_LEITURA = 3;
+// Teto de descompactação de um anexo .zip (todos os níveis somados) e de cada arquivo dentro dele.
+const MAX_BYTES_DESCOMPACTADOS_ZIP = 60 * 1024 * 1024;
+const MAX_BYTES_ENTRADA_ZIP = 40 * 1024 * 1024;
 // Marca, na lista de não lidos, a falha que pode passar sozinha (o robô lê de novo só nesses casos).
 const MOTIVO_DOWNLOAD_INDISPONIVEL = "download indisponível no PNCP";
 // O robô de dossiês (GitHub Actions) não tem essa janela curta: o workflow define
@@ -219,6 +222,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     // quanto pra PDFs que estavam dentro de um .zip).
     let algumPdfPareceEscaneado = false;
     let paginasPoucoTexto = [];
+    let entradasZipPuladas = [];
     const ocrDocumentos = [];
     const avisosOCR = [];
     let ocrDoDocumento = [];
@@ -281,7 +285,8 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     // (comum no LICITANET e outros portais que "empacotam" o edital antes de subir no PNCP).
     // profundidade: um .zip dentro do .zip (QA 02/12/2026: portal que embrulha "EDITAL.zip" em outro zip)
     // é aberto uma vez; mais níveis ficam como não lidos, para não virar bomba de descompactação.
-    async function textosDoArquivo(buffer, profundidade = 0) {
+    // orcamento: bytes descompactados que restam para o arquivo inteiro, somando os níveis do zip.
+    async function textosDoArquivo(buffer, profundidade = 0, orcamento = { restante: MAX_BYTES_DESCOMPACTADOS_ZIP }) {
       const assinatura4 = buffer.slice(0, 4);
       const ehPdf = buffer.slice(0, 5).toString("latin1") === "%PDF-";
       const ehZip = assinatura4[0] === 0x50 && assinatura4[1] === 0x4b && (assinatura4[2] === 0x03 || assinatura4[2] === 0x05 || assinatura4[2] === 0x07);
@@ -310,8 +315,18 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
           const textos = [];
           for (const entrada of ordemZip.slice(0, 12)) {
             try {
+              // Bomba de descompactação: o tamanho declarado é conferido antes de abrir e o real depois.
+              if (entrada.header.size > MAX_BYTES_ENTRADA_ZIP || entrada.header.size > orcamento.restante) {
+                entradasZipPuladas.push(entrada.entryName);
+                continue;
+              }
               const conteudo = entrada.getData();
-              if (/\.zip$/i.test(entrada.entryName)) { textos.push(...await textosDoArquivo(conteudo, profundidade + 1)); continue; }
+              orcamento.restante -= conteudo.length;
+              if (conteudo.length > MAX_BYTES_ENTRADA_ZIP || orcamento.restante < 0) {
+                entradasZipPuladas.push(entrada.entryName);
+                break;
+              }
+              if (/\.zip$/i.test(entrada.entryName)) { textos.push(...await textosDoArquivo(conteudo, profundidade + 1, orcamento)); continue; }
               const texto = /\.docx$/i.test(entrada.entryName) ? await textoDeDocx(conteudo) : await textoDePdf(conteudo);
               if (texto) textos.push(`\n--- ${entrada.entryName} ---\n${texto}`);
             } catch (eInterno) {
@@ -400,6 +415,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         const { buffer, nome } = arquivo;
         paginasPoucoTexto = [];
         ocrDoDocumento = [];
+        entradasZipPuladas = [];
         let textos;
         if (extrairArquivo) {
           try {
@@ -424,6 +440,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         }
         if (!textos.length) throw new Error("Formato ilegível ou documento sem texto");
         documentosLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento})`);
+        if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): ${entradasZipPuladas.join(", ")} não aberto(s) (limite de descompactação do zip)`);
         if (paginasPoucoTexto.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}), páginas ${paginasPoucoTexto.join(", ")}: pouco texto extraível; conferir imagens e tabelas`);
         for (const texto of textos) {
           const rotulo = `${doc.titulo || doc.tipoDocumentoNome || "Documento"} (#${doc.sequencialDocumento})`;
@@ -1583,7 +1600,7 @@ exports.handler = async (event) => {
     const r = await responderComFallback(mensagens, { maxTokens: 2500, timeoutMs: 20000, reasoningEffort: "low", json: true, economico: limite.economico === true,
       validar: (texto) => Boolean(documental.formatarRespostaDocumental(texto, contexto.fontes)) }, { groq: chamarGroq });
     if (!r.ok) return { statusCode: 502, headers, body: JSON.stringify({ erro: r.invalida
-      ? "Não foi possível validar a resposta contra os documentos: a IA citou um trecho que não confere com o edital, e eu não mostro citação sem conferir. Reformule a pergunta com outras palavras (ex.: \"prazo de execução\") ou abra o edital pelo botão Baixar Edital."
+      ? "Não consegui confirmar no edital a resposta: a IA citou um trecho que não confere com o documento, e eu não mostro citação sem conferir. Reformule a pergunta com outras palavras (ex.: \"prazo de execução\") ou abra o edital pelo botão Baixar Edital."
       : "A IA está indisponível agora (limite de uso ou demora dos provedores). Tente de novo em 1 minuto; o resumo e o botão Baixar Edital continuam funcionando." }) };
     const resposta = documental.formatarRespostaDocumental(r.texto, contexto.fontes);
     // evidencias/avisos: citação estruturada da Plena (trecho literal, documento, página, cláusula e link oficial),

@@ -69,7 +69,7 @@ test("cópia com hifenização corrigida, aspas e reticências é aceita e exibe
   const id = fontes.find((f) => f.pagina === "9").id;
   const r = formatarRespostaDocumental(JSON.stringify({ naoLocalizado: false, evidencias: [{ id,
     trecho: "Atestado de capacidade técnica compatível com o objeto (...) pessoa jurídica de direito público ou privado." }] }), fontes);
-  assert.match(r, /Atestado de capacidade técnica compatível com o objeto \[\.\.\.\] pessoa jurídica de direito público ou pri- vado/);
+  assert.match(r, /Atestado de capacidade técnica compatível com o objeto \[…\] pessoa jurídica de direito público ou pri- vado/);
   assert.match(r, /\[TR\.pdf \(#2\), página 9\]/);
 });
 
@@ -106,7 +106,40 @@ test("citação que não confere no primeiro provedor faz tentar o próximo, em 
 test("todas as citações inválidas: erro claro com próximo passo, nunca trecho não conferido", async () => {
   const r = await perguntar({ gemini: invalida, groq: invalida });
   assert.equal(r.status, 502);
-  assert.match(r.corpo.erro, /validar[\s\S]*Reformule[\s\S]*Baixar Edital/);
+  assert.match(r.corpo.erro, /não consegui confirmar no edital[\s\S]*Reformule[\s\S]*Baixar Edital/i);
+});
+
+test("omissão que esconde negação nunca vira citação (repro do QA: \"não ... exigida garantia\")", () => {
+  const fonte = "--- Edital.pdf (#1) ---\n[Página 4]\nNão será exigida garantia de proposta nesta licitação. A garantia contratual será de 5% do valor do contrato, salvo dispensa expressa no termo de referência.";
+  const { fontes } = prepararFontesPergunta(fonte, "Qual a garantia exigida?");
+  const conferir = (trecho) => formatarRespostaDocumental(JSON.stringify({ naoLocalizado: false, evidencias: [{ id: fontes[0].id, trecho }] }), fontes);
+  // Parte curta entre reticências ("não") é recusada: não dá para conferir e é a que muda o sentido.
+  assert.equal(conferir("... não ... exigida garantia de proposta nesta licitação."), null);
+  // Cópia literal que corta o "Não será" do começo da frase também inverte o sentido.
+  assert.equal(conferir("exigida garantia de proposta nesta licitação."), null);
+  // Trecho omitido com ressalva ("salvo") é recusado.
+  assert.equal(conferir("A garantia contratual será de 5% (...) no termo de referência."), null);
+  // Omissão maior que 300 caracteres da fonte é recusada.
+  const longa = `--- TR.pdf (#2) ---\n[Página 1]\nO prazo de entrega é de 30 dias corridos. ${"Texto neutro de enchimento. ".repeat(20)}Contados da emissão da nota de empenho pelo órgão.`;
+  const f2 = prepararFontesPergunta(longa, "prazo de entrega").fontes;
+  assert.equal(formatarRespostaDocumental(JSON.stringify({ naoLocalizado: false, evidencias: [{ id: f2[0].id,
+    trecho: "O prazo de entrega é de 30 dias corridos ... Contados da emissão da nota de empenho" }] }), f2), null);
+  // Omissão curta e neutra continua aceita, marcada com […] no meio e na borda cortada.
+  assert.match(conferir("Não será exigida garantia de proposta ... A garantia contratual será de 5% do valor do contrato ..."),
+    /Não será exigida garantia de proposta \[…\] A garantia contratual será de 5% do valor do contrato \[…\]\n/);
+});
+
+test("citação que não confere: no máximo 2 provedores por pergunta, depois desiste com invalida", async () => {
+  const { responderComFallback } = require("../_ia_provedores");
+  const urls = [];
+  let groqChamadas = 0;
+  const env = { GEMINI_API_KEY: "g", OPENROUTER_API_KEY: "o", OPENROUTER_MODELOS: "m1", GROQ_API_KEY: "q" };
+  const fetchFn = async (url) => { urls.push(url); return new Response(JSON.stringify({ choices: [{ message: { content: "citação errada" }, finish_reason: "stop" }] })); };
+  const r = await responderComFallback([], { maxTokens: 10, validar: () => false },
+    { env, fetchFn, groq: async () => { groqChamadas += 1; return { ok: true, texto: "x" }; } });
+  assert.equal(r.ok, false);
+  assert.equal(r.invalida, true);
+  assert.equal(urls.length + groqChamadas, 2);
 });
 
 test("todos os provedores fora do ar: erro diz que é indisponibilidade e o que fazer", async () => {
@@ -152,5 +185,30 @@ test("zip dentro de zip (portal que embrulha EDITAL.zip) é aberto e lido", asyn
     const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
     assert.match(r.texto || "", /Prazo de entrega de 15 dias/);
     assert.deepEqual(r.coberturaLeitura.documentosLidos, ["182185_editais.zip (#1)"]);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("bomba de zip: arquivo acima de 40 MB e soma acima de 60 MB não são descompactados", async () => {
+  const MB = 1024 * 1024;
+  const interno = new AdmZip();
+  interno.addFile("c.pdf", Buffer.alloc(35 * MB));
+  const externo = new AdmZip();
+  externo.addFile("edital.docx", docxComTexto(`Prazo de entrega de 15 dias corridos contados do empenho. ${"Demais condições no termo de referência. ".repeat(6)}`));
+  externo.addFile("a.pdf", Buffer.alloc(35 * MB));
+  externo.addFile("grande.pdf", Buffer.alloc(41 * MB));
+  externo.addFile("b.zip", interno.toBuffer());
+  const corpo = externo.toBuffer();
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => /\/arquivos$/.test(url)
+    ? new Response(JSON.stringify([{ sequencialDocumento: 1, titulo: "anexos.zip" }]))
+    : new Response(corpo);
+  try {
+    const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
+    assert.match(r.texto || "", /Prazo de entrega de 15 dias/);
+    const aviso = r.coberturaLeitura.documentosNaoLidos.join(" | ");
+    assert.match(aviso, /grande\.pdf/);
+    assert.match(aviso, /c\.pdf/);
+    assert.match(aviso, /limite de descompactação/);
+    assert.equal(r.coberturaLeitura.parcial, true);
   } finally { global.fetch = originalFetch; }
 });

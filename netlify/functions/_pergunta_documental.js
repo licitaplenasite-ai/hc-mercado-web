@@ -109,24 +109,41 @@ function canonico(texto) {
   return { texto: saida, mapa };
 }
 
+// Omissão que esconde negação ou ressalva inverte o sentido: "Não será exigida garantia" citado como
+// "... não ... exigida garantia" exibiria "exigida garantia" (QA 02/12/2026).
+const RESSALVA = /(?<!\p{L})(?:n[aã]o|nem|salvo|exceto|vedad[oa]s?|proibid[oa]s?|sem)(?!\p{L})/u;
+// Antes do trecho, na mesma frase, só a negação direta: "sem prejuízo de..." antes do prazo não o inverte.
+const NEGACAO = /(?<!\p{L})(?:n[aã]o|nem|vedad[oa]s?|proibid[oa]s?)(?!\p{L})/u;
+const MAX_OMISSAO = 300;
+
 // Localiza o trecho da IA na fonte e devolve o texto ORIGINAL da fonte (nunca a redação da IA). Reticências
-// separam partes, que precisam aparecer na ordem; as omissões ficam marcadas com [...].
+// separam partes, que precisam aparecer na ordem, a no máximo MAX_OMISSAO caracteres uma da outra; as
+// omissões ficam marcadas com […].
 function trechoNaFonte(trecho, fonte) {
   const base = canonico(fonte);
-  const partes = trecho.split(/\s*(?:\(\s*\.\.\.\s*\)|\[\s*\.\.\.\s*\]|\.\.\.|…)\s*/)
-    .map((p) => canonico(p).texto.trim()).filter((p) => p.length >= 15);
-  if (!partes.length) return null;
+  const pedacos = trecho.split(/\s*(?:\(\s*\.\.\.\s*\)|\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…)\s*/).map((p) => canonico(p).texto.trim());
+  const cortaInicio = pedacos[0] === '', cortaFim = pedacos.length > 1 && pedacos.at(-1) === '';
+  const partes = pedacos.filter((p, i) => p || (i > 0 && i < pedacos.length - 1));
+  // Parte curta ("não", "salvo") não é conferível sozinha e é justamente a que muda o sentido.
+  if (!partes.length || partes.some((p) => p.length < 15)) return null;
   const achados = [];
-  let desde = 0;
+  let desde = -1;
   for (let parte of partes) {
-    let inicio = base.texto.indexOf(parte, desde);
+    let inicio = base.texto.indexOf(parte, Math.max(desde, 0));
     // Pontuação da borda trocada pelo modelo ("dias." onde a fonte tem "dias;") não muda o trecho.
-    if (inicio < 0) { parte = parte.replace(/^[.,;:"'-]+\s*|\s*[.,;:"'-]+$/g, ''); inicio = parte.length >= 15 ? base.texto.indexOf(parte, desde) : -1; }
+    if (inicio < 0) { parte = parte.replace(/^[.,;:"'-]+\s*|\s*[.,;:"'-]+$/g, ''); inicio = parte.length >= 15 ? base.texto.indexOf(parte, Math.max(desde, 0)) : -1; }
     if (inicio < 0) return null;
+    if (desde < 0) {
+      const frase = base.texto.slice(Math.max(0, inicio - 150), inicio).split(/[.;!?]\s/).at(-1);
+      if (NEGACAO.test(frase)) return null;
+    } else {
+      const omitido = base.texto.slice(desde, inicio);
+      if (omitido.length > MAX_OMISSAO || RESSALVA.test(omitido)) return null;
+    }
     achados.push(fonte.slice(base.mapa[inicio], base.mapa[inicio + parte.length - 1] + 1));
     desde = inicio + parte.length;
   }
-  return achados.join(' [...] ');
+  return `${cortaInicio ? '[…] ' : ''}${achados.join(' […] ')}${cortaFim ? ' […]' : ''}`;
 }
 
 function lerJson(texto) {

@@ -24,6 +24,7 @@ const TIMEOUT_CHAMADA_MS = 12000;
 const ORCAMENTO_TOTAL_MS = 48000;
 // Abaixo disso uma nova tentativa só atrasaria a resposta de erro.
 const MINIMO_POR_TENTATIVA_MS = 3000;
+const MAX_RESPOSTAS_INVALIDAS = 2;
 const ERRO_TODOS_FALHARAM = "Os provedores de IA estão indisponíveis agora. Tente novamente mais tarde; os dados básicos da licitação continuam acessíveis.";
 
 const lista = (valor, padrao = "") => String(valor || padrao).split(",").map((m) => m.trim()).filter(Boolean);
@@ -93,19 +94,21 @@ function groqCompat(env, fetchFn) {
 // para manter a mensagem ao usuário de antes).
 // opcoes.orcamentoMs: prazo total menor que ORCAMENTO_TOTAL_MS (o chat não pode deixar a pessoa 48 s esperando).
 // opcoes.validar(texto): resposta que não passa na conferência do chamador (ex.: citação que não está no edital)
-// conta como falha e a cadeia segue para o próximo provedor; se todos falharem assim, volta { invalida: true }.
+// conta como falha e a cadeia segue para o próximo provedor; na MAX_RESPOSTAS_INVALIDAS-ésima recusa para e volta
+// { invalida: true } (dois modelos errando a mesma citação: um terceiro só gastaria cota e tempo).
 // opcoes.economico (uso justo do mês passou, consumir_uso_plano): as opções baratas vêm primeiro e o Gemini vira a
 // última reserva. Não bloqueia: se só o Gemini estiver configurado, ele continua respondendo.
 async function responderComFallback(mensagens, opcoes, { env = process.env, fetchFn = fetch, groq, agora = Date.now } = {}) {
   const prazo = agora() + Math.min(ORCAMENTO_TOTAL_MS, opcoes.orcamentoMs || ORCAMENTO_TOTAL_MS);
   if (!groq && env.GROQ_API_KEY) groq = groqCompat(env, fetchFn);
   let erroGroq = null;
-  let invalida = false;
+  let invalidas = 0;
   const aceita = (texto) => {
     if (!opcoes.validar || opcoes.validar(texto)) return true;
-    invalida = true;
+    invalidas += 1;
     return false;
   };
+  const desistir = () => ({ ok: false, erro: erroGroq || ERRO_TODOS_FALHARAM, invalida: invalidas > 0 });
   const tempoDaTentativa = () => Math.min(TIMEOUT_CHAMADA_MS, prazo - agora());
   const compat = montarProvedoresCompat(env);
   const ordem = opcoes.economico
@@ -118,18 +121,20 @@ async function responderComFallback(mensagens, opcoes, { env = process.env, fetc
       const r = await groq(env.GROQ_API_KEY, mensagens, { ...opcoes, timeoutMs: Math.min(opcoes.timeoutMs || TIMEOUT_CHAMADA_MS, tempoDaTentativa()) }) || {};
       const texto = textoResposta(r.texto);
       if (r.ok && texto && aceita(texto)) return { ok: true, texto, provedor: "groq", modelo: r.modelo || null };
+      if (invalidas >= MAX_RESPOSTAS_INVALIDAS) return desistir();
       erroGroq = r.erro || null;
       console.warn("ia-provedores: groq também falhou");
       continue;
     }
     for (const modelo of provedor.modelos) {
       const timeoutMs = tempoDaTentativa();
-      if (timeoutMs < MINIMO_POR_TENTATIVA_MS) return { ok: false, erro: erroGroq || ERRO_TODOS_FALHARAM, invalida };
+      if (timeoutMs < MINIMO_POR_TENTATIVA_MS) return desistir();
       const texto = await chamarCompat(provedor, modelo, mensagens, opcoes, fetchFn, timeoutMs);
       if (texto && aceita(texto)) return { ok: true, texto, provedor: provedor.nome, modelo };
+      if (invalidas >= MAX_RESPOSTAS_INVALIDAS) return desistir();
     }
   }
-  return { ok: false, erro: erroGroq || ERRO_TODOS_FALHARAM, invalida };
+  return desistir();
 }
 
 module.exports = { responderComFallback, haProvedorConfigurado, montarProvedoresCompat, chamarCompat, ERRO_TODOS_FALHARAM };
