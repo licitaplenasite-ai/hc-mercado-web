@@ -56,11 +56,23 @@ test("mudancasDoPortal: guarda pregoeiro e sistema, nunca licitante; alerta só 
   assert.deepEqual(mudancasDoPortal(lerChatPcp(HTML).mensagens, { link: LINK, agora: AGORA + 3600000 }).map((m) => m.chave), muds.map((m) => m.chave));
 });
 
-test("mudancasDoPortal: citação do CNPJ da empresa alerta mesmo fora da janela", () => {
-  const velha = [{ autor: "Pregoeiro", data_hora: "2026-11-01T10:00:00", texto: "Convoco a empresa 12.345.678/0001-95 a enviar o anexo." }];
-  const [m] = mudancasDoPortal(velha, { link: LINK, cnpj: "12345678000195", agora: AGORA });
-  assert.equal(m.alerta, true);
-  assert.equal(m.detalhe.cita_cnpj, true);
+test("mudancasDoPortal: citação do CNPJ alerta só se for recente (histórico velho entra como visto)", () => {
+  const texto = "Convoco a empresa 12.345.678/0001-95 a enviar o anexo.";
+  const [velha] = mudancasDoPortal([{ autor: "Pregoeiro", data_hora: "2026-11-01T10:00:00", texto }], { link: LINK, cnpj: "12345678000195", agora: AGORA });
+  assert.equal(velha.detalhe.cita_cnpj, true);
+  assert.equal(velha.alerta, false);
+  const [nova] = mudancasDoPortal([{ autor: "Pregoeiro", data_hora: "2026-11-30T14:00:00", texto }], { link: LINK, cnpj: "12345678000195", agora: AGORA });
+  assert.equal(nova.alerta, true);
+});
+
+test("mudancasDoPortal: 1ª leitura com 200 mensagens velhas citando a empresa não gera tempestade de avisos", () => {
+  const velhas = Array.from({ length: 200 }, (_, i) => ({ autor: "Pregoeiro", data_hora: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}T10:${String(i % 60).padStart(2, "0")}:00`,
+    texto: `Mensagem ${i}: ALFA COMÉRCIO DE ALIMENTOS LTDA (CNPJ 12.345.678/0001-95), envie o anexo.` }));
+  const recente = { autor: "Pregoeiro", data_hora: "2026-11-30T14:04:00", texto: "Alfa Alimentos, envie a proposta ajustada." };
+  const muds = mudancasDoPortal([recente, ...velhas], { link: LINK, cnpj: "12345678000195", empresa: "Alfa Comercio de Alimentos Ltda", agora: AGORA });
+  assert.equal(muds.length, 201);
+  assert.equal(muds.filter((m) => m.alerta).length, 1, "só a mensagem dos últimos 30 min avisa");
+  assert.equal(muds[0].detalhe.cita_empresa, true);
 });
 
 test("rodar: 1 leitura por link mesmo com 2 clientes, grava por processo e não lê Compras.gov", async () => {
@@ -102,7 +114,7 @@ test("rodar: página fora do ar marca erro e segue, sem gravar mudança", async 
 });
 
 // ---- Teste do aviso do pregoeiro (03/12/2026): link do PCP, sem repetição, vigia e "parei de vigiar" ----
-const { podeLerPeloRobots, cadastrarLinksPcp, criarLeitor, vigiar, avisarQueParou, nucleoDoNome } = require("./chat_portais");
+const { podeLerPeloRobots, cadastrarLinksPcp, criarLeitor, vigiar, avisarQueParou, nucleosDoNome } = require("./chat_portais");
 
 test("podeLerPeloRobots: grupo *, regra mais longa vence, Allow ganha no empate, curingas", () => {
   const robots = "User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nDisallow: /api/\nDisallow: /*.pdf$\nAllow: /api/publico\n";
@@ -164,16 +176,22 @@ test("rodar (vigia): lê o processo só com link do PCP, sem data da sessão, e 
   assert.ok(db.chamadas.slice(antes).every((x) => !x.caminho.includes("is.null")), "fora do vigia, processo sem data não é lido");
 });
 
-test("mudancasDoPortal: pregoeiro chamando a empresa pelo nome alerta mesmo fora da janela", () => {
-  assert.equal(nucleoDoNome("Integrade Comércio e Serviços LTDA - ME"), "integrade");
-  assert.equal(nucleoDoNome("ABC ME"), null, "nome curto demais não vira alerta");
-  const velha = [{ autor: "Pregoeiro", data_hora: "2026-11-01T10:00:00", texto: "Sr. fornecedor INTEGRADE, envie a proposta ajustada." }];
-  const [m] = mudancasDoPortal(velha, { link: LINK, empresa: "Integrade Ltda", agora: AGORA });
-  assert.equal(m.alerta, true);
-  assert.equal(m.detalhe.cita_empresa, true);
-  assert.match(m.resumo, /citou a sua empresa \(Integrade Ltda\)/);
-  const [outra] = mudancasDoPortal([{ ...velha[0], texto: "Integradora XYZ, envie." }], { link: LINK, empresa: "Integrade Ltda", agora: AGORA });
-  assert.equal(outra.alerta, false, "palavra parecida não conta");
+test("nucleosDoNome: tira só a forma jurídica e o genérico das pontas; guarda o nome inteiro e o núcleo próprio", () => {
+  assert.deepEqual(nucleosDoNome("Alfa Comercio de Alimentos Ltda"), ["alfa comercio de alimentos", "alfa alimentos"]);
+  assert.deepEqual(nucleosDoNome("Integrade Comércio e Serviços LTDA - ME"), ["integrade"]);
+  assert.deepEqual(nucleosDoNome("Comércio Beta Distribuidora S/A"), ["beta distribuidora"]);
+  assert.deepEqual(nucleosDoNome("ABC ME"), [], "nome curto demais não vira alerta");
+});
+
+test("mudancasDoPortal: pregoeiro chamando a empresa pelo nome (inteiro ou núcleo) alerta", () => {
+  const empresa = "Alfa Comercio de Alimentos Ltda";
+  const msg = (texto) => mudancasDoPortal([{ autor: "Pregoeiro", data_hora: "2026-11-30T14:00:00", texto }], { link: LINK, empresa, agora: AGORA })[0];
+  const inteiro = msg("Convoco ALFA COMÉRCIO DE ALIMENTOS LTDA a enviar a proposta.");
+  assert.equal(inteiro.detalhe.cita_empresa, true);
+  assert.equal(inteiro.alerta, true);
+  assert.match(inteiro.resumo, /citou a sua empresa \(Alfa Comercio de Alimentos Ltda\)/);
+  assert.equal(msg("Sr. fornecedor Alfa Alimentos, envie o anexo.").detalhe.cita_empresa, true);
+  assert.equal(msg("Alfabeto Alimentos, envie.").detalhe.cita_empresa, undefined, "palavra parecida não conta");
 });
 
 test("criarLeitor: o mesmo link só é relido 3 min depois", async () => {
@@ -228,4 +246,12 @@ test("avisarQueParou: push em todo aparelho de quem acompanha e e-mail pelo rob�
   assert.equal(pushes[0].titulo, "Parei de vigiar o chat");
   assert.match(pushes[0].corpo, /acabou o tempo/);
   assert.deepEqual(execs, [{ args: ["scripts/lembretes_licitacoes.py"], motivo: "acabou o tempo do vigia (350 min)", usuarios: U }]);
+});
+
+test("avisarQueParou: banco fora do ar não derruba o aviso (sem 2º 'parei' pelo passo de falha)", async () => {
+  const U = "11111111-2222-3333-4444-555555555555";
+  const execs = [];
+  await avisarQueParou("motivo", [U], { rest: async () => { throw new Error("supabase 503"); }, push: async () => assert.fail("sem aparelhos"),
+    exec: (cmd, args) => execs.push(args[0]), env: { VAPID_CHAVE_PUBLICA: "p", VAPID_CHAVE_PRIVADA: "k" } });
+  assert.deepEqual(execs, ["scripts/lembretes_licitacoes.py"], "o e-mail sai uma vez e a função não lança erro");
 });

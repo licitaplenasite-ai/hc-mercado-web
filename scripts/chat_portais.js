@@ -12,7 +12,7 @@
 // público do PCP em url_origem: o robô cadastra no monitor sozinho, mesmo sem PNCP e sem data da sessão. Sem data, só é
 // lido no modo vigia (--vigia), que é ligado à mão para a sessão.
 //
-// Uso: node scripts/chat_portais.js                  uma rodada (precisa de SUPABASE_SERVICE_ROLE_KEY)
+// Uso: node scripts/chat_portais.js                  uma rodada, depois de conferir o robots.txt (precisa de SUPABASE_SERVICE_ROLE_KEY)
 //      node scripts/chat_portais.js --vigia [min]    modo vigia: a cada 3 min, rodada + avisos no celular + e-mail,
 //                                                    até acabar o tempo (padrão 350 min); no fim ou na falha, avisa
 //                                                    "parei de vigiar" (celular + e-mail) a quem cadastrou e à equipe
@@ -118,20 +118,29 @@ const ehSistema = (m) => /^sistema$/i.test(m.autor);
 // do pregoeiro chega como "Sistema" com "Motivo: ..." e o prazo como "data limite" (visto ao vivo em 30/11/2026).
 const SISTEMA_IMPORTA = /^motivo:|negocia|data limite|prazo|suspen|reabert|retomad|convoca|recurso|aceit|habilit|desclassific|inabilit|anex|adjudic|cancelad|revogad|fracassad|desert/i;
 
-// No PCP o pregoeiro chama a empresa pelo nome. Nome -> núcleo comparável (sem acento, sem LTDA/ME/EPP...).
-const SUFIXOS = /\b(ltda|me|epp|eireli|s\/?a|sa|mei|cia|comercio e servicos|comercio|servicos|industria)\b\.?/g;
-const semAcento = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-function nucleoDoNome(razao) {
-  const n = semAcento(razao).replace(SUFIXOS, " ").replace(/[^a-z0-9]+/g, " ").trim();
-  return n.length >= 5 ? n : null; // nome curto demais daria alarme falso
+// No PCP o pregoeiro chama a empresa pelo nome. Razão social -> núcleos comparáveis (sem acento): o nome sem a forma
+// jurídica e sem palavra genérica nas pontas ("alfa comercio de alimentos") e só as palavras próprias ("alfa alimentos").
+const JURIDICO = new Set(["ltda", "me", "epp", "eireli", "sa", "s", "a", "mei", "cia"]);
+const GENERICO = new Set(["comercio", "servicos", "industria", "e", "de", "da", "do", "das", "dos"]);
+const palavras = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+function nucleosDoNome(razao) {
+  const p = palavras(razao);
+  while (p.length && JURIDICO.has(p.at(-1))) p.pop();
+  while (p.length && GENERICO.has(p.at(-1))) p.pop();
+  while (p.length && GENERICO.has(p[0])) p.shift();
+  const nucleos = [p.join(" "), p.filter((x) => !GENERICO.has(x)).join(" ")];
+  return [...new Set(nucleos.filter((n) => n.length >= 5))]; // nome curto demais daria alarme falso
 }
-const citaNome = (texto, nucleo) => Boolean(nucleo) && ` ${semAcento(texto).replace(/[^a-z0-9]+/g, " ")} `.includes(` ${nucleo} `);
+const citaNome = (texto, nucleos) => {
+  const t = ` ${palavras(texto).join(" ")} `;
+  return nucleos.some((n) => t.includes(` ${n} `));
+};
 
 // Mensagens lidas -> linhas de operacao_monitor_mudancas para UM processo. Mensagem de licitante nunca entra
 // (não é do órgão e não precisamos guardar texto de terceiros). Reaproveita o texto e a regra de CNPJ do monitor.
 function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Date.now() }) {
   const doOrgao = (lidas || []).filter((m) => ehPregoeiro(m) || ehSistema(m));
-  const nucleo = nucleoDoNome(empresa);
+  const nucleos = nucleosDoNome(empresa);
   const base = doOrgao.map((m) => ({
     chave: crypto.createHash("md5").update(`${link}|${m.data_hora}|${m.autor}|${m.texto}`).digest("hex"),
     numero_item: 0, data_hora: m.data_hora, texto: m.texto, tipo: null, autor: m.autor,
@@ -141,11 +150,13 @@ function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Da
     const quando = m.data_hora ? Date.parse(`${m.data_hora}-03:00`) : NaN;
     const recente = Number.isFinite(quando) && agora - quando <= JANELA_MS;
     const importa = ehPregoeiro(m) || SISTEMA_IMPORTA.test(m.texto) || citaCnpj(m, cnpj);
-    const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleo);
+    const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleos);
     return { ...mud, fonte: "portal",
       resumo: peloNome ? `O pregoeiro citou a sua empresa (${String(empresa).slice(0, 80)}) no chat: "${m.texto.slice(0, 260)}"` : mud.resumo,
       detalhe: { ...mud.detalhe, autor: m.autor, link, ...(peloNome ? { cita_empresa: true } : {}) },
-      alerta: Boolean(mud.detalhe?.cita_cnpj) || peloNome || (recente && importa) };
+      // Só o recente alerta, mesmo citando a empresa: na 1ª leitura o histórico inteiro do chat entra como visto,
+      // sem tempestade de avisos de mensagens antigas.
+      alerta: recente && (Boolean(mud.detalhe?.cita_cnpj) || peloNome || importa) };
   });
 }
 
@@ -311,19 +322,22 @@ async function vigiar({ minutos, rodada, parar, agora = Date.now, esperar = (ms)
 }
 
 // "Parei de vigiar": push direto nos aparelhos (sem olhar preferência: é aviso de segurança) e e-mail pelo
-// lembretes_licitacoes.py (VIGIA_PAREI_MOTIVO), que também manda à equipe.
+// lembretes_licitacoes.py (VIGIA_PAREI_MOTIVO), que também manda à equipe. Nunca lança erro: se lançasse, o processo
+// sairia com 1 e o passo de falha do workflow mandaria um segundo "parei".
 async function avisarQueParou(motivo, usuarios, { rest = require("./supabase_dados").restFetch, push = require("./web_push").enviarPush,
   exec = execFileSync, env = process.env } = {}) {
   const ids = usuarios.filter((u) => /^[0-9a-f-]{36}$/i.test(u));
   const vapid = { publica: env.VAPID_CHAVE_PUBLICA, privada: env.VAPID_CHAVE_PRIVADA, contato: env.VAPID_CONTATO || "mailto:licitaplena@licitaplena.com.br" };
   if (vapid.publica && vapid.privada && ids.length) {
-    const aparelhos = await (await rest(`avisos_celular_inscricoes?usuario_id=in.(${ids.join(",")})&select=id,usuario_id,endpoint,p256dh,auth`)).json();
-    for (const ap of aparelhos) {
-      try {
-        await push(ap, { titulo: "Parei de vigiar o chat", corpo: `${motivo}. Mensagens do pregoeiro não chegam mais até ligar o vigia de novo.`.slice(0, 240),
-          url: `${SITE_URL}/sistema`, tag: "vigia" }, vapid);
-      } catch (erro) { console.log(`[vigia] push falhou no aparelho ${ap.id}: ${erro.message}`); }
-    }
+    try {
+      const aparelhos = await (await rest(`avisos_celular_inscricoes?usuario_id=in.(${ids.join(",")})&select=id,usuario_id,endpoint,p256dh,auth`)).json();
+      for (const ap of aparelhos) {
+        try {
+          await push(ap, { titulo: "Parei de vigiar o chat", corpo: `${motivo}. Mensagens do pregoeiro não chegam mais até ligar o vigia de novo.`.slice(0, 240),
+            url: `${SITE_URL}/sistema`, tag: "vigia" }, vapid);
+        } catch (erro) { console.log(`[vigia] push falhou no aparelho ${ap.id}: ${erro.message}`); }
+      }
+    } catch (erro) { console.error(`[vigia] aparelhos para o "parei" não lidos: ${erro.message}`); }
   }
   try {
     exec(PYTHON, ["scripts/lembretes_licitacoes.py"], { stdio: "inherit", timeout: 120000,
@@ -377,9 +391,9 @@ if (require.main === module) {
       console.log(JSON.stringify(chat?.mensagens.filter((m) => ehPregoeiro(m) || ehSistema(m)).slice(0, 10) ?? "chat não encontrado", null, 2));
     })();
   } else {
-    tarefa = rodar();
+    tarefa = (async () => { const ler = criarLeitor(); await conferirRobots(ler); return rodar({ ler }); })();
   }
   tarefa.catch((e) => { console.error(`[chat-portais] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleoDoNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar, avisarQueParou };
+module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar, avisarQueParou };
