@@ -1417,9 +1417,10 @@ const { upsertEmLotes, baixarTodasAsLinhas, baixarMaisRecentes, removerMaisAntig
 // Teto da hidratação de contratos = MAX_REGISTROS de coletarContratos: o array em memória já era
 // podado a 250 mil antes de virar contratos_recentes.json (lido por coletar_empresas.js) e o resumo
 // dados_robo/dashboard_mercado, então baixar além disso só gastava memória e tempo. Com a tabela
-// acima do teto, essas duas saídas continuam limitadas a 250 mil contratos (os mais recentes por
-// data_assinatura, mais os novos da execução). Os IDs já gravados fora desse recorte só voltam a
-// ser reenviados (upsert idempotente) se o PNCP devolvê-los de novo.
+// acima do teto, essas duas saídas passam a conter os 250 mil contratos mais recentes por
+// data_assinatura (mais os novos da execução), e NÃO mais os priorizados por segmento: a poda por
+// segmento de coletarContratos só age sobre o que foi hidratado. Os IDs gravados fora desse recorte
+// só voltam a ser reenviados (upsert idempotente) se o PNCP devolvê-los de novo.
 const LIMITE_HIDRATACAO_CONTRATOS = parseInt(process.env.LIMITE_HIDRATACAO_CONTRATOS || "250000", 10);
 
 function hashProgressoAtas(progresso) {
@@ -1691,7 +1692,14 @@ async function main() {
   // próprio orçamento (iniciarFase), então a ordem só decide quem roda se o job morrer.
   const caminhoContratos = path.join(dirDados, "contratos_recentes.json");
   const caminhoContratosMeta = path.join(dirDados, "contratos_meta.json");
-  await hidratarContratosDoSupabase(caminhoContratos, caminhoContratosMeta);
+  // Falha ao ler a base não pode derrubar o robô diário: segue como numa 1ª execução (sem arquivo
+  // local hidratado), e o upsert idempotente só reenvia o que a fonte devolver agora.
+  try {
+    await hidratarContratosDoSupabase(caminhoContratos, caminhoContratosMeta);
+  } catch (e) {
+    console.warn(`::warning::[supabase] Hidratação de contratos falhou; seguindo como 1ª execução: ${e && e.message}`);
+    await fs.rm(caminhoContratos, { force: true });
+  }
   iniciarFase(LIMITE_MINUTOS_CONTRATOS);
   const contratos = await coletarContratos(caminhoContratos);
   // Scan parcial retoma do cursor na próxima rodada; só é erro se a última janela

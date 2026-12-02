@@ -117,35 +117,38 @@ async function baixarTodasAsLinhas(tabela, selecao = "*", chave = null) {
   return linhas;
 }
 
-// Só as `maximo` linhas mais recentes por colunaData (desc, nulos por último). Pagina por
-// chave composta (colunaData, chave), sem OFFSET: com a carga retroativa a tabela contratos
-// passa de milhões de linhas e baixá-la inteira estourava memória/tempo do robô diário.
+// Só as `maximo` linhas mais recentes por colunaData. Pagina por chave composta (colunaData, chave)
+// sem OFFSET, com colunaData não nula e ordem desc: assim o índice simples em colunaData serve por
+// varredura reversa (DESC NULLS LAST forçava ordenar a tabela a cada página). As linhas sem data
+// vêm depois, numa passada separada por chave, só se o teto ainda não foi atingido. Com a carga
+// retroativa a tabela contratos passa de milhões de linhas e baixá-la inteira estourava o robô.
 async function baixarMaisRecentes(tabela, selecao, colunaData, chave, maximo) {
   const linhas = [];
   const colunas = encodeURIComponent(`${selecao},${colunaData},${chave}`);
-  let limite = 1000;
-  let ultima = null;
-  while (linhas.length < maximo) {
-    const qtd = Math.min(limite, maximo - linhas.length);
-    let caminho = `${tabela}?select=${colunas}&order=${colunaData}.desc.nullslast,${chave}.desc&limit=${qtd}`;
-    if (ultima && ultima[colunaData] === null) {
-      caminho += `&${colunaData}=is.null&${chave}=lt.${encodeURIComponent(ultima[chave])}`;
-    } else if (ultima) {
-      const d = `"${ultima[colunaData]}"`;
-      caminho += `&or=${encodeURIComponent(`(${colunaData}.lt.${d},and(${colunaData}.eq.${d},${chave}.lt."${ultima[chave]}"),${colunaData}.is.null)`)}`;
+  const passadas = [
+    { filtro: `&${colunaData}=not.is.null`, ordem: `${colunaData}.desc,${chave}.desc`,
+      depois: (u) => `&or=${encodeURIComponent(`(${colunaData}.lt."${u[colunaData]}",and(${colunaData}.eq."${u[colunaData]}",${chave}.lt."${u[chave]}"))`)}` },
+    { filtro: `&${colunaData}=is.null`, ordem: `${chave}.desc`, depois: (u) => `&${chave}=lt.${encodeURIComponent(u[chave])}` },
+  ];
+  for (const passada of passadas) {
+    let limite = 1000;
+    let ultima = null;
+    while (linhas.length < maximo) {
+      const qtd = Math.min(limite, maximo - linhas.length);
+      const caminho = `${tabela}?select=${colunas}${passada.filtro}&order=${passada.ordem}&limit=${qtd}${ultima ? passada.depois(ultima) : ""}`;
+      let pagina;
+      try {
+        pagina = await (await restFetch(caminho)).json();
+      } catch (e) {
+        if (limite <= LOTE_MINIMO || !ehTimeout(e)) throw e;
+        limite = Math.ceil(limite / 2);
+        console.warn(`[supabase] ${tabela}: timeout lendo uma página; repetindo com ${limite} linhas.`);
+        continue;
+      }
+      linhas.push(...pagina);
+      if (pagina.length < qtd) break;
+      ultima = pagina[pagina.length - 1];
     }
-    let pagina;
-    try {
-      pagina = await (await restFetch(caminho)).json();
-    } catch (e) {
-      if (limite <= LOTE_MINIMO || !ehTimeout(e)) throw e;
-      limite = Math.ceil(limite / 2);
-      console.warn(`[supabase] ${tabela}: timeout lendo uma página; repetindo com ${limite} linhas.`);
-      continue;
-    }
-    linhas.push(...pagina);
-    if (pagina.length < qtd) break;
-    ultima = pagina[pagina.length - 1];
   }
   return linhas;
 }

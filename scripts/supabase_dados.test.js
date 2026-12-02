@@ -101,34 +101,41 @@ test("timeout numa página de leitura repete pela metade em vez de derrubar o ro
   await assert.rejects(carregar(sempre.fetch).baixarTodasAsLinhas("contratos", "dado", "numero_controle_pncp"), /57014/);
 });
 
-// 02/12: a hidratação de contratos passou a baixar só os mais recentes. Banco falso que entende
-// order desc nullslast + o filtro or=(lt / eq-and-lt / is.null) da paginação por chave composta.
-test("baixarMaisRecentes pagina por (data, chave) desc, inclui nulos no fim e para no máximo", async () => {
+// 02/12: a hidratação de contratos baixa só os mais recentes. Banco falso que entende as duas
+// passadas: datadas (not.is.null, desc, keyset or=(lt / eq-and-lt)) e depois as sem data (por chave).
+test("baixarMaisRecentes usa ordem servida pelo índice, pagina sem OFFSET, deixa nulos para o fim e para no máximo", async () => {
   const banco = [];
   for (let i = 0; i < 2500; i++) banco.push({ k: `id-${String(i).padStart(5, "0")}`, d: i < 1500 ? `2026-${String(1 + (i % 12)).padStart(2, "0")}-01` : null, dado: i });
-  const ordenar = (a, b) => (a.d === b.d ? (a.k < b.k ? 1 : -1) : a.d === null ? 1 : b.d === null ? -1 : a.d < b.d ? 1 : -1);
-  const ordenado = [...banco].sort(ordenar);
+  const desc = (a, b) => (a.d === b.d ? (a.k < b.k ? 1 : -1) : a.d === null ? 1 : b.d === null ? -1 : a.d < b.d ? 1 : -1);
+  const ordenado = [...banco].sort(desc);
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
     const q = new URL(url).searchParams;
-    const limite = Number(q.get("limit"));
-    assert.equal(q.get("order"), "d.desc.nullslast,k.desc");
-    let resto = ordenado;
-    const or = q.get("or");
-    if (or) {
-      const [, d, k] = or.match(/^\(d\.lt\."([^"]+)",and\(d\.eq\."[^"]+",k\.lt\."([^"]+)"\),d\.is\.null\)$/);
-      resto = ordenado.filter((l) => l.d === null || l.d < d || (l.d === d && l.k < k));
-    } else if (q.get("d") === "is.null") {
-      const k = q.get("k").replace(/^lt\./, "");
-      resto = ordenado.filter((l) => l.d === null && l.k < k);
+    assert.equal(q.get("offset"), null);
+    assert.ok(!q.get("order").includes("nulls"), "sem NULLS LAST: o índice asc serve por varredura reversa");
+    let resto;
+    if (q.get("d") === "not.is.null") {
+      assert.equal(q.get("order"), "d.desc,k.desc");
+      resto = ordenado.filter((l) => l.d !== null);
+      const or = q.get("or");
+      if (or) {
+        const [, d, k] = or.match(/^\(d\.lt\."([^"]+)",and\(d\.eq\."[^"]+",k\.lt\."([^"]+)"\)\)$/);
+        resto = resto.filter((l) => l.d < d || (l.d === d && l.k < k));
+      }
+    } else {
+      assert.equal(q.get("d"), "is.null");
+      assert.equal(q.get("order"), "k.desc");
+      const k = (q.get("k") || "").replace(/^lt\./, "");
+      resto = ordenado.filter((l) => l.d === null && (!k || l.k < k));
     }
-    const pagina = resto.slice(0, limite);
+    const pagina = resto.slice(0, Number(q.get("limit")));
     return { ok: true, json: async () => pagina };
   };
   const tudo = await carregar(fetch).baixarMaisRecentes("t", "dado", "d", "k", 10000);
   assert.deepEqual(Array.from(tudo, (l) => l.k), ordenado.map((l) => l.k));
-  assert.ok(urls.some((u) => new URL(u).searchParams.get("d") === "is.null"), "pagina também dentro dos nulos");
-  const recorte = await carregar(fetch).baixarMaisRecentes("t", "dado", "d", "k", 1500);
-  assert.deepEqual(Array.from(recorte, (l) => l.k), ordenado.slice(0, 1500).map((l) => l.k));
+  urls.length = 0;
+  const recorte = await carregar(fetch).baixarMaisRecentes("t", "dado", "d", "k", 1200);
+  assert.deepEqual(Array.from(recorte, (l) => l.k), ordenado.slice(0, 1200).map((l) => l.k));
+  assert.ok(urls.every((u) => new URL(u).searchParams.get("d") === "not.is.null"), "teto atingido nas datadas: não busca as sem data");
 });
