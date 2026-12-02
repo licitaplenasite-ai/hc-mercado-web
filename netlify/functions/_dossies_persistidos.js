@@ -7,7 +7,8 @@ const { conferirEvidenciasDoResumo } = require("./_resumo_evidencias");
 
 // Dossiê não expira por idade: o edital publicado não muda. Só a versão do formato
 // (conferida por quem lê) ou o status invalidam um dossiê.
-async function buscarDossiePersistido(numeroControlePNCP) {
+// conferir: false devolve o dossiê como gravado (o Pergunte ao Edital só precisa do texto oficial).
+async function buscarDossiePersistido(numeroControlePNCP, { conferir = true } = {}) {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!chave || !numeroControlePNCP) return null;
   try {
@@ -16,7 +17,8 @@ async function buscarDossiePersistido(numeroControlePNCP) {
     if (!resposta.ok) return null;
     const linha = (await resposta.json())[0];
     if (!linha || !linha.dossie) return null;
-    return conferirEvidenciasDoResumo({ ...linha.dossie, versao: linha.versao || linha.dossie.versao });
+    const dossie = { ...linha.dossie, versao: linha.versao || linha.dossie.versao };
+    return conferir ? conferirEvidenciasDoResumo(dossie) : dossie;
   } catch (e) {
     return null;
   }

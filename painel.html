@@ -3522,7 +3522,7 @@
           oferecerNovaAnalise(dados.erro || "Não foi possível concluir a análise dos documentos. Tente novamente para retomar.");
           return;
         }
-        mostrarPertoDaPergunta(escreverMensagemIA(dados.erro || "Não deu pra gerar a resposta agora.", "msg-erro"));
+        mostrarPertoDaPergunta(escreverMensagemIA(dados.erro || `Não consegui responder agora (código ${resp.status}). Tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.`, "msg-erro"));
         return;
       }
       if (modo === "resumo" && !dados.modoDegradado) salvarCacheLocalResumo(edital, dados);
@@ -3556,7 +3556,7 @@
       if (modo === "resumo") {
         oferecerNovaAnalise(e.message === "SESSAO_AUSENTE" ? "Sessão expirada. Faça login novamente para retomar a análise." : e.message === "SESSAO_INDISPONIVEL" ? "Não foi possível validar sua sessão agora. Tente novamente em instantes." : "Não foi possível concluir a análise agora. Tente novamente para retomar a leitura dos documentos.", e.message === "SESSAO_AUSENTE" || e.message === "SESSAO_INDISPONIVEL");
       } else {
-        mostrarPertoDaPergunta(escreverMensagemIA("Não deu pra conectar com a IA agora — tenta de novo em instantes.", "msg-erro"));
+        mostrarPertoDaPergunta(escreverMensagemIA(e.message === "SESSAO_AUSENTE" ? "Sua sessão expirou. Entre de novo para perguntar ao edital." : "Não consegui falar com o servidor (internet instável ou demora). Tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.", "msg-erro"));
       }
     } finally {
       if (geracao === iaGeracaoModal) {
