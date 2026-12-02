@@ -4522,40 +4522,10 @@
     return CasarTermos.casa(texto, palavras);
   }
 
-  // Tags automáticas do objeto (inspirado no Effecti — item 4 do diagnóstico comparativo):
-  // classifica o texto do objeto em categorias por palavra-chave, só pra dar um resumo visual
-  // rápido do card sem precisar ler o parágrafo inteiro. 100% client-side, não depende de
-  // nenhuma fonte de dado nova (usa só o campo objeto que já vem em cada resultado).
-  // Usa \b (borda de palavra) em vez de simples "includes" — um "includes" ingênuo faria
-  // palavras curtas como "ti" baterem dentro de qualquer palavra que contenha essas letras em
-  // sequência (ex: "objetivo"), gerando tag errada na maioria dos cards.
-  const CATEGORIAS_TAGS_OBJETO = [
-    ["MATERIAL", ["material", "materiais", "insumo", "insumos", "suprimento", "suprimentos"]],
-    ["LIMPEZA", ["limpeza", "higienizacao", "higiene"]],
-    ["HOSPITALAR", ["hospitalar", "saude", "medico", "medica", "medicamento", "medicamentos", "enfermagem"]],
-    ["ENGENHARIA", ["engenharia", "obra", "obras", "construcao", "reforma", "reformas", "pavimentacao"]],
-    ["INFORMÁTICA", ["informatica", "software", "softwares", "hardware", "ti", "tecnologia"]],
-    ["ALIMENTAÇÃO", ["alimentacao", "alimenticio", "alimenticios", "merenda", "genero alimenticio", "generos alimenticios", "refeicao", "refeicoes"]],
-    ["TRANSPORTE", ["transporte", "veiculo", "veiculos", "combustivel", "combustiveis", "frota"]],
-    ["SERVIÇOS GERAIS", ["mao de obra", "servico terceirizado", "servicos terceirizados", "vigilancia", "portaria"]],
-    ["EDUCAÇÃO", ["educacao", "escolar", "escolares", "didatico", "didaticos", "pedagogico", "pedagogicos"]],
-    ["MOBILIÁRIO", ["mobiliario", "movel", "moveis", "equipamento de escritorio", "equipamentos de escritorio"]],
-  ];
+  // Tags automáticas do objeto (inspirado no Effecti): resumo visual do card pelo mercado do objeto principal.
+  // Regra única em casar-termos.js (CasarTermos.etiquetas, temas de termos-mercado.js); testes em casar-termos.test.js.
   function extrairTagsObjeto(objeto) {
-    const norm = normalizar(objeto);
-    if (!norm) return [];
-    const tags = [];
-    for (const [tag, palavras] of CATEGORIAS_TAGS_OBJETO) {
-      const bate = palavras.some((p) => {
-        const escapada = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        return new RegExp(`\\b${escapada}\\b`).test(norm);
-      });
-      if (bate) {
-        tags.push(tag);
-        if (tags.length >= 3) break;
-      }
-    }
-    return tags;
+    return CasarTermos.etiquetas(objeto);
   }
 
   function formatarValor(v) {

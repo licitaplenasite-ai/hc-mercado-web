@@ -98,7 +98,67 @@
     return { indices, buscar: termos.map((t) => t.termo).filter(confiaNaBusca) };
   }
 
-  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, umaPalavra, confiaNaBusca, executar };
+  // Etiquetas de mercado do card (painel, "Encontrar Licitações"). 02/12: a regra antiga achava "obra" dentro de
+  // "mão de obra" e contava palavra de passagem ("incluindo transporte, montagem...") igual ao objeto; o credenciamento
+  // de sonorização de Urucurituba/AM saía ENGENHARIA, TRANSPORTE e SERVIÇOS GERAIS. Agora:
+  // - os temas são os de termos-mercado.js (sem os de modalidade, que não dizem o mercado);
+  // - só o objeto principal (antes de "incluindo", "para atender", "conforme"...) dá etiqueta; o resto só desempata;
+  // - frase inteira e contígua, a mais longa ganha: "mão de obra" não vira também "obra";
+  // - no máximo 2; nenhuma é melhor que uma errada.
+  const MODALIDADES = new Set(["Credenciamento", "Pregão", "Dispensa", "Chamada pública", "Concorrência", "RDC",
+    "Inexigibilidade", "Registro de preços (SRP)", "Adesão a ata (carona)", "Exclusivo ME/EPP"]);
+  const palavrasDeModalidade = new Set(T.TEMAS.filter((t) => MODALIDADES.has(t.tema))
+    .flatMap((t) => [t.tema, ...t.gatilhos]).map(T.chave));
+  // Termos bons para busca mas que aparecem em objeto de qualquer mercado ("manutenção preventiva e corretiva" de
+  // frota, "educação infantil" de merenda de creche, "dedicação exclusiva de mão de obra" de vigilância).
+  const NAO_DIZ_O_MERCADO = new Set(["manutencao preventiva corretiva", "educacao infantil", "dedicacao exclusiva mao obra"]);
+  const TEMAS_ETIQUETA = T.TEMAS.filter((t) => !MODALIDADES.has(t.tema)).map((t) => ({
+    etiqueta: t.tema.replace(/\s*\(.*\)$/, "").toUpperCase(),
+    frases: [...new Set(t.termos.map(T.chave))].filter((k) => k && !GENERICOS.has(k) && !NAO_DIZ_O_MERCADO.has(k)
+      && !palavrasDeModalidade.has(k)).map((k) => palavras(k)),
+  }));
+  const FIM_DO_OBJETO = /;|\b(incluindo|inclusive|compreendendo|abrangendo|com fornecimento|bem como|conforme|de acordo com|a fim de|para suprir|nas dependencias|(?:para|visando|objetivando|destinad[ao]s?|em)(?: [ao]s?)? atend\w*)\b/;
+  const PESO_OBJETO = 3;
+  const MAX_ETIQUETAS = 2;
+
+  function achadosNoTrecho(lista) {
+    const achados = [];
+    TEMAS_ETIQUETA.forEach((t, ordem) => t.frases.forEach((ps) => {
+      for (let i = 0; i + ps.length <= lista.length; i++) {
+        if (ps.every((p, k) => lista[i + k] === p || (ehRadical(p) && lista[i + k].startsWith(p)))) {
+          achados.push({ ordem, inicio: i, tam: ps.length });
+        }
+      }
+    }));
+    // A frase mais longa fica com as palavras; mesmo tamanho, o primeiro tema ("alimentação escolar" é da merenda,
+    // não da agricultura familiar). Ordenação estável: achados já vêm na ordem dos temas.
+    achados.sort((a, b) => b.tam - a.tam);
+    const usada = [];
+    const contagem = new Map();
+    for (const a of achados) {
+      if ([...Array(a.tam).keys()].some((k) => usada[a.inicio + k])) continue;
+      for (let k = 0; k < a.tam; k++) usada[a.inicio + k] = true;
+      contagem.set(a.ordem, (contagem.get(a.ordem) || 0) + 1);
+    }
+    return contagem;
+  }
+
+  function etiquetas(objeto) {
+    const texto = String(objeto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    // O que está entre parênteses é detalhe ("eventos (palco, ..., sanitários)"): vai para o resto.
+    const parenteses = (texto.match(/\([^)]*\)?/g) || []).join(" ");
+    const semParenteses = texto.replace(/\([^)]*\)?/g, " ");
+    const corte = semParenteses.search(FIM_DO_OBJETO);
+    const principal = achadosNoTrecho(palavras(corte > 0 ? semParenteses.slice(0, corte) : semParenteses));
+    const resto = achadosNoTrecho(palavras((corte > 0 ? semParenteses.slice(corte) : "") + " " + parenteses));
+    return [...principal.keys()]
+      .map((ordem) => ({ ordem, pontos: principal.get(ordem) * PESO_OBJETO + (resto.get(ordem) || 0) }))
+      .sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem)
+      .map((x) => TEMAS_ETIQUETA[x.ordem].etiqueta)
+      .filter((e, i, l) => l.indexOf(e) === i).slice(0, MAX_ETIQUETAS);
+  }
+
+  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, umaPalavra, confiaNaBusca, executar, etiquetas };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     if (require.main === module) {

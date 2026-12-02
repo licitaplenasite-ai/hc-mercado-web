@@ -77,3 +77,32 @@ test("achado de termo de OUTRO cliente não entra (achados é um só para todo o
   assert.deepEqual(C.executar({ termos: ["ti"], achados: { ti: ["X-1"] }, editais: [{ texto: "servico qualquer", numero: "X-1" }] }).indices, []);
   assert.deepEqual(C.executar({ termos: ["Pneus"], achados: { pneus: ["X-1"] }, editais: [{ texto: "x", numero: "X-1" }] }).indices, [0]);
 });
+
+// Etiquetas do card (painel, "Encontrar Licitações"): 41 objetos reais do PNCP (busca pública, 02/12) de vários mercados,
+// cada um com as etiquetas aceitas. Precisão: nenhuma etiqueta fora das aceitas. A regra antiga acertava 37 de 71.
+test("etiquetas: nenhuma etiqueta errada nos objetos reais e quase todos ganham pelo menos uma", () => {
+  const casos = require("./scripts/fixtures/etiquetas_objeto.json");
+  assert.ok(casos.length >= 25);
+  let comEtiqueta = 0;
+  for (const c of casos) {
+    const obtidas = C.etiquetas(c.objeto);
+    assert.ok(obtidas.length <= 2, c.pncp);
+    assert.deepEqual(obtidas.filter((e) => !c.aceitas.includes(e)), [], `${c.pncp}: ${obtidas}`);
+    if (obtidas.length) comEtiqueta++;
+  }
+  assert.ok(comEtiqueta / casos.length >= 0.9, `só ${comEtiqueta} de ${casos.length} com etiqueta`);
+});
+
+test("etiquetas: credenciamento de sonorização de Urucurituba/AM é EVENTOS, não engenharia/transporte/mão de obra", () => {
+  const objeto = "Credenciamento de pessoas jurídicas especializadas para eventual prestação de serviços de sonorização, "
+    + "iluminação e locação de equipamentos para eventos diversos, incluindo transporte, montagem, instalação, operação "
+    + "técnica, desmontagem e mão de obra especializada, para atendimento das atividades institucionais, culturais, educacionais";
+  assert.deepEqual(C.etiquetas(objeto), ["EVENTOS"]);
+});
+
+test("etiquetas: mão de obra não vira obra; menção de passagem não etiqueta; vazio sem etiqueta", () => {
+  assert.deepEqual(C.etiquetas("Prestação de serviços de vigilância com dedicação exclusiva de mão de obra"), ["VIGILÂNCIA E PORTARIA", "MÃO DE OBRA TERCEIRIZADA"]);
+  assert.deepEqual(C.etiquetas("Aquisição de pneus, incluindo transporte e montagem"), ["PNEUS"]);
+  assert.deepEqual(C.etiquetas("Aquisição de bens comuns"), []);
+  assert.deepEqual(C.etiquetas(""), []);
+});
