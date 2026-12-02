@@ -23,7 +23,7 @@ function criarCalendario(resultados) {
           classe: match[1], dataset: { dia: match[2] },
           addEventListener(evento, callback) { this[evento] = callback; },
         }));
-      for (const id of ["bol-cal-limpar"]) {
+      for (const id of ["bol-vencendo"]) {
         if (valor.includes(`id="${id}"`)) {
           elementos.set(id, { addEventListener(evento, callback) { this[evento] = callback; } });
         }
@@ -49,7 +49,12 @@ function criarCalendario(resultados) {
   const contexto = vm.createContext({
     window: {},
     document: { getElementById(id) { return fixos[id] || elementos.get(id); } },
-    renderizarPainelBoletim: (_alvo, lista, aviso) => renderizacoes.push({ lista, aviso }),
+    renderizarPainelBoletim: (_alvo, lista, aviso, opcoes) => renderizacoes.push({ lista, aviso, opcoes }),
+    venceEmAteDias: (iso, limite, agora = Date.now()) => {
+      const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? `${iso}T23:59:59-03:00` : iso || "");
+      if (!Number.isFinite(ms) || ms < agora) return false;
+      return Math.floor((ms - 3 * 3600000) / 86400000) - Math.floor((agora - 3 * 3600000) / 86400000) <= limite;
+    },
     resultados,
   });
   vm.runInContext(codigoFormatarData + codigoCalendario, contexto);
@@ -57,26 +62,23 @@ function criarCalendario(resultados) {
   return { contexto, calendario, elementos, renderizacoes, meses, titulo };
 }
 
-test("calendário abre dia sem dados e permite limpar o filtro", () => {
-  const { calendario, elementos, renderizacoes } = criarCalendario([{ publicacao: "2026-09-10T12:00:00" }]);
-  const dia11 = calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11");
-  assert.equal(typeof dia11.click, "function", "Dia 11 sem dados precisa responder ao clique");
-  dia11.click();
+test("abre no dia mais recente e um dia sem dados mostra lista vazia", () => {
+  const { calendario, renderizacoes } = criarCalendario([{ publicacao: "2026-09-10T12:00:00" }, { publicacao: "2026-09-08T12:00:00" }]);
+  assert.deepEqual(renderizacoes.at(-1).lista.map((r) => r.publicacao), ["2026-09-10T12:00:00"]);
+  assert.equal(renderizacoes.at(-1).opcoes.semVencendo, true, "o chip Vencem em 3 dias sai do boletim");
+  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11").click();
   assert.equal(renderizacoes.at(-1).lista.length, 0);
-  assert.match(renderizacoes.at(-1).aviso, /Nenhuma oportunidade publicada/);
-  elementos.get("bol-cal-limpar").click();
-  assert.equal(renderizacoes.at(-1).lista.length, 1);
+  assert.match(renderizacoes.at(-1).aviso, /Nenhum edital novo publicado nesse dia/);
 });
 
-test("calendário filtra dias com dados, desmarca e navega entre meses", () => {
+test("clicar de novo no dia não volta para todos os dias; meses navegam", () => {
   const { calendario, renderizacoes, meses, titulo } = criarCalendario([
     { publicacao: "2026-09-11T12:00:00" }, { publicacao: "2026-09-10T12:00:00" },
   ]);
-  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11").click();
-  assert.equal(renderizacoes.at(-1).lista.length, 1);
-  assert.equal(renderizacoes.at(-1).lista[0].publicacao, "2026-09-11T12:00:00");
-  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11").click();
-  assert.equal(renderizacoes.at(-1).lista.length, 2);
+  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-10").click();
+  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-10").click();
+  assert.deepEqual(renderizacoes.at(-1).lista.map((r) => r.publicacao), ["2026-09-10T12:00:00"]);
+  assert.doesNotMatch(calendario.html, /Ver todos os dias/);
   assert.equal(meses.botoes.length, 4, "4 últimos meses");
   const primeiro = meses.botoes[0];
   primeiro.click();
@@ -84,6 +86,35 @@ test("calendário filtra dias com dados, desmarca e navega entre meses", () => {
   assert.equal(titulo.textContent, `${primeiro.nome} de ${ano}`);
   assert.match(calendario.html, new RegExp(`data-dia="${ano}-${String(mes + 1).padStart(2, "0")}-01"`));
   assert.match(meses.html, new RegExp(`class="bol-mes ativo" data-mes="${primeiro.dataset.mes}"`));
+});
+
+// Dono, 02/12: o dia trazia junto edital antigo vencendo ("Vence hoje"). Dia = só os novos dele; Vencendo à parte.
+test("composição: dia só com os novos dele, Vencendo só com os que vencem em 7 dias", () => {
+  const hoje = new Date();
+  const iso = (dias) => new Date(hoje.getTime() + dias * 86400000).toISOString().slice(0, 10);
+  const novoHoje = { id: "novo", publicacao: `${iso(0)}T09:00:00`, encerramento: `${iso(20)}T10:00:00` };
+  const novoVenceLogo = { id: "novo-vence", publicacao: `${iso(0)}T10:00:00`, encerramento: `${iso(2)}T10:00:00` };
+  const antigoVenceHoje = { id: "antigo-hoje", publicacao: `${iso(-12)}T09:00:00`, encerramento: iso(0) };
+  const antigoVence5 = { id: "antigo-5", publicacao: `${iso(-9)}T09:00:00`, encerramento: `${iso(5)}T10:00:00` };
+  const antigoLonge = { id: "antigo-longe", publicacao: `${iso(-9)}T09:00:00`, encerramento: `${iso(30)}T10:00:00` };
+  const semPublicacao = { id: "sem-pub", publicacao: null, encerramento: `${iso(25)}T10:00:00` };
+  const todos = [novoHoje, novoVenceLogo, antigoVenceHoje, antigoVence5, antigoLonge, semPublicacao];
+  const { contexto, calendario, elementos, renderizacoes } = criarCalendario(todos);
+  const ids = () => renderizacoes.at(-1).lista.map((r) => r.id).sort();
+  // Abre no dia mais recente: só os publicados nele (e o sem data de publicação), nenhum antigo.
+  assert.deepEqual(ids(), ["novo", "novo-vence", "sem-pub"]);
+  assert.match(calendario.html, /<strong>3<\/strong><span>Vencendo nos próximos 7 dias/);
+  assert.match(calendario.html, /1 vence hoje · 2 até 3 dias/);
+  elementos.get("bol-vencendo").click();
+  assert.deepEqual(ids(), ["antigo-5", "antigo-hoje", "novo-vence"]);
+  assert.match(calendario.html, /bol-vencendo selecionado/);
+  // Dia antigo: só o publicado nele, sem os de outros dias.
+  const diaAntigo = vm.runInContext(`bolChaveDia(${JSON.stringify(antigoVenceHoje.publicacao)})`, contexto);
+  assert.deepEqual(vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(diaAntigo)}).map((r) => r.id)`, contexto), ["antigo-hoje"]);
+  for (const visao of [iso(0), diaAntigo]) {
+    const lista = vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(visao)})`, contexto);
+    assert.ok(lista.every((r) => !r.publicacao || vm.runInContext(`bolChaveDia(${JSON.stringify(r.publicacao)})`, contexto) === visao));
+  }
 });
 
 test("datas sem horário mantêm o dia de publicação no fuso de Manaus", () => {
@@ -96,7 +127,7 @@ test("datas sem horário mantêm o dia de publicação no fuso de Manaus", () =>
     assert.equal(vm.runInContext('bolChaveDia("inválida")', contexto), null);
     assert.match(calendario.html, /data-dia="2026-09-11"[^>]*aria-label="11\/09\/2026:/);
     calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11").click();
-    assert.match(calendario.html, /Mostrando oportunidades de 11\/09\/2026/);
+    assert.match(calendario.html, /Mostrando os editais novos de 11\/09\/2026/);
   } finally {
     if (anterior === undefined) delete process.env.TZ;
     else process.env.TZ = anterior;
@@ -126,5 +157,5 @@ test("o calendário não posiciona edital sem data de publicação pela data de 
   const { contexto, renderizacoes } = criarCalendario(resultados);
   const dias = vm.runInContext("[...bolAgruparPorDia(bolResultadosCompletos).keys()]", contexto);
   assert.equal(dias.length, 0);
-  assert.equal(renderizacoes.at(-1).lista.length, 1, "o edital continua na lista geral");
+  assert.equal(renderizacoes.at(-1).lista.length, 0, "sem dia publicado nenhum, a visão do dia fica vazia");
 });

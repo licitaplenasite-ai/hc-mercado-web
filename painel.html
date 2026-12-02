@@ -1403,6 +1403,15 @@
     border-radius: 999px; cursor: pointer; font-size: 12px;
   }
   .bol-cal-filtro-ativo button:hover { border-color: var(--vermelho); color: var(--texto); }
+  .bol-vencendo {
+    display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 10px 14px; text-align: left;
+    background: var(--fundo-card, #fff); border: 1px solid var(--borda); border-left: 4px solid var(--laranja);
+    border-radius: 10px; cursor: pointer; color: var(--texto); font: inherit;
+  }
+  .bol-vencendo strong { font-size: 22px; }
+  .bol-vencendo small { display: block; color: var(--texto-fraco); font-size: 12px; }
+  .bol-vencendo.selecionado { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .bol-vencendo.selecionado small { color: inherit; }
   @media (max-width: 560px) {
     .bol-cal-dia { font-size: 11px; }
     .bol-cal-dia-badge { font-size: 9px; min-width: 14px; height: 14px; }
@@ -7183,7 +7192,7 @@
           <button class="btn-filtro-rapido" data-modo="todos">Todos (${resultados.length})</button>
           <button class="btn-filtro-rapido" data-modo="nao-lidos">Não lidos (${naoLidos})</button>
           <button class="btn-filtro-rapido" data-modo="favoritos">Favoritos</button>
-          <button class="btn-filtro-rapido" data-modo="vence-3">Vencem em 3 dias (${vencendo})</button>
+          ${opcoes.semVencendo ? "" : `<button class="btn-filtro-rapido" data-modo="vence-3">Vencem em 3 dias (${vencendo})</button>`}
           ${portais.length > 1 ? `<select class="boletim-filtro-portal" aria-label="Filtrar por portal da disputa"><option value="">Todos os portais</option>${portais.map((p) => `<option value="${escapeHtml(p)}"${p === portalFiltro ? " selected" : ""}>${escapeHtml(p)}</option>`).join("")}</select>` : ""}
         </div>
       </div>`;
@@ -7449,7 +7458,12 @@
   let bolResultadosCompletos = [];
   let bolMesReferencia = new Date();
   bolMesReferencia.setDate(1);
-  let bolDiaSelecionado = null; // "AAAA-MM-DD" ou null (= todos os dias)
+  // Visão do boletim: "AAAA-MM-DD" (só os editais novos daquele dia) ou BOL_VENCENDO (só os que vencem logo).
+  // null = ainda não escolhida: abre no dia mais recente. Dono, 02/12: o dia não mistura edital antigo que está
+  // vencendo; quem vence tem o cartão "Vencendo" à parte (a consulta traz também os abertos publicados antes).
+  let bolDiaSelecionado = null;
+  const BOL_VENCENDO = "vencendo";
+  const BOL_DIAS_VENCENDO = 7;
 
   const BOL_MESES_NOME = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const BOL_DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -7462,6 +7476,30 @@
     // Uma data civil sem horário não deve recuar um dia ao ser convertida de UTC.
     if (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  // Dia mais recente com edital publicado (abre nele). Sem data de publicação nenhuma: null.
+  function bolDiaMaisRecente(resultados) {
+    return resultados.map((r) => bolChaveDia(r.publicacao)).filter(Boolean).sort().at(-1) || null;
+  }
+
+  // Lista de uma visão. Edital sem data de publicação (algumas fontes extras) entra no dia mais recente: está no
+  // boletim de agora e não teria outro dia onde aparecer.
+  function bolListaDaVisao(resultados, visao, agora = Date.now()) {
+    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(r.encerramento, BOL_DIAS_VENCENDO, agora));
+    const maisRecente = bolDiaMaisRecente(resultados);
+    return resultados.filter((r) => {
+      const dia = bolChaveDia(r.publicacao);
+      return dia ? dia === visao : visao === maisRecente;
+    });
+  }
+
+  // Cartão "Vencendo": só editais abertos do filtro (o boletim já tirou os encerrados), hoje / 3 / 7 dias.
+  function montarCartaoVencendo(resultados, selecionado, agora = Date.now()) {
+    const ate = (dias) => resultados.filter((r) => venceEmAteDias(r.encerramento, dias, agora)).length;
+    return `<button type="button" class="bol-vencendo${selecionado ? " selecionado" : ""}" id="bol-vencendo" aria-pressed="${selecionado}">
+      <strong>${ate(BOL_DIAS_VENCENDO)}</strong><span>Vencendo nos próximos ${BOL_DIAS_VENCENDO} dias
+      <small>${ate(0)} vence hoje · ${ate(3)} até 3 dias · clique para ver só esses</small></span></button>`;
   }
 
   function bolAgruparPorDia(resultados) {
@@ -7492,7 +7530,7 @@
     });
     const lidos = porDiaEdicoes.size && typeof lerConjunto === "function" ? lerConjunto("lidos") : new Set();
     let algumConteudo = false;
-    let html = `<div class="bol-calendario">
+    let html = montarCartaoVencendo(resultados, diaSelecionado === BOL_VENCENDO) + `<div class="bol-calendario">
       <div class="bol-cal-grade">`;
     BOL_DIAS_SEMANA.forEach((d) => { html += `<div class="bol-cal-dia-semana">${d}</div>`; });
     for (let i = 0; i < primeiroDiaSemana; i++) html += `<div class="bol-cal-dia vazio"></div>`;
@@ -7520,11 +7558,12 @@
     }
     html += `</div>`;
     if (!algumConteudo) html += `<p class="bol-cal-sem-conteudo">Nenhum boletim nem edital publicado em ${BOL_MESES_NOME[mes]}.</p>`;
-    if (diaSelecionado) {
-      html += `<div class="bol-cal-filtro-ativo">Mostrando oportunidades de ${diaSelecionado.split("-").reverse().join("/")}<button type="button" id="bol-cal-limpar">Ver todos os dias ✕</button></div>`;
-    } else {
-      html += `<p class="bol-cal-legenda"><span class="bol-cal-edicao nova">Boletim</span> não lido <span class="bol-cal-edicao lida">✓ Boletim</span> lido · o número no dia conta os editais publicados nele; clique para ver só esses.</p>`;
+    if (diaSelecionado === BOL_VENCENDO) {
+      html += `<div class="bol-cal-filtro-ativo">Mostrando os editais que vencem nos próximos ${BOL_DIAS_VENCENDO} dias. Clique num dia para ver os editais novos dele.</div>`;
+    } else if (diaSelecionado) {
+      html += `<div class="bol-cal-filtro-ativo">Mostrando os editais novos de ${diaSelecionado.split("-").reverse().join("/")}</div>`;
     }
+    html += `<p class="bol-cal-legenda"><span class="bol-cal-edicao nova">Boletim</span> não lido <span class="bol-cal-edicao lida">✓ Boletim</span> lido · o número no dia conta os editais publicados nele; clique para ver só esses.</p>`;
     html += `</div>`;
     return html;
   }
@@ -7554,15 +7593,14 @@
       const edicao = (window.__bolEdicoesLista || []).find((e) => e.id === el.dataset.edicaoId);
       if (edicao && typeof window.__bolAbrirEdicao === "function") window.__bolAbrirEdicao(edicao);
     }));
-    const limpar = document.getElementById("bol-cal-limpar");
-    if (limpar) limpar.addEventListener("click", () => {
-      bolDiaSelecionado = null;
+    const vencendo = document.getElementById("bol-vencendo");
+    if (vencendo) vencendo.addEventListener("click", () => {
+      bolDiaSelecionado = BOL_VENCENDO;
       aoMudar();
     });
     alvoCalendario.querySelectorAll(".bol-cal-dia[data-dia]").forEach((el) => {
       el.addEventListener("click", () => {
-        const chave = el.dataset.dia;
-        bolDiaSelecionado = bolDiaSelecionado === chave ? null : chave;
+        bolDiaSelecionado = el.dataset.dia;
         aoMudar();
       });
     });
@@ -7591,15 +7629,16 @@
     };
     window.__bolRedesenharCalendario = desenharCalendario;
     const desenhar = () => {
+      if (!bolDiaSelecionado) bolDiaSelecionado = bolDiaMaisRecente(bolResultadosCompletos);
       desenharCalendario();
-      const listaFiltrada = bolDiaSelecionado
-        ? bolResultadosCompletos.filter((r) => bolChaveDia(r.publicacao) === bolDiaSelecionado)
-        : bolResultadosCompletos;
+      const listaFiltrada = bolDiaSelecionado ? bolListaDaVisao(bolResultadosCompletos, bolDiaSelecionado) : [];
+      const vazio = bolDiaSelecionado === BOL_VENCENDO
+        ? `Nenhum edital do seu filtro vence nos próximos ${BOL_DIAS_VENCENDO} dias.`
+        : "Nenhum edital novo publicado nesse dia.";
       const avisoComContagem = listaFiltrada.length === 0 && bolDiaSelecionado
-        ? avisoHtml + '<div class="aviso">Nenhuma oportunidade publicada nesse dia especificamente (pode haver oportunidades sem data de publicação informada, que não aparecem no calendário).</div>'
-        : avisoHtml;
-      // Boletim em ordem de prazo: o que vence antes aparece primeiro (encerrados no fim).
-      renderizarPainelBoletim(alvoLista, listaFiltrada, avisoComContagem, { porPrazo: true });
+        ? avisoHtml + `<div class="aviso">${vazio}</div>` : avisoHtml;
+      // Os contadores do painel contam esta lista; o filtro "Vencem em 3 dias" sai (o cartão Vencendo faz esse papel).
+      renderizarPainelBoletim(alvoLista, listaFiltrada, avisoComContagem, { porPrazo: true, semVencendo: true });
     };
     desenhar();
   }
