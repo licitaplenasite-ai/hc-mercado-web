@@ -10,6 +10,7 @@ async function comFetch(responder, fn) {
     const u = new URL(url);
     if (u.pathname === "/auth/v1/user") return op.headers.Authorization === "Bearer TOKEN-U" ? Response.json({ id: U }) : new Response("{}", { status: 401 });
     if (u.pathname === "/rest/v1/clientes") return Response.json([{ status: "aprovado" }]);
+    if (u.pathname === "/rest/v1/rpc/cliente_com_acesso") return Response.json(true);
     chamadas.push(u);
     return responder(u);
   };

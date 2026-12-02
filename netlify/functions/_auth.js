@@ -164,6 +164,25 @@ async function exigirClienteAprovado(event, userId) {
   }
 }
 
+// Teste ou plano vencido (cliente_com_acesso, supabase/acesso_por_plano_20261202.sql: aprovado E plano não bloqueado,
+// ou admin) não usa os proxies do governo; é a mesma regra da RLS da base de mercado (auditoria 02/12, M1). Lê com o
+// token do próprio usuário. Função ainda não aplicada no banco (404) libera, como consumirUsoPlano; outra falha fecha.
+async function exigirPlanoComAcesso(event) {
+  const auth = event.headers?.authorization || event.headers?.Authorization || "";
+  const indisponivel = { ok: false, status: 503, erro: "Não foi possível conferir seu plano agora. Tente novamente em instantes." };
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cliente_com_acesso`, {
+      method: "POST", body: "{}", signal: globalThis.AbortSignal.timeout(8000),
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: auth, "Content-Type": "application/json" },
+    });
+    if (resp.status === 404) return { ok: true };
+    if (!resp.ok) return indisponivel;
+    return (await resp.json()) === true ? { ok: true } : { ok: false, status: 403, erro: ERRO_TESTE_ENCERRADO };
+  } catch {
+    return indisponivel;
+  }
+}
+
 // Login + cadastro aprovado numa chamada só (o que todo endpoint de ferramenta precisa).
 async function exigirUsuarioAprovado(event) {
   const usuario = await exigirUsuarioLogado(event);
@@ -254,19 +273,21 @@ async function limitarContaPorMinuto(userId, nomeFuncao, limite = LIMITE_POR_MIN
   return contagem > limite ? { ok: false, status: 429, erro: ERRO_POR_MINUTO } : { ok: true };
 }
 
-// Login aprovado + teto por minuto da conta + o teto diário por IP que já existia: o que os proxies do governo
+// Login aprovado + plano/teste no prazo + teto por minuto da conta + o teto diário por IP que já existia: o que os proxies do governo
 // exigem desde 20/11 (antes eram públicos).
 // Medido 23/11: cada ida ao Supabase custa ~0,25 s e eram 4 em série antes de cada consulta ao portal.
 // Depois do login (sem login nada é contado), cadastro, ritmo e IP saem juntos: 2 etapas em vez de 4.
 async function exigirAprovadoComLimite(event, nomeFuncao) {
   const usuario = await exigirUsuarioLogado(event);
   if (!usuario.ok) return usuario;
-  const [cadastro, ritmo, rede] = await Promise.all([
+  const [cadastro, plano, ritmo, rede] = await Promise.all([
     exigirClienteAprovado(event, usuario.userId),
+    exigirPlanoComAcesso(event),
     limitarContaPorMinuto(usuario.userId, nomeFuncao, LIMITE_PROXY_POR_MINUTO_CONTA),
     limitarPorIp(event, nomeFuncao),
   ]);
   if (!cadastro.ok) return cadastro;
+  if (!plano.ok) return plano;
   if (!ritmo.ok) return ritmo;
   return rede.ok ? usuario : rede;
 }

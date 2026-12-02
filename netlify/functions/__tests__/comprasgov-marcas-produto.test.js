@@ -292,6 +292,7 @@ test("pré-consulta do robô: responde da tabela sem ir à fonte, com a data; ve
     const u = String(url);
     if (u.includes("/auth/v1/user")) return Response.json({ id: "00000000-0000-4000-8000-000000000001" });
     if (u.includes("/rest/v1/clientes?")) return Response.json([{ status: "aprovado" }]);
+    if (u.includes("/rest/v1/rpc/cliente_com_acesso")) return Response.json(true);
     if (u.includes("/rest/v1/cache_consultas_publicas?")) {
       chamadas.push("tabela");
       assert.equal(op.headers.Authorization, "Bearer teste", "lê com a sessão do usuário (RLS), não com a chave de serviço");

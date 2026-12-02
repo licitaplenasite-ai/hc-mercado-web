@@ -262,7 +262,7 @@ test('limitarPorIp com teto por minuto: 429 com mensagem curta antes do teto do 
   }
 });
 
-test('exigirAprovadoComLimite: sem token 401, pendente 403, aprovado acima do ritmo 429', async () => {
+test('exigirAprovadoComLimite: sem token 401, pendente 403, aprovado acima do ritmo 429, teste vencido 403', async () => {
   const { exigirAprovadoComLimite } = require('../_auth');
   const { comLogin, logado } = require('./fixtures/login-aprovado');
   const fetchAnterior = global.fetch, chaveAnterior = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -276,13 +276,23 @@ test('exigirAprovadoComLimite: sem token 401, pendente 403, aprovado acima do ri
     assert.equal((await exigirAprovadoComLimite(logado(), 'pncp-proxy')).status, 429);
     global.fetch = comLogin(async () => Response.json(300));
     assert.equal((await exigirAprovadoComLimite(logado(), 'pncp-proxy')).ok, true);
+    // Teste ou plano vencido (M1, auditoria 02/12): 403 com a mensagem que a tela já mostra.
+    global.fetch = comLogin(async () => Response.json(1), 'aprovado', false);
+    const vencido = await exigirAprovadoComLimite(logado(), 'pncp-proxy');
+    assert.equal(vencido.status, 403);
+    assert.match(vencido.erro, /teste grátis terminou/);
+    // SQL ainda não aplicado (rpc 404): libera; outra falha da rpc fecha com 503.
+    global.fetch = async (url, op) => String(url).endsWith('/rpc/cliente_com_acesso') ? new Response('{}', { status: 404 }) : comLogin(async () => Response.json(1))(url, op);
+    assert.equal((await exigirAprovadoComLimite(logado(), 'pncp-proxy')).ok, true);
+    global.fetch = async (url, op) => String(url).endsWith('/rpc/cliente_com_acesso') ? new Response('{}', { status: 500 }) : comLogin(async () => Response.json(1))(url, op);
+    assert.equal((await exigirAprovadoComLimite(logado(), 'pncp-proxy')).status, 503);
   } finally {
     global.fetch = fetchAnterior;
     if (chaveAnterior === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = chaveAnterior;
   }
 });
 
-test('exigirAprovadoComLimite: depois do login, cadastro, ritmo e IP vão juntos (2 etapas, não 4)', async () => {
+test('exigirAprovadoComLimite: depois do login, cadastro, plano, ritmo e IP vão juntos (2 etapas, não 5)', async () => {
   const { exigirAprovadoComLimite } = require('../_auth');
   const fetchAnterior = global.fetch, chaveAnterior = process.env.SUPABASE_SERVICE_ROLE_KEY;
   let abertas = 0, maximo = 0;
@@ -295,11 +305,12 @@ test('exigirAprovadoComLimite: depois do login, cadastro, ritmo e IP vão juntos
       const u = String(url);
       if (u.includes('/auth/v1/user')) return Response.json({ id: '00000000-0000-4000-8000-000000000001' });
       if (u.includes('/rest/v1/clientes?')) return Response.json([{ status: 'aprovado' }]);
+      if (u.includes('/rpc/cliente_com_acesso')) return Response.json(true);
       return Response.json(1);
     };
     const evento = { headers: { authorization: 'Bearer teste', 'x-nf-client-connection-ip': '203.0.113.5' } };
     assert.equal((await exigirAprovadoComLimite(evento, 'pncp-proxy')).ok, true);
-    assert.equal(maximo, 3);
+    assert.equal(maximo, 4);
   } finally {
     global.fetch = fetchAnterior;
     if (chaveAnterior === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = chaveAnterior;
