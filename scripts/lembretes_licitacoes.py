@@ -6,6 +6,8 @@
 # Envio: ZeptoMail (ZEPTOMAIL_TOKEN, o mesmo do site); sem o token cai no Gmail SMTP do boletim.
 # Tambem envia o aviso "Mudou algo no edital?" (operacao_monitor_mudancas, gravadas por scripts/monitor_processos.js),
 # um e-mail por processo para quem cadastrou o processo, com a mesma reserva antes de enviar.
+# Modo vigia: LEMBRETES_SO_MUDANCAS=1 so manda o e-mail das mudancas/chat; VIGIA_PAREI_MOTIVO (+ VIGIA_PAREI_USUARIOS,
+# uuids separados por virgula) so avisa que o vigia do chat parou (scripts/chat_portais.js).
 # Local/teste: LEMBRETES_SO_REGISTRAR=1 nao envia nem marca nada, so registra no log;
 # SUPABASE_URL aponta para o banco de teste (o padrao e producao).
 import os
@@ -322,7 +324,7 @@ def marcar_como_enviado(lembrete_id, enviado=True):
 def carregar_mudancas_pendentes():
     return _requisicao_supabase(
         "/rest/v1/operacao_monitor_mudancas?alerta=eq.true&avisado_em=is.null&order=detectado_em.asc&limit=500"
-        "&select=id,processo_id,empresa_id,tipo,resumo,detectado_em,operacao_processos(objeto,numero,criado_por)"
+        "&select=id,processo_id,empresa_id,tipo,resumo,detalhe,detectado_em,operacao_processos(objeto,numero,orgao,criado_por)"
     ) or []
 
 
@@ -356,30 +358,54 @@ def _mudanca_recente(m, agora):
     return agora - detectado <= timedelta(hours=AVISO_MUDANCA_MAX_HORAS)
 
 
+def _link_do_portal(mudancas):
+    # Só link https do próprio chat lido pelo robô (detalhe.link gravado por scripts/chat_portais.js).
+    for m in mudancas:
+        link = str(((m.get("detalhe") or {}).get("link")) or "")
+        if link.startswith("https://"):
+            return link
+    return ""
+
+
+def assunto_das_mudancas(processo, mudancas):
+    processo = processo or {}
+    if all(m.get("tipo") == "chat" for m in mudancas):
+        quem = " / ".join(x for x in (processo.get("orgao"), processo.get("numero")) if x) or processo.get("objeto") or "licitação"
+        return "\U0001F4AC Pregoeiro escreveu no chat \u2014 " + quem[:90]
+    return "Mudou algo no edital: " + (processo.get("objeto") or "licitação")[:80]
+
+
 def montar_corpo_mudancas(nome_destinatario, processo, empresa_id, processo_id, mudancas):
     objeto = (processo or {}).get("objeto") or "Licitação"
     numero = (processo or {}).get("numero") or ""
     link = SITE_URL + "/sistema?empresa=" + urllib.parse.quote(empresa_id or "") + "&processo=" + urllib.parse.quote(processo_id or "")
+    chat = all(m.get("tipo") == "chat" for m in mudancas)
+    link_portal = _link_do_portal(mudancas) if chat else ""
+    intro = ("O pregoeiro escreveu no chat de um pregão que você acompanha:" if chat
+             else "Mudou algo no edital de um processo que você acompanha:")
     tem_esclarecimento = any(m.get("tipo") in ("esclarecimento", "impugnacao") for m in mudancas)
     linhas = [(m.get("resumo") or "").strip() for m in mudancas]
     texto = (
         "Olá, " + nome_destinatario + "!\n\n"
-        "Mudou algo no edital de um processo que você acompanha:\n"
+        + intro + "\n"
         "- " + objeto + ((" (" + numero + ")") if numero else "") + "\n\n"
         + "".join("  - " + linha + "\n" for linha in linhas)
         + ("\n" + AVISO_ESCLARECIMENTO + "\n" if tem_esclarecimento else "")
+        + ("\nAbrir o chat no portal: " + link_portal + "\n" if link_portal else "")
         + "\nAbrir o processo: " + link + "\n"
     )
     itens = "".join('<li style="margin:0 0 6px 0;">' + html.escape(linha) + "</li>" for linha in linhas)
     corpo = (
         email_paragrafo("Olá, " + html.escape(nome_destinatario) + "!")
-        + email_paragrafo("Mudou algo no edital de um processo que você acompanha:")
+        + email_paragrafo(html.escape(intro))
         + email_destaque("<strong>" + html.escape(objeto) + "</strong>" + ((" (" + html.escape(numero) + ")") if numero else "")
                          + '<ul style="margin:10px 0 0 0;padding:0 0 0 18px;">' + itens + "</ul>")
         + (email_paragrafo("<strong>" + html.escape(AVISO_ESCLARECIMENTO) + "</strong>") if tem_esclarecimento else "")
+        + (email_botao(link_portal, "Abrir o chat no portal") if link_portal else "")
         + email_botao(link, "Abrir o processo no LicitaPlena")
     )
-    html_corpo = moldura_email("Monitor do edital", "Mudou algo no edital", corpo,
+    html_corpo = moldura_email("Chat do pregoeiro" if chat else "Monitor do edital",
+                               "Pregoeiro escreveu no chat" if chat else "Mudou algo no edital", corpo,
                                "Você recebe este aviso porque cadastrou este processo no LicitaPlena.")
     return texto, html_corpo
 
@@ -390,12 +416,13 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
     velhas = [m["id"] for m in pendentes if not _mudanca_recente(m, agora)]
     if velhas and not so_registrar:
         reservar_mudancas(velhas)  # fecha sem enviar
+    # Mensagem do chat sai em e-mail próprio (assunto do pregoeiro); o resto do processo, no e-mail do edital.
     por_processo = {}
     for m in pendentes:
         if m["id"] not in velhas:
-            por_processo.setdefault(m["processo_id"], []).append(m)
+            por_processo.setdefault((m["processo_id"], m.get("tipo") == "chat"), []).append(m)
     enviados = 0
-    for processo_id, mudancas in por_processo.items():
+    for (processo_id, _chat), mudancas in por_processo.items():
         processo = mudancas[0].get("operacao_processos") or {}
         cliente = buscar_cliente(processo["criado_por"]) if processo.get("criado_por") else None
         email = (cliente or {}).get("email")
@@ -417,7 +444,7 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
             continue
         texto, html_corpo = montar_corpo_mudancas(nome, processo, mudancas[0].get("empresa_id"), processo_id, mudancas)
         try:
-            enviar_mensagem(email, nome, "Mudou algo no edital: " + (processo.get("objeto") or "licitação")[:80], texto, html_corpo)
+            enviar_mensagem(email, nome, assunto_das_mudancas(processo, mudancas), texto, html_corpo)
             enviados += 1
             log("Aviso de mudança enviado para " + email + " (processo " + processo_id + ", " + str(len(mudancas)) + " mudança(s)).")
         except Exception as e:
@@ -429,7 +456,49 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
     return enviados
 
 
+# ---------- Vigia do chat parou (scripts/chat_portais.js) ----------
+
+def avisar_vigia_parou(motivo, usuarios, agora=None):
+    # Quem cadastrou os pregões vigiados + a equipe: ninguém pode achar que está coberto quando não está.
+    agora = agora or datetime.now(timezone.utc)
+    quando = agora.astimezone(BRASILIA).strftime("%d/%m/%Y às %H:%M")
+    destinos = {}
+    for u in usuarios:
+        cliente = buscar_cliente(u) or {}
+        if cliente.get("email"):
+            destinos[cliente["email"].lower()] = cliente.get("empresa") or cliente.get("nome") or "Cliente"
+    destinos.setdefault(RESPONDER_PARA, "Equipe LicitaPlena")
+    aviso = ("A partir de agora, mensagens do pregoeiro NÃO chegam no celular nem no e-mail. "
+             "Acompanhe o chat direto no portal ou peça à equipe para ligar o vigia de novo.")
+    enviados = 0
+    for email, nome in destinos.items():
+        texto = ("Olá, " + nome + "!\n\nParei de vigiar o chat do pregoeiro em " + quando + " (Brasília).\n"
+                 "Motivo: " + motivo + "\n\n" + aviso + "\n")
+        corpo = (email_paragrafo("Olá, " + html.escape(nome) + "!")
+                 + email_paragrafo("Parei de vigiar o chat do pregoeiro em <strong>" + quando + "</strong> (Brasília).")
+                 + email_destaque("Motivo: " + html.escape(motivo))
+                 + email_paragrafo("<strong>" + html.escape(aviso) + "</strong>"))
+        html_corpo = moldura_email("Vigia do chat", "Parei de vigiar o chat", corpo,
+                                   "Você recebe este aviso porque acompanha um pregão vigiado pelo LicitaPlena.")
+        try:
+            enviar_mensagem(email, nome, "\u26A0\uFE0F Parei de vigiar o chat do pregoeiro", texto, html_corpo)
+            enviados += 1
+        except Exception as e:
+            log("ERRO ao avisar que o vigia parou (" + email + "): " + str(e))
+    log("Aviso de vigia parado enviado a " + str(enviados) + " endereço(s).")
+    return enviados
+
+
 def main():
+    motivo_parada = os.environ.get("VIGIA_PAREI_MOTIVO")
+    if motivo_parada:
+        usuarios = [u for u in os.environ.get("VIGIA_PAREI_USUARIOS", "").split(",") if re.fullmatch(r"[0-9a-fA-F-]{36}", u)]
+        avisar_vigia_parou(motivo_parada[:300], usuarios)
+        return
+    if os.environ.get("LEMBRETES_SO_MUDANCAS") == "1":
+        # Modo vigia (a cada 3 min): só o e-mail das mudanças e do chat; os lembretes de prazo ficam com a rodada de hora em hora.
+        log("=== Mudanças de edital/chat: " + str(avisar_mudancas_edital()) + " aviso(s) enviado(s) ===")
+        return
     log("=== Verificando lembretes de licitação pendentes ===")
     so_registrar = os.environ.get("LEMBRETES_SO_REGISTRAR") == "1"
     agora = datetime.now(timezone.utc)

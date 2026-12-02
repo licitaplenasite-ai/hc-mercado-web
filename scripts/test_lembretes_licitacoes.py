@@ -133,6 +133,38 @@ def test_corpo_das_mudancas_escapa_html_e_so_avisa_regra_com_esclarecimento():
     assert "/sistema?empresa=E1&processo=P1" in texto
 
 
+def test_mensagem_do_chat_sai_em_email_proprio_com_assunto_do_pregoeiro():
+    proc = dict(PROC, orgao="Prefeitura de Fernando Pedroza")
+    chat = dict(_mudanca("c1", tipo="chat"), operacao_processos=proc, resumo='Mensagem no chat do pregão: "Convoco a empresa"',
+                detalhe={"autor": "Pregoeiro", "link": "https://www.portaldecompraspublicas.com.br/processos/RN/x/RPE-1-2026-1"})
+    edital = dict(_mudanca("m1"), operacao_processos=proc)
+    n, ch = _avisar([edital, chat], ganhas={"m1", "c1"})
+    envios = [c for c in ch if c[0] == "enviar"]
+    assert n == 2 and len(envios) == 2
+    assert envios[0][1].startswith("Mudou algo no edital")
+    assunto, texto = envios[1][1], envios[1][2]
+    assert assunto == "\U0001F4AC Pregoeiro escreveu no chat — Prefeitura de Fernando Pedroza / 90102/2025"
+    assert "Convoco a empresa" in texto and "Abrir o chat no portal: https://www.portaldecompraspublicas.com.br/" in texto
+    assert "Mudou algo" not in texto
+
+
+def test_assunto_do_chat_sem_orgao_usa_objeto_e_ignora_link_que_nao_e_https():
+    m = {"tipo": "chat", "detalhe": {"link": "javascript:alert(1)"}}
+    assert lic.assunto_das_mudancas({"objeto": "Café"}, [m]).endswith("— Café")
+    texto, _ = lic.montar_corpo_mudancas("A", {"objeto": "Café"}, "E1", "P1", [dict(m, resumo="oi")])
+    assert "javascript" not in texto and "Abrir o chat no portal" not in texto
+
+
+def test_vigia_parou_avisa_quem_cadastrou_e_a_equipe():
+    enviados = []
+    with patch.multiple(lic, buscar_cliente=lambda _id: {"email": "Dono@x.com", "nome": "Dono"},
+                        enviar_mensagem=lambda email, nome, assunto, texto, h: enviados.append((email, assunto, texto))):
+        n = lic.avisar_vigia_parou("acabou o tempo (350 min)", ["U1"], agora=AGORA)
+    assert n == 2
+    assert [e[0] for e in enviados] == ["dono@x.com", lic.RESPONDER_PARA]
+    assert all("Parei de vigiar" in e[1] and "acabou o tempo" in e[2] and "NÃO chegam" in e[2] for e in enviados)
+
+
 # ---- Remetentes do ZeptoMail por tipo; respostas vão ao dono ----
 import io
 import json as _json
