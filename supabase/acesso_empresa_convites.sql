@@ -241,7 +241,7 @@ create or replace function public.criar_convite_empresa_operacao(
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_convite public.operacao_convites_empresa; v_org uuid;
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   if p_email is null or p_email !~* '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then raise exception 'E-mail inválido'; end if;
   if length(trim(coalesce(p_nome,''))) < 2 then raise exception 'Informe o nome da pessoa'; end if;
   select e.organizacao_id into v_org from public.operacao_empresas e
@@ -287,7 +287,7 @@ create or replace function public.listar_empresas_convite_operacao()
 returns table(id uuid, razao_social text, cnpj text)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   return query select e.id, e.razao_social, e.cnpj from public.operacao_empresas e
     where e.ativo = true order by e.razao_social;
 end;
@@ -297,7 +297,7 @@ returns table(id uuid, email text, nome text, empresa text, expira_em timestampt
   aceito_em timestamptz, revogado_em timestamptz)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   return query select c.id, c.email, c.nome, e.razao_social, c.expira_em, c.aceito_em, c.revogado_em
     from public.operacao_convites_empresa c join public.operacao_empresas e on e.id = c.empresa_id
     order by c.criado_em desc limit 100;
@@ -306,7 +306,7 @@ $$;
 create or replace function public.revogar_convite_empresa_operacao(p_convite_id uuid)
 returns boolean language plpgsql security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   update public.operacao_convites_empresa set revogado_em = now()
     where id = p_convite_id and aceito_em is null and revogado_em is null;
   return found;
@@ -316,7 +316,7 @@ create or replace function public.listar_acessos_empresa_operacao()
 returns table(usuario_id uuid, email text, nome text, empresa text, empresa_id uuid)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   return query select m.usuario_id, u.email::text, c.nome, e.razao_social, e.id
     from public.operacao_membros m join public.operacao_empresas e on e.id = m.empresa_id
     join auth.users u on u.id = m.usuario_id
@@ -327,7 +327,7 @@ $$;
 create or replace function public.revogar_acesso_empresa_operacao(p_usuario_id uuid)
 returns boolean language plpgsql security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then raise exception 'Acesso restrito ao proprietário administrativo'; end if;
   delete from public.operacao_membros where usuario_id = p_usuario_id and empresa_id is not null;
   if not found then return false; end if;
   -- Além da RLS, a guarda de login do site rejeita a conta imediatamente.

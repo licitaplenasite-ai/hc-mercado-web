@@ -48,7 +48,7 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   v_limite integer;
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then
     raise exception 'Apenas o proprietário administrativo pode configurar cotas';
   end if;
   if public.eh_owner_admin_operacao(p_usuario_id) then
@@ -65,7 +65,7 @@ create or replace function public.configurar_limite_cnpjs_cliente(p_usuario_id u
 returns integer
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.eh_owner_admin_operacao(auth.uid()) then
+  if not (public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2') then
     raise exception 'Apenas o proprietário administrativo pode configurar cotas';
   end if;
   if p_limite is null or p_limite not between 1 and 3 then

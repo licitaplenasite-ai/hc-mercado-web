@@ -21,7 +21,7 @@ language plpgsql stable security definer set search_path = public as $$
 declare v boolean := false;
 begin
   if auth.uid() is null then return false; end if;
-  if public.eh_owner_admin_operacao(auth.uid()) then return true; end if;
+  if public.eh_owner_admin_operacao(auth.uid()) and coalesce(auth.jwt() ->> 'aal', '') = 'aal2' then return true; end if;
   if to_regprocedure('public.admin_tem_permissao(text)') is not null then
     execute $q$select public.admin_tem_permissao('aprovar_cadastros') and coalesce(auth.jwt() ->> 'aal', '') = 'aal2'$q$ into v;
   end if;
