@@ -550,3 +550,49 @@ test("PNCP ao vivo: respeita o orçamento e tenta de novo no 429 com espera", as
   assert.equal(r.puladas, 4 + 2 + 4 + 4 - 4, "o resto das 14 tarefas ficou de fora");
   assert.match(V.urlBusca({ termo: "lenha", tipo: "edital", status: "recebendo_proposta", uf: "SC" }), /^https:\/\/pncp\.gov\.br\/api\/search\/\?q=lenha&tipos_documento=edital&ordenacao=-data&pagina=1&tam_pagina=100&status=recebendo_proposta&ufs=SC$/);
 });
+
+// ---------- Revisão de 758056e ----------
+test("PNCP ao vivo: prazo total de 25 s; o que não começou fica de fora e conta como pulado", async () => {
+  const filtro = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM", "PA"] });
+  let agora = 0, chamadas = 0;
+  const fetchImpl = async () => { chamadas += 1; agora += 13000; return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) }; };
+  const r = await V.buscarPncpVivo({ filtro, corte: "2025-12-01", fetchImpl, orcamento: V.criarOrcamento(45, 0), relogio: () => agora });
+  assert.equal(V.PRAZO_TOTAL_MS, 25000);
+  assert.ok(chamadas < 7, `parou no prazo (${chamadas} chamadas de 7 tarefas)`);
+  assert.equal(r.fora_do_prazo, 7 - chamadas);
+  assert.equal(r.puladas, r.fora_do_prazo);
+});
+
+test("contexto da IA: soma das UFs não vira 'Brasil'; contagem do PNCP vai à parte e não é dinheiro", () => {
+  const f = D.validarPedido({ cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] });
+  const { resumo } = D.montarResumo({ filtro: f, agora: AGORA, brutos: { contratos: [contrato(1)] } });
+  resumo.pncp_brasil = { contratos_por_termo: { caldeira: 4321 } };
+  const m = D.mensagensIA("leitura", resumo, {});
+  const dados = JSON.parse(m[1].content.split("<<<DADOS_DO_LEVANTAMENTO>>>\n")[1].split("\n<<<FIM_DOS_DADOS>>>")[0]);
+  assert.equal(dados.contratos_brasil, undefined);
+  assert.deepEqual(dados.contratos_ufs_consultadas.ufs, ["AM"]);
+  assert.deepEqual(dados.pncp_brasil.contratos_por_termo, { caldeira: 4321 });
+  assert.match(m[0].content, /nunca chame de "Brasil"/);
+  assert.equal(D.validarValoresIA("O PNCP lista 4.321 contratos com caldeira; nas UFs, R$ 100 mil.", resumo).ok, true);
+  assert.equal(D.validarValoresIA("O Brasil tem R$ 4.321.", resumo).ok, false, "contagem citada como reais é recusada");
+});
+
+test("atas: a mesma ata da base e da busca ao vivo aparece uma vez na lista e na planilha", async () => {
+  const fetchImpl = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+    if (/rpc\/diagnostico_prospeccao/.test(u)) return { ok: true, status: 200, json: async () => [{ id: "ata:base-1", uf: "AM", orgao_cnpj: "04312401000101", orgao_nome: "Órgão A", objeto: "Caldeira", data_ref: "2027-01-01", valor_total: 10, link: "https://pncp.gov.br/app/atas/04312401000101/2026/000012/1" }] };
+    if (/api\/search/.test(u) && /tipos_documento=ata/.test(u)) return { ok: true, status: 200, json: async () => ({ total: 2, items: [
+      { numero_controle_pncp: "04312401000101-1-000012/2026-000001", item_url: "/atas/04312401000101/2026/12/1", description: "Caldeira", uf: "AM", orgao_nome: "Órgão A", data_fim_vigencia: "2027-01-01" },
+      { numero_controle_pncp: "04312401000101-1-000013/2026-000001", item_url: "/atas/04312401000101/2026/13/1", description: "Caldeira nova", uf: "AM", orgao_nome: "Órgão A", data_fim_vigencia: "2027-02-01" },
+    ] }) };
+    return { ok: true, status: 200, json: async () => (/api\/search/.test(u) ? { items: [], total: 0 } : []), headers: { get: () => "0-0/0" } };
+  };
+  const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  const j = JSON.parse(r.body);
+  assert.equal(j.resumo.atas_foco, 2);
+  assert.equal(j.linhas.atas.length, 2, "planilha sem a ata repetida");
+  assert.equal(j.resumo.atas_lista.length, 2, "lista sem a ata repetida");
+  assert.deepEqual(j.linhas.atas.map((l) => l[10]).sort(), ["base", "pncp_ao_vivo"]);
+  assert.equal(D.chaveAta({ link: "https://pncp.gov.br/app/atas/04312401000101/2026/000012/1" }), D.chaveAta({ link: "https://pncp.gov.br/app/atas/04312401000101/2026/12/1" }));
+});

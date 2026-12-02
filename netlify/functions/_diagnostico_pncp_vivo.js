@@ -16,6 +16,8 @@ const ESPERAS_429_MS = [600, 1800];
 const POR_PAGINA = 100;
 const EM_PARALELO = 4;
 const ORIGEM = "pncp_ao_vivo";
+// Prazo total da fase ao vivo: chamada que não começou até lá fica de fora (e o total vira piso, "pelo menos").
+const PRAZO_TOTAL_MS = 25000;
 
 const digitos = (v) => String(v ?? "").replace(/\D/g, "");
 const dia = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v || "")) ? String(v).slice(0, 10) : null);
@@ -71,7 +73,8 @@ async function buscar(url, { fetchImpl, orcamento, esperar = dormir }) {
   }
 }
 
-async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar }) {
+async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar, prazoMs = PRAZO_TOTAL_MS, relogio = Date.now }) {
+  const limite = relogio() + prazoMs;
   const termos = filtro.termos, ufs = filtro.ufs;
   const tarefas = [];
   const add = (t) => tarefas.push(t);
@@ -81,9 +84,10 @@ async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar }) 
   for (const uf of ufs) for (const termo of termos) add({ tipo: "ata", status: "vigente", uf, termo });
 
   // incompletos: UF|termo cuja janela não coube nas páginas lidas (o número vira piso, "pelo menos").
-  const saida = { contratos: [], editais: [], atas: [], total_brasil: {}, por_uf: {}, feitas: 0, falhas: 0, puladas: 0, segunda_pagina: [],
+  const saida = { contratos: [], editais: [], atas: [], total_brasil: {}, por_uf: {}, feitas: 0, falhas: 0, puladas: 0, fora_do_prazo: 0, segunda_pagina: [],
     incompletos: { contrato: new Set(), edital: new Set() } };
   const executar = async (t) => {
+    if (relogio() >= limite) { saida.puladas += 1; saida.fora_do_prazo += 1; return; }
     const r = await buscar(urlBusca({ ...t, tamanho: t.contagem ? 1 : POR_PAGINA }), { fetchImpl, orcamento, esperar });
     if (r.sem_orcamento) { saida.puladas += 1; return; }
     if (r.erro) { saida.falhas += 1; console.warn(`diagnostico-mercado: PNCP ao vivo ${t.tipo}/${t.uf || "BR"}: ${r.erro}`); return; }
@@ -113,12 +117,14 @@ async function buscarPncpVivo({ filtro, corte, fetchImpl, orcamento, esperar }) 
 }
 
 // Junta base + ao vivo sem repetir (a linha da base fica; a do PNCP só entra se faltava). Marca a origem de cada uma.
+// chave: nome do campo ou função (atas: cnpj/ano/seq do link do PNCP, ver chaveAta em _diagnostico_mercado.js).
 function unirComOrigem(chave, base, vivo) {
   const m = new Map();
-  for (const l of base || []) m.set(l[chave] || `base-${m.size}`, { ...l, origem: l.origem || "base" });
+  const k = typeof chave === "function" ? chave : (l) => l[chave];
+  for (const l of base || []) m.set(k(l) || `base-${m.size}`, { ...l, origem: l.origem || "base" });
   let novas = 0;
-  for (const l of vivo || []) { const k = l[chave]; if (k && !m.has(k)) { m.set(k, l); novas += 1; } }
+  for (const l of vivo || []) { const c = k(l); if (c && !m.has(c)) { m.set(c, l); novas += 1; } }
   return { linhas: [...m.values()], novas };
 }
 
-module.exports = { buscarPncpVivo, criarOrcamento, unirComOrigem, urlBusca, contratoDaBusca, editalDaBusca, ataDaBusca, USER_AGENT_NAVEGADOR, ORIGEM };
+module.exports = { PRAZO_TOTAL_MS, buscarPncpVivo, criarOrcamento, unirComOrigem, urlBusca, contratoDaBusca, editalDaBusca, ataDaBusca, USER_AGENT_NAVEGADOR, ORIGEM };

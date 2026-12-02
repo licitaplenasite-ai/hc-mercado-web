@@ -172,10 +172,11 @@ async function gerar(filtro, { chave, fetchImpl: fetchBase, agora = Date.now(), 
   const vivo = await V.buscarPncpVivo({ filtro, corte: q.corte, fetchImpl: fetchBase, orcamento, esperar });
   const ct = V.unirComOrigem("numero_controle_pncp", ctBase, vivo.contratos);
   const ed = V.unirComOrigem("chave", edBase, vivo.editais);
-  const at = V.unirComOrigem("id", unir("id", atasBr, atasFoco), vivo.atas);
+  const at = V.unirComOrigem(D.chaveAta, V.unirComOrigem(D.chaveAta, atasBr, atasFoco).linhas, vivo.atas);
   const incompletos = [...vivo.incompletos.contrato].map((k) => k.replace("|", " / "));
   if (incompletos.length) avisos.push(`PNCP ao vivo: ${incompletos.slice(0, 6).join("; ")} têm mais contratos nos ${filtro.meses} meses do que as páginas lidas; o total é piso ("pelo menos").`);
   // Consulta pulada pelo limite ou página que não coube: os totais são piso.
+  if (vivo.fora_do_prazo) avisos.push(`PNCP ao vivo: ${vivo.fora_do_prazo} consulta(s) ficaram de fora pelo prazo de ${V.PRAZO_TOTAL_MS / 1000} s; os totais são piso.`);
   const parcial = { contratos: incompletos.length > 0 || vivo.puladas > 0 || vivo.falhas > 0, editais: vivo.incompletos.edital.size > 0 || vivo.puladas > 0 || vivo.falhas > 0 };
 
   const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
