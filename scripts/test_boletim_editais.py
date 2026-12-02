@@ -231,7 +231,7 @@ def test_modo_somente_email_manda_so_para_ele_e_nao_grava_nada(monkeypatch):
     monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [_edital(1, "Papel sulfite A4")]})
     monkeypatch.setenv("BOLETIM_SOMENTE_EMAIL", " dono@example.invalid ")
     enviados = []
-    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", filtro_id="", cab=None: enviados.append((email, len(eds), cab)))
+    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", filtro_id="", cab=None, abertas=None: enviados.append((email, len(eds), cab)))
     be.main()
     assert enviados == [("Dono@Example.invalid", 1, {"numero": None})]
 
@@ -535,3 +535,41 @@ def test_somar_fontes_fora_pncp_falha_sem_derrubar(monkeypatch):
     monkeypatch.setattr(be, "_get_json", falha)
     assert be.somar_fontes_fora_pncp({"AM": []}, ["AM"]) == {"AM": []}
     assert be.somar_fontes_fora_pncp({"AM": []}, []) == {"AM": []}
+
+
+# ---- Cobertura do boletim (02/12): regra de casar-termos.js, achado da busca do PNCP e "Ainda abertas" ----
+def test_palavras_usam_a_regra_unica_do_painel():
+    eds = [_edital(1, "Aquisição de CALDEIRAS"), _edital(2, "Caldeirão de alumínio"), _edital(3, "Limpeza: material e produtos"),
+           _edital(4, "Lenha para o secador de grãos")]
+    ids = lambda lista: [e["numeroControlePNCP"][-11:-5] for e in lista]
+    assert ids(be.filtrar_por_palavra_chave(eds, ["caldeira"])) == ["000001"]
+    assert ids(be.filtrar_por_palavra_chave(eds, ["material de limpeza"])) == ["000003"]
+    # a caldeira do edital 4 está só nos itens: vale o achado da busca do PNCP
+    achados = {"caldeira": [eds[3]["numeroControlePNCP"]]}
+    assert ids(be.filtrar_por_palavra_chave(eds, ["caldeira"], achados)) == ["000001", "000004"]
+    assert be.termos_para_buscar(["caldeira", "material de limpeza"]) == ["caldeira"]
+
+
+def test_ainda_abertas_ordena_pelo_prazo_e_resume_so_com_numeros():
+    tz = be.timezone(be.timedelta(hours=-3))
+    agora = be.datetime(2026, 12, 7, 7, tzinfo=tz)  # segunda, rodada da manhã
+    eds = [_edital(1, "a", dataEncerramentoProposta="2026-12-20T10:00:00"), _edital(2, "b", dataEncerramentoProposta="2026-12-08T10:00:00"),
+           _edital(3, "c", dataEncerramentoProposta="2026-12-01T10:00:00"), _edital(4, "d")]
+    abertas = be.ainda_abertas(eds, agora)
+    assert [e["objetoCompra"] for e in abertas] == ["b", "a"]
+    assert be.montar_resumo_abertas(abertas, agora) == ["2 licitações ainda abertas no seu filtro", "1 encerra nos próximos 3 dias",
+                                                        "a próxima encerra em 08/12"]
+    assert be.montar_resumo_abertas([], agora) is None
+    assert be.deve_mandar_abertas(False, agora)
+    assert not be.deve_mandar_abertas(False, agora.replace(hour=12))
+    assert not be.deve_mandar_abertas(False, agora + be.timedelta(days=1))
+    assert be.deve_mandar_abertas(True, agora + be.timedelta(days=1))
+    corpo = be.montar_email_html("Empresa", "caldeira", agora.date(), 0, "https://x", abertas=["2 licitações ainda abertas no seu filtro"])
+    assert "Ainda abertas para você" in corpo and "2 licitações ainda abertas" in corpo
+    assert "Ainda abertas" not in be.montar_email_html("Empresa", "caldeira", agora.date(), 0, "https://x")
+
+
+@pytest.fixture(autouse=True)
+def _sem_busca_pncp_ao_vivo(monkeypatch):
+    # main() chama a busca do PNCP por termo; nos testes, sem rede.
+    monkeypatch.setattr(be, "buscar_achados_pncp", lambda termos, ufs: {})

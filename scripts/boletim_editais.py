@@ -12,6 +12,7 @@ import json
 import html
 import time
 import socket
+import subprocess
 import unicodedata
 import smtplib
 import urllib.request
@@ -394,10 +395,9 @@ def _centroides():
 
 
 def _passa_no_jornal(e, f):
+    # As palavras do filtro ja passaram em filtrar_jornal (mesma regra do boletim); aqui o resto do filtro.
     objeto = _norm(e.get("objetoCompra"))
     unidade, orgao = e.get("unidadeOrgao") or {}, e.get("orgaoEntidade") or {}
-    if not any(_norm(p) in objeto for p in _palavras_do_texto(f.get("palavrasRaw"))):
-        return False
     if any(_norm(p) in objeto for p in _palavras_do_texto(f.get("excluir"))):
         return False
     if not all(_norm(p) in objeto for p in _palavras_do_texto(f.get("limitar"))):
@@ -434,8 +434,9 @@ def _passa_no_jornal(e, f):
     return True
 
 
-def filtrar_jornal(editais, filtro):
-    return [e for e in filtrar_por_uf_exata(editais, _ufs_do_filtro(filtro)) if _passa_no_jornal(e, filtro)]
+def filtrar_jornal(editais, filtro, achados=None):
+    da_uf = filtrar_por_palavra_chave(filtrar_por_uf_exata(editais, _ufs_do_filtro(filtro)), _palavras_do_texto(filtro.get("palavrasRaw")), achados)
+    return [e for e in da_uf if _passa_no_jornal(e, filtro)]
 
 
 def e_rodada_dos_jornais(agora=None):
@@ -599,20 +600,84 @@ def _normalizar(texto):
     return sem_acento.lower()
 
 
-def filtrar_por_palavra_chave(editais, palavras):
+# Mesma regra do painel (casar-termos.js, na raiz): sem acento, plural = singular, palavras em qualquer ordem, palavra
+# inteira e sinonimos de termos-mercado.js. O boletim chama o node (ja instalado no runner do GitHub) para nao ter
+# duas copias da regra. Sem node ou com erro, cai na regra antiga (trecho do texto) e avisa no log.
+CASAR_TERMOS_JS = os.path.join(PASTA_REPO, "casar-termos.js")
+
+
+def _casar_termos(entrada):
+    r = subprocess.run(["node", CASAR_TERMOS_JS], input=json.dumps(entrada), capture_output=True,
+                       text=True, encoding="utf-8", timeout=120, check=True)
+    return json.loads(r.stdout)
+
+
+def _texto_edital(e):
+    texto = e.get("objetoCompra") or ""
+    # Fora do PNCP casa tambem pelo orgao, como o painel (textoBuscaFonte); diario nao: orgao generico ("Secretaria de Saude").
+    if e.get("fonte") and not re.match(r"^(diario-|qd$|dou$)", e.get("fonteId") or ""):
+        texto += " " + ((e.get("orgaoEntidade") or {}).get("razaoSocial") or "")
+    # Itens, quando a fonte ja os trouxe (o robo do PNCP ainda nao grava; ai vale o achado da busca do PNCP).
+    for item in e.get("itens") or []:
+        texto += " " + str((item or {}).get("descricao") or "")
+    return texto
+
+
+def filtrar_por_palavra_chave(editais, palavras, achados=None):
+    # achados: {termo: [numeroControlePNCP]} da busca do PNCP (buscar_achados_pncp), que procura tambem nos itens.
     if not palavras:
         return editais
-    resultado = []
-    for e in editais:
-        objeto = _normalizar(e.get("objetoCompra") or "")
-        # Fora do PNCP casa tambem pelo orgao, como o painel (textoBuscaFonte); diario nao: orgao generico ("Secretaria de Saude").
-        if e.get("fonte") and not re.match(r"^(diario-|qd$|dou$)", e.get("fonteId") or ""):
-            objeto += " " + _normalizar((e.get("orgaoEntidade") or {}).get("razaoSocial") or "")
-        for p in palavras:
-            if _normalizar(p) in objeto:
-                resultado.append(e)
-                break
-    return resultado
+    try:
+        saida = _casar_termos({"termos": list(palavras), "achados": achados or {},
+                               "editais": [{"texto": _texto_edital(e), "numero": e.get("numeroControlePNCP")} for e in editais]})
+        return [editais[i] for i in saida["indices"]]
+    except Exception as erro:
+        log("AVISO: regra de palavras (casar-termos.js) indisponivel (" + str(erro)[:200] + "); usando a busca simples.")
+    return [e for e in editais if any(_normalizar(p) in _normalizar(_texto_edital(e)) for p in palavras)]
+
+
+# Busca do PNCP (a mesma do site pncp.gov.br e do painel): procura o termo tambem nos ITENS do edital. "caldeira"
+# so aparece nos itens de 32 dos 37 editais abertos (cobertura de 02/12). Cada termo de uma palavra e procurado por
+# UF; o resultado so marca quais editais do pool contam como achados (UF e publicacao continuam filtradas depois).
+URL_BUSCA_PNCP = "https://pncp.gov.br/api/search/"
+PAGINAS_BUSCA_TERMO = int(os.environ.get("PAGINAS_BUSCA_TERMO", "10"))  # 50 por pagina; teto por termo e UF
+
+
+def termos_para_buscar(palavras):
+    try:
+        return _casar_termos({"termos": list(palavras)})["buscar"]
+    except Exception:
+        return []
+
+
+def buscar_achados_pncp(termos, ufs):
+    # {termo: [numeroControlePNCP]}. ufs None = Brasil todo (uma consulta sem UF, limitada ao teto de paginas).
+    # shortcut: cliente nacional com termo muito comum passa do teto e fica so com os mais novos; buscar por UF se crescer.
+    achados = {}
+    for termo in sorted(set(termos)):
+        numeros = set()
+        for uf in (ufs or [None]):
+            for pagina in range(1, PAGINAS_BUSCA_TERMO + 1):
+                params = {"tipos_documento": "edital", "status": "recebendo_proposta", "ordenacao": "-data",
+                          "tam_pagina": 50, "pagina": pagina, "q": termo}
+                if uf:
+                    params["ufs"] = uf
+                req = urllib.request.Request(URL_BUSCA_PNCP + "?" + urllib.parse.urlencode(params),
+                                             headers={"Accept": "application/json", "User-Agent": USER_AGENT_NAVEGADOR})
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        dados = json.loads(resp.read().decode("utf-8") or "{}")
+                except Exception as e:
+                    log("AVISO: busca do PNCP por '" + termo + "' (" + str(uf or "Brasil") + ") falhou (" + str(e) + ").")
+                    break
+                itens = dados.get("items") or []
+                numeros.update(i.get("numero_controle_pncp") for i in itens if i.get("numero_controle_pncp"))
+                if len(itens) < 50:
+                    break
+                time.sleep(0.5)
+        achados[termo] = sorted(numeros)
+        log("Busca do PNCP por '" + termo + "': " + str(len(numeros)) + " edital(is) aberto(s).")
+    return achados
 
 
 # O boletim diario deve trazer so os editais publicados recentemente
@@ -834,6 +899,45 @@ def montar_resumo(editais):
     return partes
 
 
+# "Ainda abertas para você" (02/12): o aviso diário só conta o que saiu nas últimas 48 h (no AM, 29 de 279 abertos);
+# no 1º boletim do cliente e no resumo de segunda de manhã vai também o que segue recebendo proposta no filtro.
+# Só números e datas, como montar_resumo: a lista fica no painel, atrás do login (decisão do dono).
+DIAS_PRAZO_CURTO = 3
+
+
+def _encerramento(e):
+    try:
+        fim = datetime.fromisoformat(str(e.get("dataEncerramentoProposta") or "")[:19])
+    except ValueError:
+        return None
+    return fim.replace(tzinfo=FUSO_BRASILIA) if fim.tzinfo is None else fim
+
+
+def ainda_abertas(editais, agora=None):
+    # Editais com prazo de proposta ainda no futuro, do que encerra primeiro para o último. Sem prazo: fica de fora.
+    agora = agora or agora_brasilia()
+    abertas = [(fim, e) for e in editais for fim in [_encerramento(e)] if fim and fim > agora]
+    return [e for _, e in sorted(abertas, key=lambda x: x[0])]
+
+
+def montar_resumo_abertas(abertas, agora=None):
+    if not abertas:
+        return None
+    agora = agora or agora_brasilia()
+    total = len(abertas)
+    partes = [("1 licitação ainda aberta" if total == 1 else str(total) + " licitações ainda abertas") + " no seu filtro"]
+    curtas = sum(1 for e in abertas if _encerramento(e) - agora <= timedelta(days=DIAS_PRAZO_CURTO))
+    if curtas:
+        partes.append(str(curtas) + (" encerra" if curtas == 1 else " encerram") + " nos próximos " + str(DIAS_PRAZO_CURTO) + " dias")
+    partes.append("a próxima encerra em " + _encerramento(abertas[0]).strftime("%d/%m"))
+    return partes
+
+
+def deve_mandar_abertas(primeiro_boletim, agora=None):
+    agora = agora or agora_brasilia()
+    return primeiro_boletim or (agora.weekday() == 0 and e_rodada_dos_jornais(agora))
+
+
 def _linhas_cabecalho(nome_empresa, filtro, cab):
     # Bloco do cliente, na ordem do boletim do ConLicitação. Linha sem dado não aparece.
     return [(rotulo, valor) for rotulo, valor in [
@@ -872,7 +976,7 @@ def _botao(link, rotulo, cheio=True):
             + ';text-decoration:none;padding:13px 30px;border-radius:999px;">' + rotulo + '</a></td></tr></table>')
 
 
-def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None):
+def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None):
     esc = html.escape
     cab = cab or {}
     f = FONTE_EMAIL
@@ -925,6 +1029,11 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
             + '</b> da empresa <b>' + esc(nome_empresa) + '</b>.</div>' + _botao(URL_AJUSTAR_FILTROS, "Abrir o painel", cheio=False)
             + '</td></tr>'
         )
+    if abertas:
+        corpo += ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-top:1px solid ' + COR_LINHA + ';padding:16px 0 0 0;">'
+                  '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 4px 0;">Ainda abertas para você</div>'
+                  '<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 12px 0;">' + esc(" · ".join(abertas)) + '</div>'
+                  + _botao(link, "Ver as abertas no painel", cheio=False) + '</div></td></tr>')
     estilo_link = 'color:' + COR_ROTULO + ';text-decoration:underline;'
     link_privacidade = '<a href="' + URL_PRIVACIDADE + '" style="' + estilo_link + '">Política de Privacidade</a>'
     itens = "".join(
@@ -979,7 +1088,7 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
     )
 
 
-def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None):
+def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None):
     cab = cab or {}
     topo = "LicitaPlena\n"
     if cab.get("numero"):
@@ -991,6 +1100,8 @@ def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=No
         topo += "\nAos cuidados de " + cab["responsavel"] + ",\n"
     politica = ("\nPOLÍTICA DE USO E RESPONSABILIDADE\n" + "".join(str(i) + ". " + t + "\n" for i, t in enumerate(POLITICA_USO, 1))
                 + "Política de Privacidade: " + URL_PRIVACIDADE + "\nApoio: " + EMAIL_SUPORTE + "\n")
+    if abertas:
+        politica = "\nAinda abertas para você: " + " · ".join(abertas) + "\nVer no painel: " + link + "\n" + politica
     rodape = politica + ("\n--\nVocê recebe este aviso porque cadastrou o filtro " + filtro + " no LicitaPlena.\n"
               "Ajustar meus filtros ou parar os avisos: " + URL_AJUSTAR_FILTROS + "\n"
               "Dúvidas: " + EMAIL_SUPORTE + "\nAviso automático: não responda este e-mail.\n" + RODAPE_EMPRESA + "\n")
@@ -1103,7 +1214,7 @@ def enviar_gmail(destino_email, assunto, texto, html_corpo):
         servidor.sendmail(remetente, [destino_email], msg.as_string())
 
 
-def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", filtro_id=FILTRO_ID_PADRAO, cab=None):
+def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", filtro_id=FILTRO_ID_PADRAO, cab=None, abertas=None):
     # Aviso curto: so a quantidade e o link do painel (a lista fica la, atras do login). cab: numero da edicao e
     # dados do cliente (carregar_cabecalhos); a hora do processamento e a de agora em Brasilia.
     quantidade = len(editais_novos)
@@ -1113,8 +1224,9 @@ def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", fil
     link = montar_link_boletim(edicao, filtro_id)
     assunto = montar_assunto(cab.get("numero"), agora)
     resumo = montar_resumo(editais_novos)
-    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab)
-    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab)
+    resumo_abertas = montar_resumo_abertas(abertas, agora)
+    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas)
+    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas)
     token = os.environ.get("ZEPTOMAIL_TOKEN")
     erro = RuntimeError("ZEPTOMAIL_TOKEN nao configurado (Settings > Secrets and variables > Actions no GitHub).")
     for tentativa in range(1, TENTATIVAS_ZEPTO + 1) if token else []:
@@ -1248,6 +1360,8 @@ def main():
         ufs_para_buscar = sorted(ufs_necessarias)
 
     pool = buscar_pool_por_uf(ufs_para_buscar)
+    todas_palavras = [p for d in destinatarios for p in d["palavras_chave"]] + [p for j in jornais for p in _palavras_do_texto(j["filtro"].get("palavrasRaw"))]
+    achados = buscar_achados_pncp(termos_para_buscar(todas_palavras), None if precisa_todas else ufs_para_buscar)
     prospecta = carregar_prospecta()
     cabecalhos = carregar_cabecalhos([d.get("id") for d in destinatarios] + [j["cliente_id"] for j in jornais])
 
@@ -1262,16 +1376,18 @@ def main():
                 for uf in d["ufs"]:
                     editais.extend(pool.get(uf, []))
 
-            editais_recentes = filtrar_por_publicacao_recente(editais)
-            editais_da_uf = filtrar_por_uf_exata(editais_recentes, d["ufs"])
-            filtrados = filtrar_por_palavra_chave(editais_da_uf, d["palavras_chave"])
+            chave_hist = d.get("chave_historico") or d["email"]
+            # Uma passada pela regra de palavras para tudo que está aberto; as novas saem daí pela data de publicação.
+            do_filtro = filtrar_por_palavra_chave(filtrar_por_uf_exata(editais, d["ufs"]), d["palavras_chave"], achados)
+            filtrados = filtrar_por_publicacao_recente(do_filtro)
+            abertas = ainda_abertas(do_filtro) if deve_mandar_abertas(chave_hist not in historico) else None
 
             log(d["nome"] + ": " + str(len(filtrados)) + " editais no filtro.")
 
             filtro_id = d.get("chave_historico") or FILTRO_ID_PADRAO
             numero = registrar_edicao(d, hoje_brasilia(), filtrados, filtro_id)  # antes do aviso: o link ja abre a edicao
             cab = dict(cabecalhos.get(d.get("id")) or {}, numero=numero)
-            enviar_email(d["email"], d["nome"], filtrados, nome_filtro(d), filtro_id, cab)
+            enviar_email(d["email"], d["nome"], filtrados, nome_filtro(d), filtro_id, cab, abertas)
             if filtrados:
                 log("E-mail enviado para " + d["email"] + " com " + str(len(filtrados)) + " edital(is).")
                 registrar_log_boletim(d, "enviado", len(filtrados))
@@ -1298,7 +1414,6 @@ def main():
                     # Falha no Prospecta nao pode derrubar o boletim, que ja foi enviado.
                     log("ERRO no Prospecta de " + d["nome"] + ": " + str(e))
 
-            chave_hist = d.get("chave_historico") or d["email"]
             vistos_deste = set(historico.get(chave_hist, []))
             for e in filtrados:
                 vistos_deste.add(e.get("numeroControlePNCP"))
@@ -1308,7 +1423,7 @@ def main():
             registrar_log_boletim(d, "erro", 0, mensagem_erro=str(e))
 
     for j in jornais:
-        enviar_jornal(j, pool, historico, cabecalhos)
+        enviar_jornal(j, pool, historico, cabecalhos, achados)
 
     if teste:
         log("MODO TESTE: historico de editais vistos nao foi alterado.")
@@ -1375,7 +1490,7 @@ def sugerir_no_funil(empresa_id, itens):
         return int(json.loads(resp.read().decode("utf-8")) or 0)
 
 
-def enviar_jornal(j, pool, historico, cabecalhos=None):
+def enviar_jornal(j, pool, historico, cabecalhos=None, achados=None):
     # Um e-mail por jornal, so com o que ainda nao foi mandado neste jornal.
     destino = {"id": j["cliente_id"], "email": j["email"], "nome": "Jornal " + j["nome"]}
     try:
@@ -1384,7 +1499,7 @@ def enviar_jornal(j, pool, historico, cabecalhos=None):
             editais.extend(pool.get(uf, []))
         chave = "jornal:" + str(j["id"])
         vistos = set(historico.get(chave, []))
-        novos = [e for e in filtrar_jornal(filtrar_por_publicacao_recente(editais), j["filtro"]) if e.get("numeroControlePNCP") not in vistos]
+        novos = [e for e in filtrar_jornal(filtrar_por_publicacao_recente(editais), j["filtro"], achados) if e.get("numeroControlePNCP") not in vistos]
         if not novos:
             log("Jornal " + j["nome"] + ": nada novo, sem e-mail.")
             return
