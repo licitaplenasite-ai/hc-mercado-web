@@ -1,0 +1,43 @@
+name: Carga retroativa de contratos (12 meses)
+
+# Preenche o passado da tabela "contratos" em janelas semanais (scripts/carga_retroativa_contratos.js).
+# Retoma do checkpoint em dados_robo/contratos_carga_retroativa; com "concluida" o robô sai na hora
+# e este workflow pode ser apagado.
+# Horários (UTC) de 2 em 2 h no minuto 50, fora da janela do atualizar-dados (09:00 UTC, até ~12:00)
+# e fora do início da prospecção (minuto 20 a cada 3 h).
+on:
+  schedule:
+    - cron: "50 0,2,4,6,12,14,16,18,20,22 * * *"
+  workflow_dispatch:
+    inputs:
+      limite_minutos:
+        description: "Orçamento de tempo da execução, em minutos"
+        type: choice
+        options: ["20", "40", "60", "90", "120"]
+        default: "40"
+
+# Nunca duas cargas ao mesmo tempo: o checkpoint é um só.
+concurrency:
+  group: carga-retroativa-contratos
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  carregar:
+    runs-on: ubuntu-latest
+    # Limite + 10 min (expressões do Actions não somam; o mapa cobre as opções do disparo manual).
+    timeout-minutes: ${{ fromJSON('{"20":30,"40":50,"60":70,"90":100,"120":130}')[inputs.limite_minutos || '40'] }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+      - name: Carregar contratos retroativos
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LIMITE_MINUTOS: ${{ inputs.limite_minutos || '40' }}
+          TETO_DB_GB: "14"
+          INTERVALO_MS_CONTRATOS: "1000"
+        run: node scripts/carga_retroativa_contratos.js

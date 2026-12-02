@@ -496,26 +496,7 @@ async function coletarContratos(caminhoArquivo) {
     `https://pncp.gov.br/api/consulta/v1/contratos?dataInicial=${dataInicial}&dataFinal=${dataFinal}&pagina=${pagina}&tamanhoPagina=${TAMANHO_PAGINA}`;
 
   const resultado = await buscarPaginasEmLote(montarUrl, 1, 1, CONCORRENCIA_PAGINAS, (dados) => {
-    const itens = dados.data || [];
-    for (const item of itens) {
-      const objeto = item.objetoContrato || item.objetoCompra || "";
-      novos.push({
-        objeto,
-        orgao: (item.orgaoEntidade && item.orgaoEntidade.razaoSocial) || "",
-        cnpjOrgao: (item.orgaoEntidade && item.orgaoEntidade.cnpj) || "",
-        uf: (item.unidadeOrgao && item.unidadeOrgao.ufSigla) || "",
-        municipio: (item.unidadeOrgao && item.unidadeOrgao.municipioNome) || "",
-        cnpjFornecedor: item.niFornecedor || "",
-        nomeFornecedor: nomeFornecedorPublico(item.niFornecedor, item.nomeRazaoSocialFornecedor, item.tipoPessoa),
-        valor: Number(item.valorGlobal || item.valorInicial || 0),
-        dataAssinatura: item.dataAssinatura || item.dataVigenciaInicio || null,
-        numeroControlePNCP: item.numeroControlePNCP || null,
-        // Unidade (UASG) e categoria: a ficha do órgão filtra por unidade e mostra o que o órgão mais compra.
-        codigoUnidade: (item.unidadeOrgao && item.unidadeOrgao.codigoUnidade) || null,
-        categoria: (item.categoriaProcesso && item.categoriaProcesso.nome) || null,
-        segmentos: segmentosQueBatem(objeto),
-      });
-    }
+    for (const item of dados.data || []) novos.push(contratoDoPncp(item));
   }, existentes?.consultaPendente?.paginacao);
 
   // Junta com o que já tinha, deduplicando, e descarta o que passou da retenção.
@@ -590,6 +571,28 @@ async function coletarContratos(caminhoArquivo) {
     progressoPorUf,
     registros,
     novosNaExecucao: registros.filter((r) => chavesDaExecucao.has(chaveRegistro(r))),
+  };
+}
+
+// Registro de contrato no formato gravado em contratos.dado. Compartilhado com
+// scripts/carga_retroativa_contratos.js para a carga histórica gravar o mesmo dado.
+function contratoDoPncp(item) {
+  const objeto = item.objetoContrato || item.objetoCompra || "";
+  return {
+    objeto,
+    orgao: (item.orgaoEntidade && item.orgaoEntidade.razaoSocial) || "",
+    cnpjOrgao: (item.orgaoEntidade && item.orgaoEntidade.cnpj) || "",
+    uf: (item.unidadeOrgao && item.unidadeOrgao.ufSigla) || "",
+    municipio: (item.unidadeOrgao && item.unidadeOrgao.municipioNome) || "",
+    cnpjFornecedor: item.niFornecedor || "",
+    nomeFornecedor: nomeFornecedorPublico(item.niFornecedor, item.nomeRazaoSocialFornecedor, item.tipoPessoa),
+    valor: Number(item.valorGlobal || item.valorInicial || 0),
+    dataAssinatura: item.dataAssinatura || item.dataVigenciaInicio || null,
+    numeroControlePNCP: item.numeroControlePNCP || null,
+    // Unidade (UASG) e categoria: a ficha do órgão filtra por unidade e mostra o que o órgão mais compra.
+    codigoUnidade: (item.unidadeOrgao && item.unidadeOrgao.codigoUnidade) || null,
+    categoria: (item.categoriaProcesso && item.categoriaProcesso.nome) || null,
+    segmentos: segmentosQueBatem(objeto),
   };
 }
 
@@ -1449,19 +1452,24 @@ async function sincronizarContratosNoSupabase(contratos) {
   const atualizadoEm = new Date().toISOString();
   const linhas = contratos.novosNaExecucao
     .filter((r) => r.numeroControlePNCP)
-    .map((r) => ({
-      numero_controle_pncp: r.numeroControlePNCP,
-      objeto: r.objeto || "",
-      uf: r.uf || null,
-      cnpj_fornecedor: r.cnpjFornecedor || null,
-      data_assinatura: r.dataAssinatura || null,
-      dado: r,
-      atualizado_em: atualizadoEm,
-    }));
+    .map((r) => linhaContratoSupabase(r, atualizadoEm));
   const enviadas = await upsertEmLotes("contratos", linhas, "numero_controle_pncp");
   console.log(`[supabase] ${enviadas} contrato(s) sincronizado(s) na tabela "contratos".`);
   const limiteRetencaoIso = new Date(Date.now() - RETENCAO_DIAS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   await removerMaisAntigosQue("contratos", "data_assinatura", limiteRetencaoIso);
+}
+
+// Linha da tabela "contratos" (upsert por numero_controle_pncp); também usada pela carga retroativa.
+function linhaContratoSupabase(r, atualizadoEm) {
+  return {
+    numero_controle_pncp: r.numeroControlePNCP,
+    objeto: r.objeto || "",
+    uf: r.uf || null,
+    cnpj_fornecedor: r.cnpjFornecedor || null,
+    data_assinatura: r.dataAssinatura || null,
+    dado: r,
+    atualizado_em: atualizadoEm,
+  };
 }
 
 // Resumo da "Visão geral do mercado" do painel, gravado em dados_robo/dashboard_mercado.
@@ -1751,7 +1759,7 @@ function nomeFornecedorPublico(ni, nome, tipoPessoa) {
   return tipoPessoa === "PF" || /^\d{11}$/.test(String(ni || "").replace(/\D/g, "")) ? "Pessoa física" : nome || "";
 }
 
-module.exports = { fetchComRetentativa, resumoDashboardMercado, nomeFornecedorPublico };
+module.exports = { fetchComRetentativa, esperaAposRateLimitMs, resumoDashboardMercado, nomeFornecedorPublico, contratoDoPncp, linhaContratoSupabase };
 
 if (require.main === module) {
   main().catch((e) => {
