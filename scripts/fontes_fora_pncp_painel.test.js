@@ -17,6 +17,7 @@ function extrairFuncao(nome) {
   return html.slice(inicio, html.indexOf("\n  }", inicio) + 4);
 }
 const contexto = vm.createContext({
+  CasarTermos: require("../casar-termos.js"),
   PortalOrigem, CAMPOS_DETALHE_PNCP: [], CAMPOS_PORTAL_PNCP: [],
   ufEstaSelecionada: (uf, ufs) => ufs.length === 0 || ufs.includes(uf),
 });

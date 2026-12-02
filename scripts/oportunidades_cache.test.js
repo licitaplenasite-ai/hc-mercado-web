@@ -27,6 +27,8 @@ function criarContexto({ palavras = "expediente", armazenado = {} } = {}) {
   };
   elemento("op-palavras").value = palavras;
   const contexto = vm.createContext({
+    // "Carregar mais" (02/12): páginas por palavra e botão ficam fora de buscarOportunidades.
+    opPaginasPorTermo: 4, OP_PAGINAS_MAX: 20, botaoCarregarMais() {},
     OP_RESULTADO_CHAVE: "hc_oportunidades_resultado",
     OP_RESULTADO_JANELA_MS: 10 * 60 * 1000,
     opBuscaSeq: 0,

@@ -234,6 +234,7 @@ function contextoOportunidadesSupabase(responder) {
   const fim = html.indexOf("function sanitizarParaIlike(palavra) {", inicio);
   assert.ok(inicio >= 0 && fim > inicio);
   const contexto = vm.createContext({
+    CasarTermos: require("../casar-termos.js"),
     window: { __sbClient: clienteSupabaseFake(responder), __clienteAtual: true },
     console: { error() {}, warn() {} },
   });

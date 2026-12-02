@@ -1,0 +1,64 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
+const C = require("./casar-termos.js");
+
+test("caldeira no texto dos itens casa; caldeirão (panela) não é caldeira", () => {
+  assert.ok(C.casa("Lenha de eucalipto para o secador de grãos. Item 2: manutenção de caldeira a lenha", ["caldeira"]));
+  assert.ok(C.casa("Aquisição de CALDEIRAS industriais", ["caldeira"]));
+  assert.equal(C.casa("Caldeirão de alumínio 50 litros para a cozinha", ["caldeira"]), false);
+});
+
+test("plural e singular, acento e maiúscula não importam", () => {
+  assert.ok(C.casa("Aquisição de pneus para a frota", ["Pneu"]));
+  assert.ok(C.casa("Fornecimento de refeições", ["refeição"]));
+  assert.ok(C.casa("MEDICAMENTO DE USO CONTÍNUO", ["medicamentos"]));
+  assert.ok(C.casa("materiais elétricos", ["material eletrico"]));
+});
+
+test("várias palavras casam em qualquer ordem, sem exigir a frase exata", () => {
+  assert.ok(C.casa("Limpeza: material e produtos para as escolas", ["material de limpeza"]));
+  assert.ok(C.casa("Aquisição de materiais de higiene e limpeza", ["material de limpeza"]));
+  assert.equal(C.casa("Material de construção", ["material de limpeza"]), false);
+});
+
+test("sinônimo de termos-mercado.js: escritório acha material de expediente; uniforme acha fardamento", () => {
+  assert.ok(C.casa("Aquisição de material de expediente", ["escritório"]));
+  assert.ok(C.casa("Fardamento para a guarda municipal", ["uniforme"]));
+  // "material de consumo" é genérico demais para virar sinônimo de limpeza
+  assert.equal(C.casa("Aquisição de material de consumo", ["material de limpeza"]), false);
+});
+
+test("palavra inteira: obra não acha manobra; radical do cadastro continua começo de palavra", () => {
+  assert.equal(C.casa("Serviço de manobra de veículos", ["obra"]), false);
+  assert.ok(C.casa("Obras de pavimentação", ["obra"]));
+  assert.ok(C.casa("Gêneros alimentícios", ["aliment"]));
+  assert.ok(C.casa("Medicamentos básicos", ["medicament"]));
+});
+
+test("termo vazio ou só de ligação nunca casa tudo", () => {
+  assert.equal(C.casa("qualquer coisa", ["de", ""]), false);
+  assert.equal(C.casa("", ["caldeira"]), false);
+  assert.equal(C.termoQueCasa("Pneus e caldeiras", ["caneta", "caldeira"]), "caldeira");
+});
+
+test("umaPalavra: só termo de uma palavra confia no achado da busca do PNCP", () => {
+  assert.ok(C.umaPalavra("caldeiras"));
+  assert.equal(C.umaPalavra("material de limpeza"), false);
+});
+
+test("linha de comando (boletim em Python): achado do PNCP vale só para termo de uma palavra", () => {
+  const entrada = {
+    termos: ["caldeira", "material de limpeza"],
+    editais: [
+      { texto: "Lenha para secador", numero: "A" },
+      { texto: "Vassouras", numero: "B" },
+      { texto: "Material de limpeza", numero: "C" },
+      { texto: "Papel", numero: "D" },
+    ],
+    achados: { caldeira: ["A"], "material de limpeza": ["B"] },
+  };
+  const saida = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "casar-termos.js")], { input: JSON.stringify(entrada) }));
+  assert.deepEqual(saida, { indices: [0, 2], buscar: ["caldeira"] });
+});

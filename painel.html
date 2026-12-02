@@ -55,6 +55,7 @@
 <script src="mercado-pesquisa.js"></script>
 <script src="busca-extra-ui.js" defer></script>
 <script src="termos-mercado.js"></script>
+<script src="casar-termos.js"></script>
 <script src="termos-mercado-ui.js" defer></script>
 <script>
   // Guarda de acesso: só entra quem tiver login aprovado. Roda antes do resto da página carregar.
@@ -1922,6 +1923,10 @@
       <div class="campo">
         <label for="op-excluir">Não quero ver (opcional)</label>
         <input id="op-excluir" placeholder="Ex: obra, veículo" maxlength="600">
+      </div>
+      <div class="campo">
+        <label for="op-situacao">Situação</label>
+        <select id="op-situacao"><option value="recebendo_proposta">Recebendo proposta</option><option value="todos">Todas, inclusive encerradas</option></select>
       </div>
       <button class="btn-buscar" id="op-buscar">Buscar oportunidades</button>
     </div>
@@ -4509,9 +4514,10 @@
     return txt.toString().normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
   }
 
+  // Regra única com o boletim por e-mail (casar-termos.js): sem acento, plural = singular, palavras em qualquer ordem,
+  // palavra inteira ("obra" não acha "manobra") e sinônimos de termos-mercado.js.
   function bateComSegmento(texto, palavras) {
-    const norm = normalizar(texto);
-    return palavras.some((p) => norm.includes(normalizar(p)));
+    return CasarTermos.casa(texto, palavras);
   }
 
   // Tags automáticas do objeto (inspirado no Effecti — item 4 do diagnóstico comparativo):
@@ -6527,7 +6533,25 @@
     const quando = d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     return `<div class="aviso">O PNCP não respondeu agora: parte da lista vem da última consulta guardada, de ${escapeHtml(quando)}.</div>`;
   }
-  async function buscarOportunidadesAbertas(ufs, palavras, maxPaginas) {
+  // Páginas da busca já lidas nesta sessão (5 min): "Carregar mais" relê a busca sem pedir de novo o que já veio.
+  const paginasBuscaPncp = new Map();
+  const PAGINAS_BUSCA_VALIDADE_MS = 5 * 60 * 1000;
+  // Pedidos ao PNCP ao mesmo tempo: várias palavras x vários estados x várias páginas derrubavam a API ("avalanche").
+  const PEDIDOS_PNCP_SIMULTANEOS = 6;
+  async function emLotes(tarefas, limite) {
+    const resultados = new Array(tarefas.length);
+    let proxima = 0;
+    const trabalhador = async () => {
+      while (proxima < tarefas.length) { const i = proxima++; resultados[i] = await tarefas[i](); }
+    };
+    await Promise.all(Array.from({ length: Math.min(limite, tarefas.length) }, trabalhador));
+    return resultados;
+  }
+  // maxPaginas: páginas de 50 lidas por palavra e estado. status: "recebendo_proposta" (padrão, só abertas) ou "todos".
+  // Devolve também temMais: alguma palavra tem mais páginas além de maxPaginas.
+  async function buscarOportunidadesAbertas(ufs, palavras, maxPaginas, opcoes = {}) {
+    const status = opcoes.status || "recebendo_proposta";
+    let temMais = false;
     const encontradosPorId = new Map();
     let falhaConexao = false;
     // O proxy devolve a última resposta guardada quando o PNCP cai ou demora (X-Dados-Origem: guardado).
@@ -6537,14 +6561,14 @@
     // Cada expressão configurada precisa ser enviada ao PNCP. A versão anterior usava
     // somente a primeira (por exemplo, "hospitalar") e filtrava o retorno localmente;
     // como a API já havia descartado "expediente", essas oportunidades nunca chegavam
-    // ao boletim. Uma página recente por termo dá cobertura a todos os segmentos sem a
-    // avalanche de 15 páginas simultâneas que deixava a API instável.
+    // ao boletim. Cada termo e estado lê até maxPaginas, com no máximo PEDIDOS_PNCP_SIMULTANEOS
+    // pedidos de uma vez (antes: só a 1ª página em filtro com várias palavras; "medicamentos" parava em 50).
     const consultas = termos.length ? termos : [null];
 
     function montarUrlPagina(termo, pagina, ufConsulta) {
       const p = new URLSearchParams({
         tipos_documento: "edital",
-        status: "todos",
+        status,
         ordenacao: "-data",
         tam_pagina: "50",
       });
@@ -6554,17 +6578,22 @@
       return `/api/pncp-proxy?url=${encodeURIComponent(`https://pncp.gov.br/api/search?${p.toString()}`)}`;
     }
 
-    function processarPagina(dados) {
+    function processarPagina(dados, termo) {
       const itens = (dados && dados.items) || [];
+      // A busca do PNCP procura também nos itens: "caldeira" acha "Lenha para o secador" porque a caldeira está num item.
+      // Esse achado vale quando o termo é de uma palavra; com várias, o PNCP traz edital com qualquer uma delas.
+      const confiaNaBusca = Boolean(termo) && CasarTermos.umaPalavra(termo);
       for (const item of itens) {
         const objeto = item.description || item.title || "";
         const textoBusca = `${item.title || ""} ${objeto}`;
+        const noObjeto = bateComSegmento(textoBusca, palavras);
         // A API de busca às vezes devolve registros de outra UF mesmo recebendo "ufs".
         // Esta proteção local é obrigatória: nenhum resultado fora da seleção chega ao
         // Boletim ou ao Encontrar Licitações, independentemente da fonte.
-        if (ufEstaSelecionada(item.uf, ufsSelecionadas) && bateComSegmento(textoBusca, palavras)) {
+        if (ufEstaSelecionada(item.uf, ufsSelecionadas) && (noObjeto || confiaNaBusca)) {
           const oportunidade = {
             objeto,
+            achadoNosItens: !noObjeto,
             orgao: item.orgao_subrogado_nome || item.orgao_nome || "Órgão não informado",
             municipio: item.municipio_nome || "",
             uf: item.uf || "",
@@ -6604,10 +6633,18 @@
     }
 
     async function buscarPagina(termo, pagina, ufConsulta) {
+      const url = montarUrlPagina(termo, pagina, ufConsulta);
+      const guardada = paginasBuscaPncp.get(url);
+      if (guardada && Date.now() - guardada.em < PAGINAS_BUSCA_VALIDADE_MS) return guardada.dados;
+      const dados = await lerPagina(url);
+      if (dados) paginasBuscaPncp.set(url, { em: Date.now(), dados });
+      return dados;
+    }
+    async function lerPagina(url) {
       // O proxy aguarda até 15 s pelo PNCP. Dá margem para a ida/volta pela Function e
       // uma inicialização eventual do Netlify, sem o navegador cancelar uma resposta
       // válida pouco antes de ela chegar.
-      const resp = await fetchPaginaComRetry(montarUrlPagina(termo, pagina, ufConsulta), 30000);
+      const resp = await fetchPaginaComRetry(url, 30000);
       if (!resp) return null;
       const doCache = resp.headers.get("X-Dados-Origem") === "guardado" ? resp.headers.get("X-Dados-Guardados-Em") : null;
       if (doCache && (!guardadoEm || doCache < guardadoEm)) guardadoEm = doCache;
@@ -6618,30 +6655,23 @@
 
     const consultasUf = ufsSelecionadas.length ? ufsSelecionadas : [""];
     const primeirasConsultas = consultasUf.flatMap((ufConsulta) => consultas.map((termo) => ({ termo, ufConsulta })));
-    const primeirasPaginas = await Promise.all(primeirasConsultas.map(({ termo, ufConsulta }) => buscarPagina(termo, 1, ufConsulta)));
-    for (const dados of primeirasPaginas) {
-      if (!dados) { falhaConexao = true; continue; }
-      processarPagina(dados);
-    }
+    const primeirasPaginas = await emLotes(primeirasConsultas.map(({ termo, ufConsulta }) => () => buscarPagina(termo, 1, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
+    const demais = [];
+    primeirasPaginas.forEach((dados, i) => {
+      if (!dados) { falhaConexao = true; return; }
+      const { termo, ufConsulta } = primeirasConsultas[i];
+      processarPagina(dados, termo);
+      const totalPaginas = Math.max(1, Math.ceil((Number(dados.total) || (dados.items || []).length) / 50));
+      if (totalPaginas > maxPaginas) temMais = true;
+      for (let p = 2; p <= Math.min(totalPaginas, maxPaginas); p++) demais.push({ termo, ufConsulta, p });
+    });
+    const resultados = await emLotes(demais.map(({ termo, ufConsulta, p }) => () => buscarPagina(termo, p, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
+    resultados.forEach((dados, i) => {
+      if (!dados) { falhaConexao = true; return; }
+      processarPagina(dados, demais[i].termo);
+    });
 
-    // Para busca com um único termo, preserva a navegação mais profunda solicitada pela
-    // tela. Em filtros compostos, a primeira página de cada termo é intencionalmente o
-    // limite: ela já contém os editais mais novos e evita sobrecarregar o PNCP.
-    if (consultas.length === 1 && consultasUf.length === 1 && primeirasPaginas[0]) {
-      const totalItens = Number(primeirasPaginas[0].total) || (primeirasPaginas[0].items || []).length;
-      const ultimaPagina = Math.min(Math.max(1, Math.ceil(totalItens / 50)), maxPaginas);
-      if (ultimaPagina > 1) {
-        const restantes = [];
-        for (let p = 2; p <= ultimaPagina; p++) restantes.push(p);
-        const resultados = await Promise.all(restantes.map((pagina) => buscarPagina(consultas[0], pagina, consultasUf[0])));
-        for (const dados of resultados) {
-          if (!dados) { falhaConexao = true; continue; }
-          processarPagina(dados);
-        }
-      }
-    }
-
-    return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm };
+    return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais };
   }
 
   // Monta um par rótulo:valor do dl.boletim-meta, mostrando "Não informado" em vez de
@@ -6718,7 +6748,8 @@
       if (isFav) classes.push("favorito");
       const statusAtual = statusMapa[id] || "";
       const anotacaoAtual = anotacoesMapa[id] || "";
-      const tagsObjeto = extrairTagsObjeto(r.objeto);
+      // "Achado nos itens": a palavra não está no resumo do objeto, só nos itens do edital (busca do PNCP).
+      const tagsObjeto = [...extrairTagsObjeto(r.objeto), ...(r.achadoNosItens ? ["ACHADO NOS ITENS"] : [])];
       const tagsObjetoHtml = tagsObjeto.length
         ? `<div class="tags-objeto">${tagsObjeto.map((t) => `<span class="badge-modalidade">${escapeHtml(t)}</span>`).join("")}</div>`
         : "";
@@ -7770,7 +7801,8 @@
       // A edição fica visível durante a recuperação; falhas não apagam o que já havia.
       bolAtualizacao.tentativas.set(chaveEdicao, Date.now());
       metaEl.textContent = metaBoletim(ufs, palavras, `${frescorBaseBoletim(cacheOportunidades)} · buscando editais novos`);
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, 15);
+      // O boletim mostra só o que é recente (filtrarResultadosDoBoletim): as 4 páginas mais novas de cada palavra bastam.
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, 4);
       if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
       let resultadosBrutos = resp.encontrados;
       if (cacheOportunidades && Array.isArray(cacheOportunidades.registros) && cacheOportunidades.registros.length > 0) {
@@ -8494,7 +8526,7 @@
       // extra caso o robô já tenha visto algo que a busca ao vivo não trouxe nesta página.
       // A base salva é lida junto com a busca ao vivo (antes, só depois dela: duas esperas somadas).
       const cachePromessa = carregarOportunidadesSupabase(ufs, false);
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, 20);
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, opPaginasPorTermo, { status: document.getElementById("op-situacao").value });
       let resultados = resp.encontrados;
       const falhaConexao = resp.falhaConexao;
       let avisoFonte = "";
@@ -8595,6 +8627,7 @@
       if (anterior && resultados.length && ids(resultados) === ids(anterior.resultados) && avisoConexao === (anterior.aviso || "")) {
         // Nada novo: mantém a lista na tela (rolagem, filtro rápido) e só confirma a conferência.
         definirNotaResultadoOportunidades(alvo, `Conferido no PNCP às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · nenhuma novidade.`);
+        botaoCarregarMais(alvo, resp.temMais);
         return;
       }
 
@@ -8605,6 +8638,7 @@
       }
 
       renderizarPainelBoletim(alvo, resultados, avisoConexao);
+      botaoCarregarMais(alvo, resp.temMais);
     } catch (e) {
       if (seq !== opBuscaSeq) return;
       if (anterior) {
@@ -8617,7 +8651,26 @@
     }
   }
 
-  document.getElementById("op-buscar").addEventListener("click", () => buscarOportunidades());
+  // Páginas de 50 lidas por palavra e estado; "Carregar mais" soma OP_PAGINAS_INICIAIS até OP_PAGINAS_MAX (1.000 por palavra).
+  const OP_PAGINAS_INICIAIS = 4;
+  const OP_PAGINAS_MAX = 20;
+  let opPaginasPorTermo = OP_PAGINAS_INICIAIS;
+  function botaoCarregarMais(alvo, temMais) {
+    const antigo = alvo.querySelector("#op-carregar-mais");
+    if (antigo) antigo.remove();
+    if (temMais && opPaginasPorTermo < OP_PAGINAS_MAX) {
+      alvo.insertAdjacentHTML("beforeend", '<button type="button" class="btn-imprimir" id="op-carregar-mais">Carregar mais licitações do PNCP</button>');
+    }
+  }
+  document.getElementById("op-buscar").addEventListener("click", () => { opPaginasPorTermo = OP_PAGINAS_INICIAIS; buscarOportunidades(); });
+  document.getElementById("op-resultado").addEventListener("click", (ev) => {
+    const botao = ev.target.closest("#op-carregar-mais");
+    if (!botao) return;
+    botao.disabled = true;
+    botao.textContent = "Carregando mais…";
+    opPaginasPorTermo = Math.min(opPaginasPorTermo + OP_PAGINAS_INICIAIS, OP_PAGINAS_MAX);
+    buscarOportunidades();
+  });
   // busca-extra-ui.js ("Já tenho o número") desenha a lista com o mesmo cartão do Encontrar Licitações.
   window.__buscaPainel = { renderizar: (alvo, lista, aviso) => renderizarPainelBoletim(alvo, lista, aviso || "") };
 
