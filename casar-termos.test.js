@@ -106,3 +106,11 @@ test("etiquetas: mão de obra não vira obra; menção de passagem não etiqueta
   assert.deepEqual(C.etiquetas("Aquisição de bens comuns"), []);
   assert.deepEqual(C.etiquetas(""), []);
 });
+
+test("etiquetas: locação vence compra; gatilho do tema etiqueta quando não há frase (casos do QA, 02/12)", () => {
+  const casos = require("./scripts/fixtures/etiquetas_objeto.json").filter((c) => c.pncp === "qa");
+  assert.equal(casos.length, 5);
+  for (const c of casos) assert.deepEqual(C.etiquetas(c.objeto), c.aceitas, c.objeto);
+  // Gatilho vago não etiqueta sozinho: "sistema" de abastecimento de água não é software.
+  assert.deepEqual(C.etiquetas("Manutenção do sistema de bombeamento da estação"), []);
+});

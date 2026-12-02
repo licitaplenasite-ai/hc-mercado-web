@@ -323,5 +323,69 @@
       "ÁUDIO, VÍDEO E VIDEOCONFERÊNCIA",
       "SHOWS E ATRAÇÕES ARTÍSTICAS"
     ]
+  },
+  {
+    "pncp": "76416965000121-1-000143/2026",
+    "objeto": "GMS nº 1167/2026 - Aquisição de solução de Business Intelligence baseada no Microsoft Fabric, viabilizada por\nmeio de créditos Azure (F512 – EDU) e Licenças Pró Power BI, bem como no licenciamento\ndos produtos Microsoft Office M365, SQL Server, Windows Server, Windows Desktop, MS\nProject/Planer P3 e Power Automate, abrangendo ainda a prestação de Serviços Gerenciados\n(CSAM + BI/Fabric), além de suporte técnico e consultoria especializada em tecnologias\nMicrosoft",
+    "aceitas": [
+      "SOFTWARE E SISTEMAS"
+    ]
+  },
+  {
+    "pncp": "83102590000190-1-000084/2026",
+    "objeto": "REGISTRO DE PREÇOS PARA LOCAÇÃO DE HORAS DE MINI ESCAVADEIRA HIDRAÚLICA, COM PESO OPERACIONAL MINIMO DE 5,5 (CINCO VIRGULA CINCO) TONELADAS, PARA AS DEMANDAS DA PREFEITURA MUNICIPAL DE AGRONÔMICA, CONFORME EDITAL E ANEXOS",
+    "aceitas": [
+      "MÁQUINAS PESADAS"
+    ]
+  },
+  {
+    "pncp": "11891451000182-1-000026/2026",
+    "objeto": "Registro de Preços para futura e eventual aquisição de produtos odontológicos e cirúrgicos, para suprir e manter os estoques atualizados para atendimento das Unidades de Saúde sob a gestão da Secretaria Municipal de Saúde de Jardim MS em atendimento às demandas no âmbito do Sistema Único de Saúde (SUS).",
+    "aceitas": [
+      "ODONTOLOGIA",
+      "MATERIAL HOSPITALAR"
+    ]
+  },
+  {
+    "pncp": "07778129000174-1-000115/2026",
+    "objeto": "Aquisição de materiais de consumo destinados à manutenção, conservação e funcionamento da Banda de Música Municipal, garantindo a continuidade dos ensaios, apresentações e demais atividades musicais e culturais.",
+    "aceitas": [
+      "INSTRUMENTOS MUSICAIS"
+    ]
+  },
+  {
+    "pncp": "qa",
+    "objeto": "Locação de veículos tipo pick-up, cabine dupla, sem motorista",
+    "aceitas": [
+      "ALUGUEL DE VEÍCULOS"
+    ]
+  },
+  {
+    "pncp": "qa",
+    "objeto": "Contratação de empresa para fornecimento de software de gestão de recursos humanos",
+    "aceitas": [
+      "SOFTWARE E SISTEMAS"
+    ]
+  },
+  {
+    "pncp": "qa",
+    "objeto": "Licenciamento de uso de software de gestão tributária",
+    "aceitas": [
+      "SOFTWARE E SISTEMAS"
+    ]
+  },
+  {
+    "pncp": "qa",
+    "objeto": "Contratação de empresa para coleta de lixo domiciliar",
+    "aceitas": [
+      "COLETA DE LIXO E RESÍDUOS"
+    ]
+  },
+  {
+    "pncp": "qa",
+    "objeto": "Coleta, transporte e destinação de lixo hospitalar",
+    "aceitas": [
+      "COLETA DE LIXO E RESÍDUOS"
+    ]
   }
 ]

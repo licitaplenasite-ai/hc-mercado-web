@@ -7464,6 +7464,20 @@
   let bolDiaSelecionado = null;
   const BOL_VENCENDO = "vencendo";
   const BOL_DIAS_VENCENDO = 7;
+  // Escolha feita no clique vale enquanto o dia tiver editais; a automática acompanha o dia mais recente (aba aberta
+  // de um dia para o outro). Troca de empresa/filtro ou edições recarregadas voltam à automática (QA, 02/12).
+  let bolDiaManual = false;
+  let bolChaveDaVisao = null;
+  function bolVoltarAoDiaMaisRecente() {
+    bolDiaSelecionado = null;
+    bolDiaManual = false;
+  }
+  window.__bolVoltarAoDiaMaisRecente = () => {
+    bolVoltarAoDiaMaisRecente();
+    if (!window.__bolEdicaoAberta && typeof window.__bolRedesenharTudo === "function") window.__bolRedesenharTudo();
+  };
+  // Prazo do boletim: fim das propostas ou, nas fontes extras, a abertura/sessão (igual a filtrarResultadosDoBoletim).
+  const bolPrazo = (r) => r.encerramento || r.dataSessao;
 
   const BOL_MESES_NOME = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const BOL_DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -7486,7 +7500,7 @@
   // Lista de uma visão. Edital sem data de publicação (algumas fontes extras) entra no dia mais recente: está no
   // boletim de agora e não teria outro dia onde aparecer.
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
-    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(r.encerramento, BOL_DIAS_VENCENDO, agora));
+    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(bolPrazo(r), BOL_DIAS_VENCENDO, agora));
     const maisRecente = bolDiaMaisRecente(resultados);
     return resultados.filter((r) => {
       const dia = bolChaveDia(r.publicacao);
@@ -7496,7 +7510,7 @@
 
   // Cartão "Vencendo": só editais abertos do filtro (o boletim já tirou os encerrados), hoje / 3 / 7 dias.
   function montarCartaoVencendo(resultados, selecionado, agora = Date.now()) {
-    const ate = (dias) => resultados.filter((r) => venceEmAteDias(r.encerramento, dias, agora)).length;
+    const ate = (dias) => resultados.filter((r) => venceEmAteDias(bolPrazo(r), dias, agora)).length;
     return `<button type="button" class="bol-vencendo${selecionado ? " selecionado" : ""}" id="bol-vencendo" aria-pressed="${selecionado}">
       <strong>${ate(BOL_DIAS_VENCENDO)}</strong><span>Vencendo nos próximos ${BOL_DIAS_VENCENDO} dias
       <small>${ate(0)} vence hoje · ${ate(3)} até 3 dias · clique para ver só esses</small></span></button>`;
@@ -7596,11 +7610,13 @@
     const vencendo = document.getElementById("bol-vencendo");
     if (vencendo) vencendo.addEventListener("click", () => {
       bolDiaSelecionado = BOL_VENCENDO;
+      bolDiaManual = true;
       aoMudar();
     });
     alvoCalendario.querySelectorAll(".bol-cal-dia[data-dia]").forEach((el) => {
       el.addEventListener("click", () => {
         bolDiaSelecionado = el.dataset.dia;
+        bolDiaManual = true;
         aoMudar();
       });
     });
@@ -7609,6 +7625,9 @@
   // Desenha o calendário + a lista de cards abaixo dele (filtrada pelo dia selecionado, se houver).
   function renderizarBoletimComCalendario(resultadosCompletos, avisoHtml) {
     bolResultadosCompletos = resultadosCompletos;
+    if (!bolDiaManual || (bolDiaSelecionado !== BOL_VENCENDO && !bolListaDaVisao(resultadosCompletos, bolDiaSelecionado).length)) {
+      bolVoltarAoDiaMaisRecente();
+    }
           if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
     const alvoCal = document.getElementById("bol-calendario");
     const alvoLista = document.getElementById("bol-resultado");
@@ -7629,7 +7648,11 @@
     };
     window.__bolRedesenharCalendario = desenharCalendario;
     const desenhar = () => {
-      if (!bolDiaSelecionado) bolDiaSelecionado = bolDiaMaisRecente(bolResultadosCompletos);
+      if (!bolDiaSelecionado) {
+        bolDiaSelecionado = bolDiaMaisRecente(bolResultadosCompletos);
+        // O mês do calendário acompanha o dia escolhido sozinho (senão ele fica marcado fora da tela).
+        if (bolDiaSelecionado) bolMesReferencia = new Date(Number(bolDiaSelecionado.slice(0, 4)), Number(bolDiaSelecionado.slice(5, 7)) - 1, 1);
+      }
       desenharCalendario();
       const listaFiltrada = bolDiaSelecionado ? bolListaDaVisao(bolResultadosCompletos, bolDiaSelecionado) : [];
       const vazio = bolDiaSelecionado === BOL_VENCENDO
@@ -7640,6 +7663,7 @@
       // Os contadores do painel contam esta lista; o filtro "Vencem em 3 dias" sai (o cartão Vencendo faz esse papel).
       renderizarPainelBoletim(alvoLista, listaFiltrada, avisoComContagem, { porPrazo: true, semVencendo: true });
     };
+    window.__bolRedesenharTudo = desenhar;
     desenhar();
   }
 
@@ -7757,6 +7781,10 @@
     const ufs = normalizarUfs(filtro.ufs || filtro.uf);
     const palavras = filtro.palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean);
     const chaveEdicao = chaveCacheBoletim(filtro);
+    if (chaveEdicao !== bolChaveDaVisao) {
+      bolVoltarAoDiaMaisRecente();
+      bolChaveDaVisao = chaveEdicao;
+    }
     bolAtualizacao.emAndamento = true;
     bolAtualizacao.ultimaLeitura = Date.now();
     const cacheInicial = lerCacheResultadoBoletim(filtro);
@@ -8010,6 +8038,7 @@
       edicaoPendente = null;
       window.__bolEdicaoAberta = false;
       separarDaEmpresa();
+      window.__bolVoltarAoDiaMaisRecente();
       if (pendente && edicoesLista.includes(pendente)) { abrirEdicao(pendente); return true; }
       const u = new URL(location.href);
       if (u.searchParams.has("edicao") || u.searchParams.has("filtro")) {
@@ -8092,7 +8121,7 @@
       // Etiquetas "Boletim nº" no calendário (bloco do calendário) leem esta lista e abrem a edição por aqui.
       separarDaEmpresa();
       window.__bolAbrirEdicao = abrirEdicao;
-      if (typeof window.__bolRedesenharCalendario === "function") window.__bolRedesenharCalendario();
+      window.__bolVoltarAoDiaMaisRecente();
       desenharEdicoes(null);
       if (!edicaoDoLink) return;
       const doLink = edicoesLista.find((e) => e.edicao === edicaoDoLink && (!filtroDoLink || e.filtro_id === filtroDoLink));

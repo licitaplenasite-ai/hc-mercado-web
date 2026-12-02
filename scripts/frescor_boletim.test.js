@@ -46,6 +46,8 @@ function criarContexto(base, cache = null) {
     buscarOportunidadesAbertas: async () => { consultas++; throw new Error("Consulta automática indevida"); },
     escapeHtml: String,
     MS_DIA: 24 * 60 * 60 * 1000,
+    bolChaveDaVisao: null,
+    bolVoltarAoDiaMaisRecente: () => {},
   });
   for (const nome of ["instantePrazo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
     vm.runInContext(extrairFuncao(nome), contexto);

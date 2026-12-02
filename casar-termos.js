@@ -104,6 +104,9 @@
   // - os temas são os de termos-mercado.js (sem os de modalidade, que não dizem o mercado);
   // - só o objeto principal (antes de "incluindo", "para atender", "conforme"...) dá etiqueta; o resto só desempata;
   // - frase inteira e contígua, a mais longa ganha: "mão de obra" não vira também "obra";
+  // - frase que começa pelo verbo do objeto ("locação de veículos") vence frase só de substantivo
+  //   ("veículo tipo pick-up", que é da compra) e pesa o dobro;
+  // - sem nenhuma frase no objeto principal, o gatilho do tema ("software", "lixo") vale como sinal fraco: 1 etiqueta;
   // - no máximo 2; nenhuma é melhor que uma errada.
   const MODALIDADES = new Set(["Credenciamento", "Pregão", "Dispensa", "Chamada pública", "Concorrência", "RDC",
     "Inexigibilidade", "Registro de preços (SRP)", "Adesão a ata (carona)", "Exclusivo ME/EPP"]);
@@ -112,33 +115,39 @@
   // Termos bons para busca mas que aparecem em objeto de qualquer mercado ("manutenção preventiva e corretiva" de
   // frota, "educação infantil" de merenda de creche, "dedicação exclusiva de mão de obra" de vigilância).
   const NAO_DIZ_O_MERCADO = new Set(["manutencao preventiva corretiva", "educacao infantil", "dedicacao exclusiva mao obra"]);
+  // Gatilhos que aparecem em objeto de outro mercado ("sistema de abastecimento de água", "posto de combustível").
+  const GATILHO_VAGO = new Set(["sistema", "programa", "projeto", "posto", "auxiliar", "motorista", "app", "nuvem", "oficina"]);
+  const VERBOS_DO_OBJETO = new Set(["locacao", "aluguel", "aquisicao", "compra", "contratacao", "prestacao", "servico",
+    "fornecimento", "execucao", "licenciamento", "coleta"].map((p) => palavras(p)[0]));
+  const frasesDe = (lista, vagas) => [...new Set(lista.map(T.chave))].filter((k) => k && !GENERICOS.has(k)
+    && !vagas.has(k) && !palavrasDeModalidade.has(k)).map((k) => palavras(k));
   const TEMAS_ETIQUETA = T.TEMAS.filter((t) => !MODALIDADES.has(t.tema)).map((t) => ({
     etiqueta: t.tema.replace(/\s*\(.*\)$/, "").toUpperCase(),
-    frases: [...new Set(t.termos.map(T.chave))].filter((k) => k && !GENERICOS.has(k) && !NAO_DIZ_O_MERCADO.has(k)
-      && !palavrasDeModalidade.has(k)).map((k) => palavras(k)),
+    frases: frasesDe(t.termos, NAO_DIZ_O_MERCADO),
+    gatilhos: frasesDe(t.gatilhos, GATILHO_VAGO),
   }));
   const FIM_DO_OBJETO = /;|\b(incluindo|inclusive|compreendendo|abrangendo|com fornecimento|bem como|conforme|de acordo com|a fim de|para suprir|nas dependencias|(?:para|visando|objetivando|destinad[ao]s?|em)(?: [ao]s?)? atend\w*)\b/;
   const PESO_OBJETO = 3;
   const MAX_ETIQUETAS = 2;
 
-  function achadosNoTrecho(lista) {
+  function achadosNoTrecho(lista, campo = "frases") {
     const achados = [];
-    TEMAS_ETIQUETA.forEach((t, ordem) => t.frases.forEach((ps) => {
+    TEMAS_ETIQUETA.forEach((t, ordem) => t[campo].forEach((ps) => {
       for (let i = 0; i + ps.length <= lista.length; i++) {
         if (ps.every((p, k) => lista[i + k] === p || (ehRadical(p) && lista[i + k].startsWith(p)))) {
-          achados.push({ ordem, inicio: i, tam: ps.length });
+          achados.push({ ordem, inicio: i, tam: ps.length, verbo: ps.length > 1 && VERBOS_DO_OBJETO.has(ps[0]) });
         }
       }
     }));
-    // A frase mais longa fica com as palavras; mesmo tamanho, o primeiro tema ("alimentação escolar" é da merenda,
-    // não da agricultura familiar). Ordenação estável: achados já vêm na ordem dos temas.
-    achados.sort((a, b) => b.tam - a.tam);
+    // Frase com o verbo do objeto primeiro, depois a mais longa; mesmo tamanho, o primeiro tema ("alimentação
+    // escolar" é da merenda, não da agricultura familiar). Ordenação estável: achados já vêm na ordem dos temas.
+    achados.sort((a, b) => b.verbo - a.verbo || b.tam - a.tam);
     const usada = [];
     const contagem = new Map();
     for (const a of achados) {
       if ([...Array(a.tam).keys()].some((k) => usada[a.inicio + k])) continue;
       for (let k = 0; k < a.tam; k++) usada[a.inicio + k] = true;
-      contagem.set(a.ordem, (contagem.get(a.ordem) || 0) + 1);
+      contagem.set(a.ordem, (contagem.get(a.ordem) || 0) + (a.verbo ? 2 : 1));
     }
     return contagem;
   }
@@ -149,7 +158,12 @@
     const parenteses = (texto.match(/\([^)]*\)?/g) || []).join(" ");
     const semParenteses = texto.replace(/\([^)]*\)?/g, " ");
     const corte = semParenteses.search(FIM_DO_OBJETO);
-    const principal = achadosNoTrecho(palavras(corte > 0 ? semParenteses.slice(0, corte) : semParenteses));
+    const doPrincipal = palavras(corte > 0 ? semParenteses.slice(0, corte) : semParenteses);
+    const principal = achadosNoTrecho(doPrincipal);
+    if (!principal.size) {
+      const fraco = [...achadosNoTrecho(doPrincipal, "gatilhos")].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      return fraco ? [TEMAS_ETIQUETA[fraco[0]].etiqueta] : [];
+    }
     const resto = achadosNoTrecho(palavras((corte > 0 ? semParenteses.slice(corte) : "") + " " + parenteses));
     return [...principal.keys()]
       .map((ordem) => ({ ordem, pontos: principal.get(ordem) * PESO_OBJETO + (resto.get(ordem) || 0) }))

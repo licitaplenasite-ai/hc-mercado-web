@@ -159,3 +159,38 @@ test("o calendário não posiciona edital sem data de publicação pela data de 
   assert.equal(dias.length, 0);
   assert.equal(renderizacoes.at(-1).lista.length, 0, "sem dia publicado nenhum, a visão do dia fica vazia");
 });
+
+// QA, 02/12: o dia escolhido ficava preso num dia sem editais depois de trocar empresa/filtro ou de virar o dia.
+test("dia escolhido sem editais nos dados novos volta ao dia mais recente; escolha automática acompanha", () => {
+  const { contexto, calendario, renderizacoes } = criarCalendario([
+    { id: "a", publicacao: "2026-09-10T12:00:00" }, { id: "b", publicacao: "2026-09-08T12:00:00" },
+  ]);
+  const ids = () => [...renderizacoes.at(-1).lista.map((r) => r.id)];
+  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-08").click();
+  assert.deepEqual(ids(), ["b"]);
+  // Mesma empresa, dado novo que ainda tem o dia 8: a escolha manual fica.
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "a", publicacao: "2026-09-10T12:00:00" }, { id: "b", publicacao: "2026-09-08T12:00:00" }, { id: "c", publicacao: "2026-09-11T12:00:00" }], "")', contexto);
+  assert.deepEqual(ids(), ["b"]);
+  // Outra empresa: o dia 8 não tem nada; volta ao mais recente dela.
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00" }], "")', contexto);
+  assert.deepEqual(ids(), ["x"]);
+  // Escolha automática acompanha o dia novo (aba aberta de um dia para o outro).
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00" }, { id: "y", publicacao: "2026-09-12T12:00:00" }], "")', contexto);
+  assert.deepEqual(ids(), ["y"]);
+  // Troca de filtro / edições recarregadas: volta ao mais recente mesmo com escolha manual válida.
+  calendario.dias.find((dia) => dia.dataset.dia === "2026-09-09").click();
+  assert.deepEqual(ids(), ["x"]);
+  vm.runInContext("window.__bolVoltarAoDiaMaisRecente()", contexto);
+  assert.deepEqual(ids(), ["y"]);
+});
+
+test("Vencendo usa a abertura/sessão quando não há fim de propostas (fontes extras)", () => {
+  const amanha = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const { contexto } = criarCalendario([
+    { id: "sesc", publicacao: `${ontem}T09:00:00`, encerramento: null, dataSessao: amanha },
+    { id: "sem-prazo", publicacao: `${ontem}T09:00:00`, encerramento: null },
+  ]);
+  assert.deepEqual([...vm.runInContext("bolListaDaVisao(resultados, BOL_VENCENDO).map((r) => r.id)", contexto)], ["sesc"]);
+  assert.match(vm.runInContext("montarCartaoVencendo(resultados, false)", contexto), /<strong>1<\/strong>/);
+});
