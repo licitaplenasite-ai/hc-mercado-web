@@ -43,9 +43,15 @@ test("termo vazio ou só de ligação nunca casa tudo", () => {
   assert.equal(C.termoQueCasa("Pneus e caldeiras", ["caneta", "caldeira"]), "caldeira");
 });
 
-test("umaPalavra: só termo de uma palavra confia no achado da busca do PNCP", () => {
-  assert.ok(C.umaPalavra("caldeiras"));
-  assert.equal(C.umaPalavra("material de limpeza"), false);
+test("confiaNaBusca: só termo de uma palavra com 3+ letras usa o achado da busca do PNCP", () => {
+  assert.ok(C.confiaNaBusca("caldeiras"));
+  assert.equal(C.confiaNaBusca("material de limpeza"), false);
+  assert.equal(C.confiaNaBusca("TI"), false);
+});
+
+test("plural -óis: lençóis = lençol", () => {
+  assert.ok(C.casa("Aquisição de lençóis hospitalares", ["lençol"]));
+  assert.ok(C.casa("Lençol de solteiro", ["lençóis"]));
 });
 
 test("linha de comando (boletim em Python): achado do PNCP vale só para termo de uma palavra", () => {
@@ -61,4 +67,13 @@ test("linha de comando (boletim em Python): achado do PNCP vale só para termo d
   };
   const saida = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "casar-termos.js")], { input: JSON.stringify(entrada) }));
   assert.deepEqual(saida, { indices: [0, 2], buscar: ["caldeira"] });
+});
+
+test("achado de termo de OUTRO cliente não entra (achados é um só para todo o boletim)", () => {
+  const entrada = { termos: ["pneu"], achados: { caldeira: ["X-1"] }, editais: [{ texto: "servico qualquer", numero: "X-1" }] };
+  const saida = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "casar-termos.js")], { input: JSON.stringify(entrada) }));
+  assert.deepEqual(saida.indices, []);
+  // termo curto do próprio cliente também não confia no PNCP
+  assert.deepEqual(C.executar({ termos: ["ti"], achados: { ti: ["X-1"] }, editais: [{ texto: "servico qualquer", numero: "X-1" }] }).indices, []);
+  assert.deepEqual(C.executar({ termos: ["Pneus"], achados: { pneus: ["X-1"] }, editais: [{ texto: "x", numero: "X-1" }] }).indices, [0]);
 });

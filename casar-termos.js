@@ -13,13 +13,16 @@
 // - sinônimos: termo igual ao nome ou a um gatilho de um tema de termos-mercado.js também procura os termos do tema
 //   ("escritório" acha "material de expediente", "uniforme" acha "fardamento");
 // - a busca do PNCP (api/search) procura também nos itens; o achado dela é aceito quando o termo é de uma palavra só
-//   (umaPalavra). Com várias palavras a busca do PNCP traz edital com qualquer uma delas, então vale a regra acima.
+//   e tem 3+ letras (confiaNaBusca). Com várias palavras a busca do PNCP traz edital com qualquer uma delas, e termo
+//   curto ("ti") bate em sigla e pedaço de palavra lá; nos dois casos vale só a regra acima.
 (function (raiz) {
   "use strict";
   const T = typeof module !== "undefined" && module.exports ? require("./termos-mercado.js") : raiz.TermosMercado;
 
   // "pneus" fica "pneus" no singular de termos-mercado (protege "ônibus"); aqui os dois lados viram "pneu"/"onibu".
-  const palavras = (texto) => T.chave(texto).split(" ").filter(Boolean).map((p) => (p.length > 4 ? p.replace(/us$/, "u") : p));
+  // "lençóis" vira "lencoi" lá; aqui volta a "lencol" (plural -óis de -ol: anzóis, faróis).
+  const palavras = (texto) => T.chave(texto).split(" ").filter(Boolean)
+    .map((p) => (p.length > 4 ? p.replace(/us$/, "u").replace(/oi$/, "ol") : p));
   // Radical digitado de propósito: 4+ letras terminando em consoante que não fecha palavra em português (r, l, s, z, m).
   const ehRadical = (p) => p.length >= 4 && /[bcdfgjknpqtvxi]$/.test(p);
 
@@ -74,25 +77,28 @@
   }
   const casa = (texto, termos) => termoQueCasa(texto, termos) !== null;
   const umaPalavra = (termo) => palavras(termo).length === 1;
+  const confiaNaBusca = (termo) => { const ps = palavras(termo); return ps.length === 1 && ps[0].length >= 3; };
 
   // Modo linha de comando (boletim em Python): lê JSON do stdin e escreve JSON no stdout.
   //   { termos, editais: [{ texto, numero }], achados: { termo: [numero] } } -> { indices: [i, ...], buscar: [termo] }
-  //   indices: editais que casam pelo texto ou que a busca do PNCP achou por um termo de uma palavra;
-  //   buscar: termos que vale procurar na busca do PNCP (os de uma palavra).
+  //   indices: editais que casam pelo texto ou que a busca do PNCP achou por um termo DESTE cliente (confiaNaBusca);
+  //   buscar: termos que vale procurar na busca do PNCP.
+  // O boletim monta um só "achados" para todos os clientes: achado de termo que não é do cliente não pode entrar.
   function executar(entrada) {
     const termos = preparar(entrada.termos);
+    const doCliente = new Set(termos.map((t) => T.chave(t.termo)));
     const achados = new Set();
     for (const [termo, numeros] of Object.entries(entrada.achados || {})) {
-      if (umaPalavra(termo)) (numeros || []).forEach((n) => achados.add(n));
+      if (doCliente.has(T.chave(termo)) && confiaNaBusca(termo)) (numeros || []).forEach((n) => achados.add(n));
     }
     const indices = [];
     (entrada.editais || []).forEach((e, i) => {
       if ((e.numero && achados.has(e.numero)) || casa(e.texto, termos)) indices.push(i);
     });
-    return { indices, buscar: termos.map((t) => t.termo).filter(umaPalavra) };
+    return { indices, buscar: termos.map((t) => t.termo).filter(confiaNaBusca) };
   }
 
-  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, umaPalavra, executar };
+  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, umaPalavra, confiaNaBusca, executar };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     if (require.main === module) {

@@ -6506,10 +6506,15 @@
   // "PNCP não respondeu" mesmo quando a API voltava a responder normalmente na tentativa
   // seguinte, milissegundos depois.
   async function fetchPaginaComRetry(url, timeoutMs) {
-    for (let tentativa = 0; tentativa < 2; tentativa++) {
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
       try {
         const resp = await fetchComTimeout(url, { headers: { Accept: "application/json" } }, timeoutMs);
         if (resp.ok) return resp;
+        // 429: o proxy limita a conta a 300 pedidos por minuto (_auth.js). Espera o Retry-After (até 10 s) ou 2 s / 4 s.
+        if (resp.status === 429 && tentativa < 2) {
+          const pedido = Number(resp.headers.get("Retry-After"));
+          await new Promise((ok) => setTimeout(ok, (pedido > 0 ? Math.min(pedido, 10) : 2 * (tentativa + 1)) * 1000));
+        }
       } catch (e) { /* engasgo de rede: tenta de novo abaixo */ }
     }
     return null;
@@ -6527,17 +6532,21 @@
   // (api/search) — responde em milissegundos e cobre TODO o histórico (não só "aberto agora"),
   // o que também é o que permite a busca por período (Publicado de/até) ser retroativa de verdade.
   // Aviso quando parte da lista veio da última consulta guardada no servidor (PNCP fora do ar ou lento).
-  function avisoPncpGuardado(guardadoEm) {
+  // parcial: a busca parou no teto de pedidos (PEDIDOS_PNCP_POR_BUSCA).
+  function avisoPncpGuardado(guardadoEm, parcial) {
+    const avisoParcial = parcial ? '<div class="aviso">Resultado parcial: a busca passou do limite de consultas ao PNCP. Refine estados ou termos.</div>' : "";
     const d = guardadoEm ? new Date(guardadoEm) : null;
-    if (!d || isNaN(d)) return "";
+    if (!d || isNaN(d)) return avisoParcial;
     const quando = d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    return `<div class="aviso">O PNCP não respondeu agora: parte da lista vem da última consulta guardada, de ${escapeHtml(quando)}.</div>`;
+    return avisoParcial + `<div class="aviso">O PNCP não respondeu agora: parte da lista vem da última consulta guardada, de ${escapeHtml(quando)}.</div>`;
   }
   // Páginas da busca já lidas nesta sessão (5 min): "Carregar mais" relê a busca sem pedir de novo o que já veio.
   const paginasBuscaPncp = new Map();
   const PAGINAS_BUSCA_VALIDADE_MS = 5 * 60 * 1000;
   // Pedidos ao PNCP ao mesmo tempo: várias palavras x vários estados x várias páginas derrubavam a API ("avalanche").
   const PEDIDOS_PNCP_SIMULTANEOS = 6;
+  // Teto de pedidos novos por busca: o proxy aceita 300 por minuto por conta e o painel faz outras consultas junto.
+  const PEDIDOS_PNCP_POR_BUSCA = 150;
   async function emLotes(tarefas, limite) {
     const resultados = new Array(tarefas.length);
     let proxima = 0;
@@ -6552,6 +6561,8 @@
   async function buscarOportunidadesAbertas(ufs, palavras, maxPaginas, opcoes = {}) {
     const status = opcoes.status || "recebendo_proposta";
     let temMais = false;
+    let pedidos = 0;
+    let parcial = false;
     const encontradosPorId = new Map();
     let falhaConexao = false;
     // O proxy devolve a última resposta guardada quando o PNCP cai ou demora (X-Dados-Origem: guardado).
@@ -6581,8 +6592,8 @@
     function processarPagina(dados, termo) {
       const itens = (dados && dados.items) || [];
       // A busca do PNCP procura também nos itens: "caldeira" acha "Lenha para o secador" porque a caldeira está num item.
-      // Esse achado vale quando o termo é de uma palavra; com várias, o PNCP traz edital com qualquer uma delas.
-      const confiaNaBusca = Boolean(termo) && CasarTermos.umaPalavra(termo);
+      // Esse achado vale quando o termo é de uma palavra com 3+ letras (com várias, o PNCP traz edital com qualquer uma).
+      const confiaNaBusca = Boolean(termo) && CasarTermos.confiaNaBusca(termo);
       for (const item of itens) {
         const objeto = item.description || item.title || "";
         const textoBusca = `${item.title || ""} ${objeto}`;
@@ -6636,6 +6647,8 @@
       const url = montarUrlPagina(termo, pagina, ufConsulta);
       const guardada = paginasBuscaPncp.get(url);
       if (guardada && Date.now() - guardada.em < PAGINAS_BUSCA_VALIDADE_MS) return guardada.dados;
+      if (pedidos >= PEDIDOS_PNCP_POR_BUSCA) { parcial = true; return undefined; }
+      pedidos += 1;
       const dados = await lerPagina(url);
       if (dados) paginasBuscaPncp.set(url, { em: Date.now(), dados });
       return dados;
@@ -6658,6 +6671,7 @@
     const primeirasPaginas = await emLotes(primeirasConsultas.map(({ termo, ufConsulta }) => () => buscarPagina(termo, 1, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
     const demais = [];
     primeirasPaginas.forEach((dados, i) => {
+      if (dados === undefined) return; // passou do teto de pedidos (parcial)
       if (!dados) { falhaConexao = true; return; }
       const { termo, ufConsulta } = primeirasConsultas[i];
       processarPagina(dados, termo);
@@ -6667,11 +6681,12 @@
     });
     const resultados = await emLotes(demais.map(({ termo, ufConsulta, p }) => () => buscarPagina(termo, p, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
     resultados.forEach((dados, i) => {
+      if (dados === undefined) return;
       if (!dados) { falhaConexao = true; return; }
       processarPagina(dados, demais[i].termo);
     });
 
-    return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais };
+    return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais, parcial };
   }
 
   // Monta um par rótulo:valor do dl.boletim-meta, mostrando "Não informado" em vez de
@@ -7813,7 +7828,7 @@
       metaEl.textContent = metaBoletim(ufs, palavras);
       let avisoHtml = (resp.falhaConexao
         ? '<div class="aviso">O portal do governo não respondeu agora. Mostramos também a última lista que já tínhamos; ela pode não ter os editais mais novos.</div>'
-        : "") + avisoPncpGuardado(resp.guardadoEm);
+        : "") + avisoPncpGuardado(resp.guardadoEm, resp.parcial);
 
       resultados = combinarResultadosDoBoletim(resultados, await buscarExtrasSistemaS(ufs, palavras))
         .filter((r) => ufEstaSelecionada(r.uf, ufs));
@@ -8618,7 +8633,7 @@
         return;
       }
 
-      let avisoConexao = avisoFonte + avisoPncpGuardado(resp.guardadoEm);
+      let avisoConexao = avisoFonte + avisoPncpGuardado(resp.guardadoEm, resp.parcial);
       if (falhaConexao) {
         avisoConexao += '<div class="aviso">A API pública do PNCP não respondeu (está lenta ou fora do ar no momento). Os resultados abaixo podem estar incompletos — tente novamente em alguns instantes.</div>';
       }

@@ -1,4 +1,5 @@
 import pytest
+import json
 # -*- coding: utf-8 -*-
 from boletim_editais import filtrar_por_palavra_chave
 
@@ -573,3 +574,29 @@ def test_ainda_abertas_ordena_pelo_prazo_e_resume_so_com_numeros():
 def _sem_busca_pncp_ao_vivo(monkeypatch):
     # main() chama a busca do PNCP por termo; nos testes, sem rede.
     monkeypatch.setattr(be, "buscar_achados_pncp", lambda termos, ufs: {})
+
+
+_buscar_achados_de_verdade = be.buscar_achados_pncp  # o ajuste automático abaixo troca pela versão sem rede
+
+
+def test_busca_pncp_tenta_de_novo_no_429_e_para_no_limite_de_tempo(monkeypatch):
+    esperas, chamadas = [], []
+    monkeypatch.setattr(be.time, "sleep", esperas.append)
+
+    class Resposta:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return json.dumps({"items": [{"numero_controle_pncp": "N-1"}]}).encode()
+
+    def urlopen(req, timeout=None):
+        chamadas.append(req.full_url)
+        if len(chamadas) == 1:
+            raise be.urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+        return Resposta()
+    monkeypatch.setattr(be.urllib.request, "urlopen", urlopen)
+    assert _buscar_achados_de_verdade(["caldeira"], ["AM"]) == {"caldeira": ["N-1"]}
+    assert len(chamadas) == 2 and esperas[0] == 2 and "ufs=AM" in chamadas[0]
+    # sem tempo: não consulta nada, avisa e devolve vazio (o boletim segue)
+    chamadas.clear()
+    assert _buscar_achados_de_verdade(["caldeira", "pneu"], ["AM", "RR"], orcamento_min=0) == {"caldeira": [], "pneu": []}
+    assert chamadas == []

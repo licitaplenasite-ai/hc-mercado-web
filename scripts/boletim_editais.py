@@ -13,6 +13,7 @@ import html
 import time
 import socket
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 import smtplib
 import urllib.request
@@ -116,7 +117,7 @@ SEGMENTO_PARA_PALAVRAS_CHAVE = {
     "PRODUTOS DE LIMPEZA": ["limpeza", "higiene", "produto de limpeza"],
     "PUBLICIDADE": ["publicidade", "propaganda", "midia"],
     "QUÍMICOS": ["quimico", "reagente"],
-    "SAÚDE": ["hospitalar", "saude", "medic", "medicament", "farmaceutic", "enfermagem", "clinic", "odontolog"],
+    "SAÚDE": ["hospitalar", "saude", "medico", "medica", "medicament", "farmaceutic", "enfermagem", "clinic", "odontolog"],
     "SEGURANÇA/PROTEÇÃO": ["seguranca", "vigilancia", "alarme", "cftv"],
     "SEGUROS": ["seguro"],
     "SISTEMA DE VALES": ["vale alimentacao", "vale refeicao", "vale transporte", "cartao beneficio"],
@@ -640,7 +641,12 @@ def filtrar_por_palavra_chave(editais, palavras, achados=None):
 # so aparece nos itens de 32 dos 37 editais abertos (cobertura de 02/12). Cada termo de uma palavra e procurado por
 # UF; o resultado so marca quais editais do pool contam como achados (UF e publicacao continuam filtradas depois).
 URL_BUSCA_PNCP = "https://pncp.gov.br/api/search/"
-PAGINAS_BUSCA_TERMO = int(os.environ.get("PAGINAS_BUSCA_TERMO", "10"))  # 50 por pagina; teto por termo e UF
+PAGINAS_BUSCA_TERMO = int(os.environ.get("PAGINAS_BUSCA_TERMO", "5"))  # 50 por pagina; teto por termo e UF
+BUSCAS_PNCP_SIMULTANEAS = 3
+ESPERA_ENTRE_PAGINAS = 0.5
+ESPERAS_429 = [2, 4, 8]  # 429 e 5xx: tenta de novo depois de cada espera
+# Teto de tempo da busca por termo na rodada toda (o job tem 60 min). Passou: para de buscar e manda os e-mails com o que tem.
+ORCAMENTO_BUSCA_PNCP_MIN = float(os.environ.get("ORCAMENTO_BUSCA_PNCP_MIN", "20"))
 
 
 def termos_para_buscar(palavras):
@@ -650,34 +656,60 @@ def termos_para_buscar(palavras):
         return []
 
 
-def buscar_achados_pncp(termos, ufs):
-    # {termo: [numeroControlePNCP]}. ufs None = Brasil todo (uma consulta sem UF, limitada ao teto de paginas).
-    # shortcut: cliente nacional com termo muito comum passa do teto e fica so com os mais novos; buscar por UF se crescer.
-    achados = {}
-    for termo in sorted(set(termos)):
-        numeros = set()
-        for uf in (ufs or [None]):
-            for pagina in range(1, PAGINAS_BUSCA_TERMO + 1):
-                params = {"tipos_documento": "edital", "status": "recebendo_proposta", "ordenacao": "-data",
-                          "tam_pagina": 50, "pagina": pagina, "q": termo}
-                if uf:
-                    params["ufs"] = uf
-                req = urllib.request.Request(URL_BUSCA_PNCP + "?" + urllib.parse.urlencode(params),
-                                             headers={"Accept": "application/json", "User-Agent": USER_AGENT_NAVEGADOR})
-                try:
-                    with urllib.request.urlopen(req, timeout=30) as resp:
-                        dados = json.loads(resp.read().decode("utf-8") or "{}")
-                except Exception as e:
-                    log("AVISO: busca do PNCP por '" + termo + "' (" + str(uf or "Brasil") + ") falhou (" + str(e) + ").")
-                    break
-                itens = dados.get("items") or []
-                numeros.update(i.get("numero_controle_pncp") for i in itens if i.get("numero_controle_pncp"))
-                if len(itens) < 50:
-                    break
-                time.sleep(0.5)
-        achados[termo] = sorted(numeros)
-        log("Busca do PNCP por '" + termo + "': " + str(len(numeros)) + " edital(is) aberto(s).")
-    return achados
+def _ler_busca_pncp(params):
+    req = urllib.request.Request(URL_BUSCA_PNCP + "?" + urllib.parse.urlencode(params),
+                                 headers={"Accept": "application/json", "User-Agent": USER_AGENT_NAVEGADOR})
+    for espera in ESPERAS_429 + [None]:
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as e:
+            if espera is None or not (e.code == 429 or e.code >= 500):
+                raise
+            time.sleep(espera)
+
+
+def _buscar_termo_uf(termo, uf, limite):
+    # Numeros dos editais abertos que a busca do PNCP acha para um termo numa UF (None = Brasil). Para no limite de tempo.
+    numeros = set()
+    for pagina in range(1, PAGINAS_BUSCA_TERMO + 1):
+        if time.monotonic() >= limite:
+            return numeros, True
+        params = {"tipos_documento": "edital", "status": "recebendo_proposta", "ordenacao": "-data",
+                  "tam_pagina": 50, "pagina": pagina, "q": termo}
+        if uf:
+            params["ufs"] = uf
+        try:
+            itens = _ler_busca_pncp(params).get("items") or []
+        except Exception as e:
+            log("AVISO: busca do PNCP por '" + termo + "' (" + str(uf or "Brasil") + ") falhou (" + str(e) + ").")
+            break
+        numeros.update(i.get("numero_controle_pncp") for i in itens if i.get("numero_controle_pncp"))
+        if len(itens) < 50:
+            break
+        time.sleep(ESPERA_ENTRE_PAGINAS)
+    return numeros, False
+
+
+def buscar_achados_pncp(termos, ufs, orcamento_min=None):
+    # {termo: [numeroControlePNCP]}. Cada (termo, UF) unico e consultado uma vez so para todos os clientes; ufs None =
+    # Brasil todo. Nunca derruba nem segura o boletim: falha ou fim do tempo so deixa menos achados.
+    # shortcut: cliente nacional com termo muito comum passa do teto de paginas e fica so com os mais novos.
+    limite = time.monotonic() + 60 * (ORCAMENTO_BUSCA_PNCP_MIN if orcamento_min is None else orcamento_min)
+    pares = [(t, uf) for t in sorted(set(termos)) for uf in (sorted(set(ufs)) if ufs else [None])]
+    achados = {t: set() for t, _ in pares}
+    estourou = False
+    if pares:
+        with ThreadPoolExecutor(max_workers=BUSCAS_PNCP_SIMULTANEAS) as pool:
+            for (termo, _), (numeros, parou) in zip(pares, pool.map(lambda par: _buscar_termo_uf(par[0], par[1], limite), pares)):
+                achados[termo].update(numeros)
+                estourou = estourou or parou
+    if estourou:
+        log("AVISO: busca do PNCP por termo parou no limite de " + str(orcamento_min if orcamento_min is not None else ORCAMENTO_BUSCA_PNCP_MIN)
+            + " min; o boletim segue com o que achou.")
+    for termo in sorted(achados):
+        log("Busca do PNCP por '" + termo + "': " + str(len(achados[termo])) + " edital(is) aberto(s).")
+    return {t: sorted(n) for t, n in achados.items()}
 
 
 # O boletim diario deve trazer so os editais publicados recentemente
@@ -1361,7 +1393,11 @@ def main():
 
     pool = buscar_pool_por_uf(ufs_para_buscar)
     todas_palavras = [p for d in destinatarios for p in d["palavras_chave"]] + [p for j in jornais for p in _palavras_do_texto(j["filtro"].get("palavrasRaw"))]
-    achados = buscar_achados_pncp(termos_para_buscar(todas_palavras), None if precisa_todas else ufs_para_buscar)
+    try:
+        achados = buscar_achados_pncp(termos_para_buscar(todas_palavras), None if precisa_todas else ufs_para_buscar)
+    except Exception as e:  # a busca por termo so soma achados: nunca segura os e-mails
+        log("AVISO: busca do PNCP por termo indisponivel (" + str(e) + "); boletim segue sem ela.")
+        achados = {}
     prospecta = carregar_prospecta()
     cabecalhos = carregar_cabecalhos([d.get("id") for d in destinatarios] + [j["cliente_id"] for j in jornais])
 
