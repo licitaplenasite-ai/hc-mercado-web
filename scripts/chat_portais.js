@@ -126,10 +126,12 @@ const palavras = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
 function nucleosDoNome(razao) {
   const p = palavras(razao);
   while (p.length && JURIDICO.has(p.at(-1))) p.pop();
-  while (p.length && GENERICO.has(p.at(-1))) p.pop();
-  while (p.length && GENERICO.has(p[0])) p.shift();
-  const nucleos = [p.join(" "), p.filter((x) => !GENERICO.has(x)).join(" ")];
-  return [...new Set(nucleos.filter((n) => n.length >= 5))]; // nome curto demais daria alarme falso
+  const inteiro = p.join(" "), proprias = p.filter((x) => !GENERICO.has(x));
+  // Uma palavra própria só ("Comercio e Servicos Silva" -> "silva") casaria com qualquer Silva: exige o nome inteiro.
+  if (proprias.length < 2) return proprias.length && inteiro.length >= 5 && inteiro !== proprias[0] ? [inteiro] : [];
+  while (GENERICO.has(p.at(-1))) p.pop();
+  while (GENERICO.has(p[0])) p.shift();
+  return [...new Set([inteiro, p.join(" "), proprias.join(" ")].filter((n) => n.length >= 5))]; // nome curto demais daria alarme falso
 }
 const citaNome = (texto, nucleos) => {
   const t = ` ${palavras(texto).join(" ")} `;

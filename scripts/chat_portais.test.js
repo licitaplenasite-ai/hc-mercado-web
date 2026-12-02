@@ -178,9 +178,19 @@ test("rodar (vigia): lê o processo só com link do PCP, sem data da sessão, e 
 
 test("nucleosDoNome: tira só a forma jurídica e o genérico das pontas; guarda o nome inteiro e o núcleo próprio", () => {
   assert.deepEqual(nucleosDoNome("Alfa Comercio de Alimentos Ltda"), ["alfa comercio de alimentos", "alfa alimentos"]);
-  assert.deepEqual(nucleosDoNome("Integrade Comércio e Serviços LTDA - ME"), ["integrade"]);
-  assert.deepEqual(nucleosDoNome("Comércio Beta Distribuidora S/A"), ["beta distribuidora"]);
+  assert.deepEqual(nucleosDoNome("Integrade Comércio e Serviços LTDA - ME"), ["integrade comercio e servicos"]);
+  assert.deepEqual(nucleosDoNome("Comércio Beta Distribuidora S/A"), ["comercio beta distribuidora", "beta distribuidora"]);
   assert.deepEqual(nucleosDoNome("ABC ME"), [], "nome curto demais não vira alerta");
+  assert.deepEqual(nucleosDoNome("Silva Ltda"), [], "uma palavra só, sem nome mais longo: só o CNPJ avisa");
+});
+
+test("mudancasDoPortal: empresa com uma palavra própria só alerta pelo nome inteiro ou pelo CNPJ", () => {
+  const empresa = "Comercio e Servicos Silva Ltda";
+  const msg = (texto, cnpj = null) => mudancasDoPortal([{ autor: "Pregoeiro", data_hora: "2026-11-30T14:00:00", texto }],
+    { link: LINK, empresa, cnpj, agora: AGORA })[0];
+  assert.equal(msg("Sr. João da Silva, aguarde.").detalhe.cita_empresa, undefined, "qualquer Silva não é a empresa");
+  assert.equal(msg("Convoco COMÉRCIO E SERVIÇOS SILVA LTDA a enviar o anexo.").detalhe.cita_empresa, true);
+  assert.equal(msg("Silva, envie o anexo (CNPJ 12.345.678/0001-95).", "12345678000195").detalhe.cita_cnpj, true);
 });
 
 test("mudancasDoPortal: pregoeiro chamando a empresa pelo nome (inteiro ou núcleo) alerta", () => {
