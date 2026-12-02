@@ -20,9 +20,9 @@ const contexto = vm.createContext({
   CasarTermos: require("../casar-termos.js"),
   PortalOrigem, CAMPOS_DETALHE_PNCP: [], CAMPOS_PORTAL_PNCP: [],
   ufEstaSelecionada: (uf, ufs) => ufs.length === 0 || ufs.includes(uf),
-  MS_DIA: 24 * 60 * 60 * 1000,
+  MS_DIA: 24 * 60 * 60 * 1000, FUSO_BRASILIA_MS: -3 * 60 * 60 * 1000,
 });
-for (const nome of ["instantePrazo", "normalizar", "bateComSegmento", "linkPncp", "textoBuscaFonte", "mesclarComCacheRobo", "filtrarResultadosDoBoletim"]) {
+for (const nome of ["instantePrazo", "prazoEfetivo", "diaBrasilia", "diasParaPrazo", "textoPrazo", "normalizar", "bateComSegmento", "linkPncp", "textoBuscaFonte", "mesclarComCacheRobo", "filtrarResultadosDoBoletim"]) {
   vm.runInContext(extrairFuncao(nome), contexto);
 }
 
@@ -89,4 +89,24 @@ test("lembrete some no cartão de fonte e o botão Portal só abre link http(s)"
   assert.match(html, /edital\.numeroControlePNCP && edital\.encerramento && !String\(id\)\.startsWith\("fonte:"\)/);
   assert.match(html, /r\.numeroControlePNCP && r\.encerramento && !String\(r\.numeroControlePNCP\)\.startsWith\("fonte:"\)/);
   assert.ok(html.includes('if (url && /^https?:\\/\\//i.test(url)) window.open(url, "_blank", "noopener");'));
+});
+
+// 02/12, conferência ao vivo: SENAC/AM com "Abertura 19/11/2026" e selo "Encerrado" dentro do boletim. Forma real da
+// linha (normalizarSistemaS e scripts/fontes/senac_am.js): a abertura fica em encerramento, sem publicação.
+test("se o selo do cartão diria Encerrado, o edital não fica no boletim (prazo efetivo único)", () => {
+  const futuro = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  const senac = { objeto: "AQUISIÇÃO DE VEÍCULOS AUTOMOTORES NOVOS – 0 KM ... PICK-UP, FURGÃO", orgao: "SENAC/AM", uf: "AM",
+    encerramento: "2026-11-19", publicacao: null, numeroControlePNCP: "SENAC-AM-PE-0099-2026", fonte: "SENAC/AM" };
+  const sessaoPassada = { numeroControlePNCP: "fonte:x:sessao", publicacao: dias(1), encerramento: null, dataSessao: dias(2) };
+  const aberto = { ...senac, numeroControlePNCP: "SENAC-AM-PE-0100-2026", encerramento: futuro };
+  const linhas = [senac, sessaoPassada, aberto, linhaFaepi(dias(2))];
+  const mantidas = new Set(contexto.filtrarResultadosDoBoletim(linhas));
+  assert.equal(contexto.textoPrazo(contexto.prazoEfetivo(senac)), "Encerrado");
+  for (const r of linhas) {
+    if (contexto.textoPrazo(contexto.prazoEfetivo(r)) === "Encerrado") assert.ok(!mantidas.has(r), r.numeroControlePNCP);
+  }
+  assert.ok(mantidas.has(aberto));
+  // O painel do boletim (tela) passa toda entrada pelo filtro, inclusive o complemento do Sistema S.
+  assert.match(html, /resultadosCompletos = filtrarResultadosDoBoletim\(resultadosCompletos\);/);
+  assert.match(html, /const prazoTexto = textoPrazo\(prazoEfetivo\(r\)\);/);
 });

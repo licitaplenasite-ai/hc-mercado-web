@@ -49,7 +49,7 @@ function criarContexto(base, cache = null) {
     bolChaveDaVisao: null,
     bolVoltarAoDiaMaisRecente: () => {},
   });
-  for (const nome of ["instantePrazo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
+  for (const nome of ["instantePrazo", "prazoEfetivo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
     vm.runInContext(extrairFuncao(nome), contexto);
   }
   return { contexto, renderizacoes, gravacoes, consultas: () => consultas, elementos };

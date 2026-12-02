@@ -5300,6 +5300,12 @@
     const ms = Date.parse(soData ? `${texto}T23:59:59-03:00` : (semFuso ? `${texto.replace(" ", "T")}-03:00` : texto));
     return Number.isFinite(ms) ? ms : null;
   }
+  // Prazo efetivo de um edital: fim das propostas ou, nas fontes extras e no Sistema S, a abertura/sessão. Uma regra só
+  // para o selo do cartão, o filtro do boletim e o cartão Vencendo (02/12: o selo dizia "Encerrado" e o SENAC/AM
+  // continuava no boletim). O e-mail repete a regra em ainda_aberto() (scripts/boletim_editais.py).
+  function prazoEfetivo(r) {
+    return (r && (r.encerramento || r.dataSessao)) || null;
+  }
   function diaBrasilia(ms) { return Math.floor((ms + FUSO_BRASILIA_MS) / MS_DIA); }
   // null = sem prazo; -1 = encerrado; 0 = vence hoje; N = vence em N dias.
   function diasParaPrazo(iso, agora = Date.now()) {
@@ -6752,9 +6758,9 @@
       const opcoesStatusHtml = OPCOES_STATUS_LICITACAO.map(([v, texto]) =>
         `<option value="${v}"${v === statusAtual ? " selected" : ""}>${escapeHtml(texto)}</option>`
       ).join("");
-      const prazoTexto = textoPrazo(r.encerramento);
+      const prazoTexto = textoPrazo(prazoEfetivo(r));
       const prazoChip = prazoTexto
-        ? `<span class="boletim-prazo prazo-${classePrazoKanban(r.encerramento)}"><svg class='icone-ph' aria-hidden="true"><use href='#ph-timer'></use></svg> ${escapeHtml(prazoTexto)}</span>`
+        ? `<span class="boletim-prazo prazo-${classePrazoKanban(prazoEfetivo(r))}"><svg class='icone-ph' aria-hidden="true"><use href='#ph-timer'></use></svg> ${escapeHtml(prazoTexto)}</span>`
         : `<span class="boletim-prazo prazo-sem">${r.fonte ? "Prazo a confirmar" : "Prazo não informado"}</span>`;
       html += `<div class="${classes.join(" ")}" data-id="${idAttr}" data-idx="${i}" data-encerramento="${escapeHtml(r.encerramento || "")}" data-portal="${escapeHtml(PortalOrigem.portalDe(r).nome || "")}">
         <div class="boletim-topo">
@@ -7476,8 +7482,6 @@
     bolVoltarAoDiaMaisRecente();
     if (!window.__bolEdicaoAberta && typeof window.__bolRedesenharTudo === "function") window.__bolRedesenharTudo();
   };
-  // Prazo do boletim: fim das propostas ou, nas fontes extras, a abertura/sessão (igual a filtrarResultadosDoBoletim).
-  const bolPrazo = (r) => r.encerramento || r.dataSessao;
 
   const BOL_MESES_NOME = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const BOL_DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -7500,7 +7504,7 @@
   // Lista de uma visão. Edital sem data de publicação (algumas fontes extras) entra no dia mais recente: está no
   // boletim de agora e não teria outro dia onde aparecer.
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
-    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(bolPrazo(r), BOL_DIAS_VENCENDO, agora));
+    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
     const maisRecente = bolDiaMaisRecente(resultados);
     return resultados.filter((r) => {
       const dia = bolChaveDia(r.publicacao);
@@ -7510,7 +7514,7 @@
 
   // Cartão "Vencendo": só editais abertos do filtro (o boletim já tirou os encerrados), hoje / 3 / 7 dias.
   function montarCartaoVencendo(resultados, selecionado, agora = Date.now()) {
-    const ate = (dias) => resultados.filter((r) => venceEmAteDias(bolPrazo(r), dias, agora)).length;
+    const ate = (dias) => resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), dias, agora)).length;
     return `<button type="button" class="bol-vencendo${selecionado ? " selecionado" : ""}" id="bol-vencendo" aria-pressed="${selecionado}">
       <strong>${ate(BOL_DIAS_VENCENDO)}</strong><span>Vencendo nos próximos ${BOL_DIAS_VENCENDO} dias
       <small>${ate(0)} vence hoje · ${ate(3)} até 3 dias · clique para ver só esses</small></span></button>`;
@@ -7624,6 +7628,9 @@
 
   // Desenha o calendário + a lista de cards abaixo dele (filtrada pelo dia selecionado, se houver).
   function renderizarBoletimComCalendario(resultadosCompletos, avisoHtml) {
+    // Toda entrada do boletim passa pelo mesmo filtro: o complemento do Sistema S (SENAC/SESC) chegava aqui sem ele
+    // e o card mostrava "Encerrado" dentro do boletim (02/12).
+    resultadosCompletos = filtrarResultadosDoBoletim(resultadosCompletos);
     bolResultadosCompletos = resultadosCompletos;
     if (!bolDiaManual || (bolDiaSelecionado !== BOL_VENCENDO && !bolListaDaVisao(resultadosCompletos, bolDiaSelecionado).length)) {
       bolVoltarAoDiaMaisRecente();
@@ -7674,7 +7681,7 @@
   function filtrarResultadosDoBoletim(resultados, agora = Date.now()) {
     const DIAS_SEM_PRAZO = 30;
     return (resultados || []).filter((r) => {
-      const prazo = instantePrazo(r.encerramento || r.dataSessao);
+      const prazo = instantePrazo(prazoEfetivo(r));
       if (prazo !== null) return prazo >= agora;
       const publicacao = Date.parse(r.publicacao || "");
       return Number.isFinite(publicacao) && publicacao >= agora - DIAS_SEM_PRAZO * MS_DIA;

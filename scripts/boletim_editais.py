@@ -548,6 +548,7 @@ def edital_fora_do_pncp(dado):
         "objetoCompra": dado.get("objeto") or "",
         "dataPublicacaoPncp": dado.get("publicacao"),
         "dataEncerramentoProposta": dado.get("encerramento"),
+        "dataSessao": dado.get("dataSessao"),
         "numeroControlePNCP": dado.get("numeroControlePNCP"),
         "modalidadeNome": dado.get("modalidadeNome"),
         "srp": dado.get("srp"),
@@ -725,7 +726,8 @@ DIAS_PUBLICACAO_BOLETIM = 2
 # "encerramento" e a abertura/sessao; so a data vale ate o fim do dia em Brasilia. Mesma regra do painel
 # (filtrarResultadosDoBoletim). Sem prazo, quem decide e a publicacao recente (abaixo).
 def ainda_aberto(e, agora):
-    texto = str(e.get("dataEncerramentoProposta") or "").strip()
+    # Prazo efetivo, igual a prazoEfetivo() do painel: fim das propostas ou a abertura/sessao.
+    texto = str(e.get("dataEncerramentoProposta") or e.get("dataSessao") or "").strip()
     if not texto:
         return True
     try:

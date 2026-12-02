@@ -10,6 +10,12 @@ const fim = html.indexOf("  function filtrarResultadosDoBoletim(", inicio);
 assert.ok(inicio >= 0 && fim > inicio, "Bloco do calendário deve existir no painel");
 const codigoCalendario = html.slice(inicio, fim);
 const codigoFormatarData = html.match(/ {2}function formatarDataIso\(s\) \{[\s\S]*?\n {2}\}/)[0];
+// O calendário passa tudo por filtrarResultadosDoBoletim (prazo efetivo), como na tela: as datas fixas de setembro
+// precisam de prazo aberto para não sair por velhice.
+const ABERTO = "2099-01-01";
+const funcaoDoPainel = (nome) => html.match(new RegExp(` {2}function ${nome}\\([\\s\\S]*?\\n {2}\\}`))[0];
+const codigoFiltro = ["instantePrazo", "prazoEfetivo", "filtrarResultadosDoBoletim"].map(funcaoDoPainel).join("\n")
+  + "\nconst MS_DIA = 86400000;\n";
 
 function criarCalendario(resultados) {
   const elementos = new Map();
@@ -55,15 +61,15 @@ function criarCalendario(resultados) {
       if (!Number.isFinite(ms) || ms < agora) return false;
       return Math.floor((ms - 3 * 3600000) / 86400000) - Math.floor((agora - 3 * 3600000) / 86400000) <= limite;
     },
-    resultados,
+    resultados, ABERTO,
   });
-  vm.runInContext(codigoFormatarData + codigoCalendario, contexto);
+  vm.runInContext(codigoFormatarData + codigoFiltro + codigoCalendario, contexto);
   vm.runInContext('bolMesReferencia = new Date(2026, 8, 1); renderizarBoletimComCalendario(resultados, "");', contexto);
   return { contexto, calendario, elementos, renderizacoes, meses, titulo };
 }
 
 test("abre no dia mais recente e um dia sem dados mostra lista vazia", () => {
-  const { calendario, renderizacoes } = criarCalendario([{ publicacao: "2026-09-10T12:00:00" }, { publicacao: "2026-09-08T12:00:00" }]);
+  const { calendario, renderizacoes } = criarCalendario([{ publicacao: "2026-09-10T12:00:00", encerramento: ABERTO }, { publicacao: "2026-09-08T12:00:00", encerramento: ABERTO }]);
   assert.deepEqual(renderizacoes.at(-1).lista.map((r) => r.publicacao), ["2026-09-10T12:00:00"]);
   assert.equal(renderizacoes.at(-1).opcoes.semVencendo, true, "o chip Vencem em 3 dias sai do boletim");
   calendario.dias.find((dia) => dia.dataset.dia === "2026-09-11").click();
@@ -73,7 +79,7 @@ test("abre no dia mais recente e um dia sem dados mostra lista vazia", () => {
 
 test("clicar de novo no dia não volta para todos os dias; meses navegam", () => {
   const { calendario, renderizacoes, meses, titulo } = criarCalendario([
-    { publicacao: "2026-09-11T12:00:00" }, { publicacao: "2026-09-10T12:00:00" },
+    { publicacao: "2026-09-11T12:00:00", encerramento: ABERTO }, { publicacao: "2026-09-10T12:00:00", encerramento: ABERTO },
   ]);
   calendario.dias.find((dia) => dia.dataset.dia === "2026-09-10").click();
   calendario.dias.find((dia) => dia.dataset.dia === "2026-09-10").click();
@@ -163,19 +169,19 @@ test("o calendário não posiciona edital sem data de publicação pela data de 
 // QA, 02/12: o dia escolhido ficava preso num dia sem editais depois de trocar empresa/filtro ou de virar o dia.
 test("dia escolhido sem editais nos dados novos volta ao dia mais recente; escolha automática acompanha", () => {
   const { contexto, calendario, renderizacoes } = criarCalendario([
-    { id: "a", publicacao: "2026-09-10T12:00:00" }, { id: "b", publicacao: "2026-09-08T12:00:00" },
+    { id: "a", publicacao: "2026-09-10T12:00:00", encerramento: ABERTO }, { id: "b", publicacao: "2026-09-08T12:00:00", encerramento: ABERTO },
   ]);
   const ids = () => [...renderizacoes.at(-1).lista.map((r) => r.id)];
   calendario.dias.find((dia) => dia.dataset.dia === "2026-09-08").click();
   assert.deepEqual(ids(), ["b"]);
   // Mesma empresa, dado novo que ainda tem o dia 8: a escolha manual fica.
-  vm.runInContext('renderizarBoletimComCalendario([{ id: "a", publicacao: "2026-09-10T12:00:00" }, { id: "b", publicacao: "2026-09-08T12:00:00" }, { id: "c", publicacao: "2026-09-11T12:00:00" }], "")', contexto);
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "a", publicacao: "2026-09-10T12:00:00", encerramento: ABERTO }, { id: "b", publicacao: "2026-09-08T12:00:00", encerramento: ABERTO }, { id: "c", publicacao: "2026-09-11T12:00:00", encerramento: ABERTO }], "")', contexto);
   assert.deepEqual(ids(), ["b"]);
   // Outra empresa: o dia 8 não tem nada; volta ao mais recente dela.
-  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00" }], "")', contexto);
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00", encerramento: ABERTO }], "")', contexto);
   assert.deepEqual(ids(), ["x"]);
   // Escolha automática acompanha o dia novo (aba aberta de um dia para o outro).
-  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00" }, { id: "y", publicacao: "2026-09-12T12:00:00" }], "")', contexto);
+  vm.runInContext('renderizarBoletimComCalendario([{ id: "x", publicacao: "2026-09-09T12:00:00", encerramento: ABERTO }, { id: "y", publicacao: "2026-09-12T12:00:00", encerramento: ABERTO }], "")', contexto);
   assert.deepEqual(ids(), ["y"]);
   // Troca de filtro / edições recarregadas: volta ao mais recente mesmo com escolha manual válida.
   calendario.dias.find((dia) => dia.dataset.dia === "2026-09-09").click();

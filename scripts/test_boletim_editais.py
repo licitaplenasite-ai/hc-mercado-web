@@ -617,3 +617,13 @@ def test_boletim_por_email_so_lista_edital_aberto_ou_futuro():
     sem_data = {"dataEncerramentoProposta": None}
     editais = [aberto, encerrado, abertura_passada, abertura_hoje, sem_prazo_recente, sem_prazo_velho, sem_data]
     assert b.filtrar_por_publicacao_recente(editais, agora=agora) == [aberto, abertura_hoje, sem_prazo_recente]
+
+
+def test_boletim_por_email_usa_o_prazo_efetivo_da_fonte_extra():
+    # Mesma regra de prazoEfetivo() do painel: sem fim de propostas, vale a abertura/sessao.
+    import boletim_editais as b
+    from datetime import datetime, timedelta, timezone
+    agora = datetime(2026, 12, 2, 10, 0, tzinfo=timezone(timedelta(hours=-3)))
+    sessao_passada = b.edital_fora_do_pncp({"publicacao": "2026-12-01", "encerramento": None, "dataSessao": "2026-11-19"})
+    sessao_futura = b.edital_fora_do_pncp({"publicacao": "2026-12-01", "encerramento": None, "dataSessao": "2026-12-09"})
+    assert b.filtrar_por_publicacao_recente([sessao_passada, sessao_futura], agora=agora) == [sessao_futura]
