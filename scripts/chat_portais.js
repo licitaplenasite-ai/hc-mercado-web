@@ -1,0 +1,385 @@
+// Robô "chat do pregoeiro na nuvem". Lê o chat PÚBLICO da sessão, sem login, para os processos acompanhados no CRM,
+// e grava cada mensagem nova do pregoeiro em operacao_monitor_mudancas (tipo "chat", fonte "portal"). Dali o aviso já
+// existente leva ao celular (scripts/avisos_celular.js) e ao e-mail (scripts/lembretes_licitacoes.py).
+// Estudo: _historico/estudo-monitor-chat-nuvem-20261130.md. Plano do teste: _historico/plano-teste-chat-20261203.md.
+//
+// Só lê portal em que o chat é público SEM captcha e o robots.txt permite (fonteDoLink + podeLerPeloRobots). Hoje:
+// Portal de Compras Públicas (página www; a API compras.api... tem "Disallow: /" e NÃO é chamada). Compras.gov, BLL, BNC
+// e Licitações-e exigem token de captcha nas chamadas do chat: ficam com a extensão (computador ligado) ou com o canal
+// oficial pago (Integra Compras, Serpro). Nunca resolve, gera nem reaproveita token de captcha; nunca usa senha.
+//
+// Processo entra no robô de 2 jeitos: (a) está no monitor (PNCP ou Compras.gov) com a sessão na janela; (b) tem o link
+// público do PCP em url_origem: o robô cadastra no monitor sozinho, mesmo sem PNCP e sem data da sessão. Sem data, só é
+// lido no modo vigia (--vigia), que é ligado à mão para a sessão.
+//
+// Uso: node scripts/chat_portais.js                  uma rodada (precisa de SUPABASE_SERVICE_ROLE_KEY)
+//      node scripts/chat_portais.js --vigia [min]    modo vigia: a cada 3 min, rodada + avisos no celular + e-mail,
+//                                                    até acabar o tempo (padrão 350 min); no fim ou na falha, avisa
+//                                                    "parei de vigiar" (celular + e-mail) a quem cadastrou e à equipe
+//      node scripts/chat_portais.js --parei "<motivo>"  só manda o aviso "parei de vigiar" (passo de falha do workflow)
+//      node scripts/chat_portais.js <link do portal>  só lê e imprime (não grava nada)
+// Env obrigatória (rodada): SUPABASE_SERVICE_ROLE_KEY. Opcionais: PAUSA_CHAT_MS (3000, mínimo 2000 entre páginas),
+//   LIMITE_MINUTOS_CHAT (4, orçamento da rodada), VIGIA_FALHAS_MAX (5 voltas seguidas sem ler = para e avisa),
+//   PYTHON (python, para o e-mail), VAPID_CHAVE_PUBLICA/VAPID_CHAVE_PRIVADA (aviso "parei" no celular), SITE_URL.
+// Pré-requisito no banco: supabase/chat_portais_esboco.sql.
+const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const { mudancasDoChat, citaCnpj, referenciaDoProcesso } = require("./monitor_processos");
+
+const PAUSA_MS = Math.max(2000, Number(process.env.PAUSA_CHAT_MS ?? 3000)); // cortesia: 1 página a cada 3 s
+const POR_LINK_MS = 3 * 60000; // no máximo 1 leitura a cada 3 min do mesmo processo (regra de cortesia com o PCP)
+const INTERVALO_VIGIA_MS = 3 * 60000;
+const LIMITE_MS = Math.max(1, Number(process.env.LIMITE_MINUTOS_CHAT || 4)) * 60000;
+const FALHAS_MAX = Math.max(1, Number(process.env.VIGIA_FALHAS_MAX || 5));
+const JANELA_MS = 30 * 60000; // mensagem mais velha que isto, ao ser vista pela 1ª vez, entra sem alerta (histórico)
+const ANTES_MS = 10 * 60000, DEPOIS_MS = 15 * 24 * 3600000; // lê de 10 min antes da sessão até 15 dias depois
+const MAX_BYTES = 3 * 1024 * 1024;
+// O PCP serve a página pública a navegador; UA de robô arrisca bloqueio. Mesmo UA do monitor (monitor_processos.js).
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+const PCP = "https://www.portaldecompraspublicas.com.br";
+const STATUS_FORA = "perdido,arquivado,contratado";
+const SITE_URL = process.env.SITE_URL || "https://licitaplena.com.br";
+const PYTHON = process.env.PYTHON || "python";
+const iso = (ms) => new Date(ms).toISOString();
+
+// Link -> de onde o robô pode ler. servidor:false = só a extensão (ou canal oficial), com o motivo verificado em 30/11/2026.
+function fonteDoLink(link) {
+  let u;
+  try { u = new URL(String(link || "").trim()); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const h = u.hostname.toLowerCase();
+  if (h === "www.portaldecompraspublicas.com.br" && /^\/processos\/[A-Z]{2}\/[^/]+\/[^/]+-\d+$/.test(u.pathname)) {
+    return { portal: "pcp", servidor: true, link: `https://${h}${u.pathname}` };
+  }
+  if (h === "cnetmobile.estaleiro.serpro.gov.br") return { portal: "comprasgov", servidor: false, motivo: "hCaptcha em toda chamada pública" };
+  if (/(^|\.)(bllcompras\.com|bnccompras\.com)$/.test(h)) return { portal: h.includes("bll") ? "bll" : "bnc", servidor: false, motivo: "reCAPTCHA no botão Mensagens" };
+  if (h === "licitacoes-e2.bb.com.br") return { portal: "licitacoes-e", servidor: false, motivo: "Turnstile no histórico de mensagens" };
+  if (/(^|\.)compras\.mg\.gov\.br$/.test(h)) return { portal: "compras-mg", servidor: false, motivo: "robots.txt: Disallow: /" };
+  return null;
+}
+const linkLegivel = (url) => { const f = fonteDoLink(url); return f?.servidor ? f.link : null; };
+
+// robots.txt -> o caminho pode ser lido? Regras do grupo "*" (o robô se apresenta como navegador); a regra mais longa
+// vence e Allow ganha no empate (RFC 9309). Aceita os curingas "*" e "$".
+function podeLerPeloRobots(texto, caminho) {
+  const regras = [];
+  let grupo = [], noGrupo = false;
+  for (const bruta of String(texto || "").split(/\r?\n/)) {
+    const linha = bruta.replace(/#.*/, "").trim();
+    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(linha);
+    if (!m) continue;
+    const campo = m[1].toLowerCase(), valor = m[2].trim();
+    if (campo === "user-agent") {
+      if (!noGrupo) grupo = [];
+      noGrupo = true;
+      grupo.push(valor);
+      continue;
+    }
+    noGrupo = false;
+    if ((campo === "allow" || campo === "disallow") && grupo.includes("*") && valor) regras.push({ permite: campo === "allow", valor });
+  }
+  let melhor = null;
+  for (const r of regras) {
+    const re = new RegExp(`^${r.valor.replace(/[.+?^{}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\?\$$/, "$")}`);
+    if (!re.test(caminho)) continue;
+    if (!melhor || r.valor.length > melhor.valor.length || (r.valor.length === melhor.valor.length && r.permite)) melhor = r;
+  }
+  return melhor ? melhor.permite : true;
+}
+
+// Página pública do PCP (Next.js) -> mensagens do bloco do chat que a própria página traz (50 mais recentes,
+// da mais nova para a mais velha). dataHoraFrase vem em horário de Brasília (conferido ao vivo em 30/11/2026).
+function lerChatPcp(html) {
+  const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+  for (let m; (m = re.exec(String(html || ""))); ) {
+    let bloco;
+    try { bloco = JSON.parse(m[1]); } catch { continue; }
+    if (!bloco.includes('"initialData":{"mensagens"')) continue;
+    let dados;
+    try { dados = JSON.parse(bloco.slice(bloco.indexOf(":") + 1)); } catch { continue; }
+    const d = Array.isArray(dados) ? dados.find((x) => x && typeof x === "object" && !Array.isArray(x) && x.initialData) : null;
+    const lista = d?.initialData?.mensagens;
+    if (!Array.isArray(lista)) continue;
+    return {
+      licitacao: Number(d.codigoLicitacao) || null,
+      mensagens: lista.filter((x) => x && typeof x.frase === "string" && x.frase.trim()).map((x) => ({
+        autor: String(x.apelido || "").trim().slice(0, 40),
+        data_hora: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(x.dataHoraFrase || "") ? x.dataHoraFrase : null,
+        texto: x.frase.replace(/\s+/g, " ").trim().slice(0, 4000),
+      })),
+    };
+  }
+  return null; // estrutura mudou ou página sem chat: quem chama registra erro e não alerta
+}
+
+const ehPregoeiro = (m) => /^(pregoeir[oa]|agente de contrata|comiss[aã]o|leiloeir)/i.test(m.autor);
+const ehSistema = (m) => /^sistema$/i.test(m.autor);
+// Mensagem do sistema só alerta quando muda o rumo do pregão (o resto é "lote aberto/encerrado"). No PCP a negociação
+// do pregoeiro chega como "Sistema" com "Motivo: ..." e o prazo como "data limite" (visto ao vivo em 30/11/2026).
+const SISTEMA_IMPORTA = /^motivo:|negocia|data limite|prazo|suspen|reabert|retomad|convoca|recurso|aceit|habilit|desclassific|inabilit|anex|adjudic|cancelad|revogad|fracassad|desert/i;
+
+// No PCP o pregoeiro chama a empresa pelo nome. Nome -> núcleo comparável (sem acento, sem LTDA/ME/EPP...).
+const SUFIXOS = /\b(ltda|me|epp|eireli|s\/?a|sa|mei|cia|comercio e servicos|comercio|servicos|industria)\b\.?/g;
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function nucleoDoNome(razao) {
+  const n = semAcento(razao).replace(SUFIXOS, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  return n.length >= 5 ? n : null; // nome curto demais daria alarme falso
+}
+const citaNome = (texto, nucleo) => Boolean(nucleo) && ` ${semAcento(texto).replace(/[^a-z0-9]+/g, " ")} `.includes(` ${nucleo} `);
+
+// Mensagens lidas -> linhas de operacao_monitor_mudancas para UM processo. Mensagem de licitante nunca entra
+// (não é do órgão e não precisamos guardar texto de terceiros). Reaproveita o texto e a regra de CNPJ do monitor.
+function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Date.now() }) {
+  const doOrgao = (lidas || []).filter((m) => ehPregoeiro(m) || ehSistema(m));
+  const nucleo = nucleoDoNome(empresa);
+  const base = doOrgao.map((m) => ({
+    chave: crypto.createHash("md5").update(`${link}|${m.data_hora}|${m.autor}|${m.texto}`).digest("hex"),
+    numero_item: 0, data_hora: m.data_hora, texto: m.texto, tipo: null, autor: m.autor,
+  }));
+  return mudancasDoChat(base, cnpj).map((mud, i) => {
+    const m = base[i];
+    const quando = m.data_hora ? Date.parse(`${m.data_hora}-03:00`) : NaN;
+    const recente = Number.isFinite(quando) && agora - quando <= JANELA_MS;
+    const importa = ehPregoeiro(m) || SISTEMA_IMPORTA.test(m.texto) || citaCnpj(m, cnpj);
+    const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleo);
+    return { ...mud, fonte: "portal",
+      resumo: peloNome ? `O pregoeiro citou a sua empresa (${String(empresa).slice(0, 80)}) no chat: "${m.texto.slice(0, 260)}"` : mud.resumo,
+      detalhe: { ...mud.detalhe, autor: m.autor, link, ...(peloNome ? { cita_empresa: true } : {}) },
+      alerta: Boolean(mud.detalhe?.cita_cnpj) || peloNome || (recente && importa) };
+  });
+}
+
+// Uma página por vez, com pausa, teto de bytes e sem seguir redirecionamento. O mesmo link só é relido depois de
+// POR_LINK_MS (o leitor é um só durante todo o vigia). Toda resposta vai ao log com o status: é o que mostra se o
+// portal responde a servidor do GitHub (EUA).
+function criarLeitor({ fetchImpl = (...a) => fetch(...a), esperar = (ms) => new Promise((r) => setTimeout(r, ms)), agora = Date.now } = {}) {
+  let ultimo = null;
+  const porUrl = new Map();
+  return async (url) => {
+    const falta = Math.max(ultimo === null ? 0 : PAUSA_MS - (agora() - ultimo),
+      porUrl.has(url) ? POR_LINK_MS - (agora() - porUrl.get(url)) : 0);
+    if (falta > 0) await esperar(falta);
+    ultimo = agora();
+    porUrl.set(url, ultimo);
+    const { hostname, pathname } = new URL(url);
+    let r;
+    try {
+      r = await fetchImpl(url, { headers: { "User-Agent": UA, Accept: "text/html,application/json,text/plain" }, redirect: "manual", signal: globalThis.AbortSignal.timeout(20000) });
+    } catch (erro) {
+      console.log(`[chat-portais] ${hostname}${pathname} sem resposta: ${String(erro?.message || erro).slice(0, 120)}`);
+      throw erro;
+    }
+    console.log(`[chat-portais] ${hostname}${pathname} HTTP ${r.status}`);
+    if (r.status === 429 || r.status >= 500) throw new Error(`${hostname} HTTP ${r.status} (pausa até a próxima rodada)`);
+    if (!r.ok) throw new Error(`${hostname} HTTP ${r.status}`);
+    const t = await r.text();
+    if (t.length > MAX_BYTES) throw new Error("página grande demais");
+    return t;
+  };
+}
+
+// Processo com o link do PCP colado no CRM entra no monitor mesmo sem PNCP (o monitor só cadastra quem tem PNCP ou
+// Compras.gov). Leva a referência do PNCP junto, se houver, para o monitor continuar conferindo o edital.
+// Idempotente: quem já está no monitor não é tocado aqui (o link novo é gravado na rodada).
+// Sem PNCP, proximo_em vai longe: o monitor do edital não tem o que conferir e a linha não ocupa a fila dele.
+// shortcut: se depois colarem o PNCP nesse processo, o monitor não preenche o número (ignora duplicata); apagar a linha resolve.
+async function cadastrarLinksPcp(rest, agora = Date.now()) {
+  const procs = await (await rest(`operacao_processos?status=not.in.(${STATUS_FORA})&url_origem=like.${encodeURIComponent(`${PCP}/processos/*`)}` +
+    "&select=id,organizacao_id,empresa_id,origem_externa_id,url_origem&limit=500")).json();
+  const linhas = procs.filter((p) => linkLegivel(p.url_origem)).map((p) => {
+    const ref = referenciaDoProcesso(p);
+    return { processo_id: p.id, organizacao_id: p.organizacao_id, empresa_id: p.empresa_id,
+      numero_controle_pncp: ref?.numero || null, id_compra: ref?.idCompra || null, link_portal: linkLegivel(p.url_origem),
+      proximo_em: iso(ref ? agora : agora + 3650 * 86400000) };
+  });
+  if (linhas.length) {
+    await rest("operacao_monitor_processos?on_conflict=processo_id", { method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(linhas) });
+  }
+  return linhas.length;
+}
+
+// Linhas do monitor que a rodada lê: sessão na janela; no vigia, também as sem data (só link do PCP, ou PNCP ainda
+// não conferido pelo monitor).
+async function selecionar(rest, inicio, vigia) {
+  const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
+  const filtro = vigia ? `or=(encerramento_propostas.is.null,and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde}))`
+    : `encerramento_propostas=lte.${ate}&encerramento_propostas=gte.${desde}`;
+  const monitor = await (await rest(`operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal&${filtro}&limit=2000`)).json();
+  if (!monitor.length) return { monitor, procs: [] };
+  const procs = await (await rest(`operacao_processos?id=in.(${monitor.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
+    "&select=id,url_origem,criado_por,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();
+  return { monitor, procs };
+}
+
+// Rodada: processos selecionados -> 1 leitura por link (vários clientes no mesmo pregão = 1 acesso).
+async function rodar({ rest = require("./supabase_dados").restFetch, ler = criarLeitor(), agora = Date.now, vigia = false } = {}) {
+  const inicio = agora();
+  await cadastrarLinksPcp(rest, inicio);
+  const { monitor, procs } = await selecionar(rest, inicio, vigia);
+  if (!monitor.length) return { links: 0, lidos: 0, novas: 0, falhas: 0, usuarios: [] };
+  const porId = new Map(procs.map((p) => [p.id, p]));
+  const cnpjDe = (id) => String(porId.get(id)?.operacao_empresas?.cnpj || "").replace(/\D/g, "") || null;
+  // Link do portal: o colado no CRM vale mais; senão o linkSistemaOrigem do PNCP, 1 vez por processo. "" = sem link.
+  for (const l of monitor.filter((x) => porId.has(x.processo_id))) {
+    const doCrm = linkLegivel(porId.get(l.processo_id).url_origem);
+    if (doCrm && doCrm !== l.link_portal) {
+      l.link_portal = doCrm;
+      await marcar(rest, [l], { link_portal: doCrm });
+      continue;
+    }
+    if (l.link_portal != null) continue;
+    const p = /^(\d{14})-\d-(\d{6})\/(\d{4})$/.exec(l.numero_controle_pncp || "");
+    let link = null;
+    if (p) {
+      try { link = JSON.parse(await ler(`https://pncp.gov.br/api/consulta/v1/orgaos/${p[1]}/compras/${p[3]}/${Number(p[2])}`)).linkSistemaOrigem || null; } catch { continue; }
+    }
+    l.link_portal = linkLegivel(link) || "";
+    await marcar(rest, [l], { link_portal: l.link_portal });
+  }
+  const porLink = new Map();
+  for (const l of monitor) {
+    const link = linkLegivel(l.link_portal);
+    if (!link || !porId.has(l.processo_id)) continue;
+    porLink.set(link, [...(porLink.get(link) || []), l]);
+  }
+  const usuarios = [...new Set([...porLink.values()].flat().map((l) => porId.get(l.processo_id).criado_por).filter(Boolean))];
+  const c = { links: porLink.size, lidos: 0, novas: 0, falhas: 0, usuarios };
+  for (const [link, linhas] of porLink) {
+    if (agora() - inicio > LIMITE_MS) break;
+    try {
+      const chat = lerChatPcp(await ler(link));
+      if (!chat) throw new Error("chat não encontrado na página (estrutura mudou?)");
+      c.lidos += 1;
+      const corpo = linhas.flatMap((l) => mudancasDoPortal(chat.mensagens, { link, cnpj: cnpjDe(l.processo_id),
+        empresa: porId.get(l.processo_id).operacao_empresas?.razao_social, agora: agora() })
+        .map((m) => ({ organizacao_id: l.organizacao_id, empresa_id: l.empresa_id, processo_id: l.processo_id, chave: m.chave,
+          tipo: "chat", resumo: m.resumo.slice(0, 600), detalhe: m.detalhe, fonte: "portal", ocorrido_em: m.ocorrido_em, alerta: m.alerta })));
+      if (corpo.length) {
+        // Sem aviso repetido: (processo_id, chave) é único; a mesma mensagem lida de novo é ignorada pelo banco e não
+        // volta na resposta, então não vira aviso de novo.
+        const novas = await (await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=alerta", { method: "POST",
+          headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(corpo) })).json();
+        c.novas += novas.filter((m) => m.alerta).length;
+      }
+      await marcar(rest, linhas, { chat_lido_em: iso(agora()), chat_erro: null });
+    } catch (erro) {
+      c.falhas += 1;
+      await marcar(rest, linhas, { chat_erro: String(erro?.message || erro).slice(0, 300) }).catch(() => {});
+    }
+  }
+  console.log(`[chat-portais] ${JSON.stringify({ ...c, usuarios: usuarios.length })}`);
+  return c;
+}
+const marcar = (rest, linhas, patch) => rest(`operacao_monitor_processos?processo_id=in.(${linhas.map((l) => l.processo_id).join(",")})`,
+  { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) });
+
+// Modo vigia: uma volta a cada 3 min (de início a início) até acabar o tempo. Volta sem ler nenhum chat (erro, página
+// fora do ar, bloqueio) conta como falha; FALHAS_MAX seguidas = para. Sempre termina chamando parar(motivo, usuarios).
+async function vigiar({ minutos, rodada, parar, agora = Date.now, esperar = (ms) => new Promise((r) => setTimeout(r, ms)),
+  intervaloMs = INTERVALO_VIGIA_MS, falhasMax = FALHAS_MAX }) {
+  const fim = agora() + minutos * 60000;
+  const usuarios = new Set();
+  let voltas = 0, seguidas = 0, ultimoErro = "", motivo = null;
+  try {
+    while (agora() < fim) {
+      const inicio = agora();
+      try {
+        const c = await rodada();
+        (c?.usuarios || []).forEach((u) => usuarios.add(u));
+        const leu = !(c?.links > 0 && c.lidos === 0);
+        seguidas = leu ? 0 : seguidas + 1;
+        if (!leu) ultimoErro = "nenhum chat lido nesta volta";
+      } catch (erro) {
+        seguidas += 1;
+        ultimoErro = String(erro?.message || erro).slice(0, 150);
+        console.error(`[vigia] volta falhou: ${ultimoErro}`);
+      }
+      voltas += 1;
+      if (seguidas >= falhasMax) { motivo = `${seguidas} voltas seguidas sem conseguir ler o chat (${ultimoErro})`; break; }
+      const proxima = inicio + intervaloMs;
+      if (proxima >= fim) break;
+      if (proxima > agora()) await esperar(proxima - agora());
+    }
+    motivo ??= `acabou o tempo do vigia (${minutos} min)`;
+  } catch (erro) {
+    motivo = `o vigia caiu: ${String(erro?.message || erro).slice(0, 150)}`;
+  }
+  console.log(`[vigia] PAREI depois de ${voltas} volta(s): ${motivo}`);
+  await parar(motivo, [...usuarios]);
+  return { voltas, motivo };
+}
+
+// "Parei de vigiar": push direto nos aparelhos (sem olhar preferência: é aviso de segurança) e e-mail pelo
+// lembretes_licitacoes.py (VIGIA_PAREI_MOTIVO), que também manda à equipe.
+async function avisarQueParou(motivo, usuarios, { rest = require("./supabase_dados").restFetch, push = require("./web_push").enviarPush,
+  exec = execFileSync, env = process.env } = {}) {
+  const ids = usuarios.filter((u) => /^[0-9a-f-]{36}$/i.test(u));
+  const vapid = { publica: env.VAPID_CHAVE_PUBLICA, privada: env.VAPID_CHAVE_PRIVADA, contato: env.VAPID_CONTATO || "mailto:licitaplena@licitaplena.com.br" };
+  if (vapid.publica && vapid.privada && ids.length) {
+    const aparelhos = await (await rest(`avisos_celular_inscricoes?usuario_id=in.(${ids.join(",")})&select=id,usuario_id,endpoint,p256dh,auth`)).json();
+    for (const ap of aparelhos) {
+      try {
+        await push(ap, { titulo: "Parei de vigiar o chat", corpo: `${motivo}. Mensagens do pregoeiro não chegam mais até ligar o vigia de novo.`.slice(0, 240),
+          url: `${SITE_URL}/sistema`, tag: "vigia" }, vapid);
+      } catch (erro) { console.log(`[vigia] push falhou no aparelho ${ap.id}: ${erro.message}`); }
+    }
+  }
+  try {
+    exec(PYTHON, ["scripts/lembretes_licitacoes.py"], { stdio: "inherit", timeout: 120000,
+      env: { ...env, VIGIA_PAREI_MOTIVO: motivo, VIGIA_PAREI_USUARIOS: ids.join(",") } });
+  } catch (erro) { console.error(`[vigia] e-mail de "parei" falhou: ${erro.message}`); }
+}
+
+// Quem acompanha pregão lido pelo vigia (para o aviso "parei" vindo do passo de falha do workflow).
+async function usuariosVigiados(rest, agora = Date.now()) {
+  const { monitor, procs } = await selecionar(rest, agora, true);
+  const porId = new Map(procs.map((p) => [p.id, p]));
+  return [...new Set(monitor.filter((l) => porId.has(l.processo_id) && (linkLegivel(l.link_portal) || linkLegivel(porId.get(l.processo_id).url_origem)))
+    .map((l) => porId.get(l.processo_id).criado_por).filter(Boolean))];
+}
+
+// O robots.txt do PCP é lido uma vez no começo do vigia; o status vai ao log (teste "o PCP responde aos EUA?").
+async function conferirRobots(ler) {
+  const texto = await ler(`${PCP}/robots.txt`).catch((erro) => {
+    if (/HTTP 4\d\d/.test(erro.message) && !/HTTP 429/.test(erro.message)) return ""; // sem robots.txt = liberado
+    throw new Error(`não consegui ler o robots.txt do PCP (${erro.message})`);
+  });
+  if (!podeLerPeloRobots(texto, "/processos/UF/orgao/processo-1")) throw new Error("o robots.txt do PCP passou a proibir /processos");
+}
+
+const executarAvisos = () => {
+  for (const [cmd, args, extra] of [["node", ["scripts/avisos_celular.js"], {}], [PYTHON, ["scripts/lembretes_licitacoes.py"], { LEMBRETES_SO_MUDANCAS: "1" }]]) {
+    try { execFileSync(cmd, args, { stdio: "inherit", timeout: 90000, env: { ...process.env, ...extra } }); } catch (erro) { console.error(`[vigia] ${args[0]} falhou: ${erro.message}`); }
+  }
+};
+
+if (require.main === module) {
+  const [arg, valor] = process.argv.slice(2);
+  let tarefa;
+  if (arg === "--vigia") {
+    const minutos = Math.min(350, Math.max(1, Number(valor) || 350)); // job do GitHub tem 6 h; sobra para o aviso final
+    const ler = criarLeitor();
+    tarefa = (async () => {
+      let robots = null;
+      try { await conferirRobots(ler); } catch (erro) { robots = erro.message; }
+      if (robots) return avisarQueParou(robots, await usuariosVigiados(require("./supabase_dados").restFetch).catch(() => []));
+      return vigiar({ minutos, parar: avisarQueParou, rodada: async () => { const c = await rodar({ ler, vigia: true }); executarAvisos(); return c; } });
+    })();
+  } else if (arg === "--parei") {
+    tarefa = (async () => avisarQueParou(String(valor || "o vigia parou sem dizer o motivo").slice(0, 300),
+      await usuariosVigiados(require("./supabase_dados").restFetch).catch(() => [])))();
+  } else if (arg) {
+    tarefa = (async () => {
+      const f = fonteDoLink(arg);
+      if (!f?.servidor) return console.log(f ? `Sem leitura pelo servidor (${f.portal}): ${f.motivo}.` : "Portal não suportado.");
+      const chat = lerChatPcp(await criarLeitor()(f.link));
+      console.log(JSON.stringify(chat?.mensagens.filter((m) => ehPregoeiro(m) || ehSistema(m)).slice(0, 10) ?? "chat não encontrado", null, 2));
+    })();
+  } else {
+    tarefa = rodar();
+  }
+  tarefa.catch((e) => { console.error(`[chat-portais] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
+}
+
+module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleoDoNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar, avisarQueParou };

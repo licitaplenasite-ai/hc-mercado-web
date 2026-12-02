@@ -1,0 +1,64 @@
+name: Chat do pregoeiro (modo vigia)
+
+# Lê o chat público (sem login, sem captcha) dos processos acompanhados no CRM e grava a mensagem nova do pregoeiro
+# em operacao_monitor_mudancas (scripts/chat_portais.js). A cada volta saem também o aviso no celular
+# (scripts/avisos_celular.js) e o e-mail (scripts/lembretes_licitacoes.py, só mudanças e chat).
+# Pré-requisito: supabase/chat_portais_esboco.sql aplicado.
+#
+# Por que disparo à mão e não cron: o cron de hora em hora do GitHub rodou só 2 a 3 vezes por dia (26/11 a 01/12).
+# Uso: Actions > "Chat do pregoeiro (modo vigia)" > Run workflow, uns 10 min antes da sessão
+#   (ou: gh workflow run chat-portais.yml -f minutos=350). O vigia confere a cada 3 min até acabar o tempo.
+# Quando acaba, quando o chat não responde 5 voltas seguidas ou quando o job cai, sai o aviso
+# "Parei de vigiar o chat" no celular e no e-mail de quem acompanha e da equipe.
+concurrency:
+  group: chat-portais
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: "Por quantos minutos vigiar (máximo 350, o job do GitHub tem 6 h)"
+        required: false
+        default: "350"
+
+permissions:
+  contents: read
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Configurar Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      # Sem npm ci: os robôs só usam módulos do Node e a biblioteca padrão do Python.
+      # O log mostra "HTTP <status>" de cada leitura do PCP: é o teste de que o portal responde a servidor dos EUA.
+      - name: Vigiar o chat
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_CHAVE_PUBLICA: ${{ secrets.VAPID_CHAVE_PUBLICA }}
+          VAPID_CHAVE_PRIVADA: ${{ secrets.VAPID_CHAVE_PRIVADA }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          LIMITE_MINUTOS_CHAT: "2"
+          MINUTOS: ${{ inputs.minutos }}
+        run: node scripts/chat_portais.js --vigia "$MINUTOS"
+      # O passo acima já avisa quando termina sozinho; este cobre a queda do job (erro, cancelamento, tempo esgotado).
+      - name: Avisar que o vigia caiu
+        if: failure() || cancelled()
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_CHAVE_PUBLICA: ${{ secrets.VAPID_CHAVE_PUBLICA }}
+          VAPID_CHAVE_PRIVADA: ${{ secrets.VAPID_CHAVE_PRIVADA }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+        run: node scripts/chat_portais.js --parei "o job do GitHub caiu ou foi cancelado (status ${{ job.status }})"
