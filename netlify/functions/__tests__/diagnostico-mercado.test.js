@@ -185,7 +185,7 @@ test("gerar (fixture, sem banco): monta o resumo e cai para as UFs quando a leit
   assert.equal(j.resumo.cadastro.razao_social, "Empresa Teste");
   assert.equal(j.resumo.empresa.ja_vende, false);
   assert.equal(j.qualificacao.perfil, "iniciante");
-  assert.ok(j.resumo.avisos.some((a) => /Contratos: a busca no Brasil inteiro demorou/.test(a)));
+  assert.ok(j.resumo.avisos.some((a) => /^PNCP ao vivo: 0 linha/.test(a)), "sem leitura nacional da base; o aviso do PNCP ao vivo sempre sai");
   const ruim = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "x", ufs: ["AM"] }), { validarSessao: sessaoOk, env, fetchImpl });
   assert.equal(ruim.statusCode, 400);
 });
@@ -439,7 +439,9 @@ test("egress e subrequisições: limite por UF divide o total; 10 UFs ficam em a
     const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ufs10 }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
     assert.equal(r.statusCode, 200);
     // + login e ritmo (injetados aqui) = o total real; a Receita de reserva (minhareceita) conta 1 a mais no pior caso.
-    assert.ok(chamadas + 2 + 1 <= 45, `${comRpc ? "com" : "sem"} RPC: ${chamadas + 3} subrequisições`);
+    // + login e ritmo (injetados aqui). A Receita de reserva, se chamada, já passa pelo contador.
+    assert.ok(chamadas + 2 <= 45, `${comRpc ? "com" : "sem"} RPC: ${chamadas + 2} subrequisições`);
+    assert.equal(JSON.parse(r.body).resumo.subrequisicoes, chamadas + 2);
   }
 });
 
@@ -465,19 +467,21 @@ test("leitura nacional no teto: 'pelo menos' no texto, flags parciais, aviso e v
   assert.match(D.mensagensIA("email", resumo, {})[0].content, /pelo menos/);
   assert.match(D.mensagensIA("email", resumo, {})[1].content, /"parcial":true/);
 
-  const cheio = Array.from({ length: 400 }, (_, i) => contrato(i, { valor: String(1000 + i), data_assinatura: "2026-06-01" }));
+  // Busca ao vivo com página cheia de contratos recentes: o total vira piso.
+  const pagina = (ini) => Array.from({ length: 100 }, (_, i) => ({ numero_controle_pncp: `04312401000101-2-${String(ini + i).padStart(6, "0")}/2026`, description: "Manutenção de caldeira",
+    uf: "AM", orgao_nome: "Órgão A", orgao_cnpj: "04312401000101", municipio_nome: "Manaus", valor_global: 1000 + ini + i, data_assinatura: "2026-10-01", fornecedor_nome: "Vapor", item_url: "/contratos/x" }));
   const fetchImpl = async (url) => {
     const u = decodeURIComponent(String(url));
     if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
-    if (/\/contratos\?/.test(u) && !/cnpj_fornecedor=eq/.test(u)) return { ok: true, json: async () => (/uf=in/.test(u) ? [] : cheio) };
-    if (/rpc\//.test(u)) return { ok: true, status: 200, json: async () => [] };
-    return { ok: true, json: async () => [], headers: { get: () => "0-0/0" } };
+    if (/api\/search/.test(u)) return { ok: true, status: 200, json: async () => (/tipos_documento=contrato/.test(u) && /ufs=AM/.test(u) ? { items: pagina(/pagina=2/.test(u) ? 100 : 0), total: 5000 } : { items: [], total: 7 }) };
+    return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
   };
   const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", ufs: ["AM"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
   const j = JSON.parse(r.body);
+  assert.equal(j.resumo.ct12[0], 200, "as duas páginas entraram");
   assert.equal(j.resumo.ct12_parcial, true);
   assert.equal(j.resumo.ed_parcial, false);
-  assert.ok(j.resumo.avisos.some((a) => /Contratos: a leitura do Brasil chegou ao teto de 400 linhas/.test(a)));
+  assert.ok(j.resumo.avisos.some((a) => /AM \/ caldeira têm mais contratos nos 12 meses do que as páginas lidas/.test(a)));
   assert.match(j.resumo.textos.headline, /^Pelo menos /);
 });
 
@@ -496,4 +500,53 @@ test("cópia de outra fonte com texto reescrito: mesmo município, valor e dia d
   assert.equal(outroDia.ed[0], 2, "prazo em outro dia não junta");
   const doisPncp = D.montarResumo({ filtro: f, agora: AGORA, brutos: { editais: [pncp, { ...pncp, numero_controle_pncp: "83102772000161-1-000046/2026", objeto: "Lenha para a creche" }] } }).resumo;
   assert.equal(doisPncp.ed[0], 2, "dois do PNCP no mesmo município e dia não se juntam só pela cidade");
+});
+
+// ---------- Complemento ao vivo do PNCP ----------
+const V = require("../_diagnostico_pncp_vivo");
+const docContrato = (seq, extra = {}) => ({ numero_controle_pncp: `04312401000101-2-${String(seq).padStart(6, "0")}/2026`, description: "Manutenção de caldeira a vapor", uf: "AM",
+  orgao_nome: "Hospital X", orgao_cnpj: "04312401000101", municipio_nome: "Manaus", valor_global: 50000, data_assinatura: "2026-09-01", fornecedor_nome: "Vapor Ltda", fornecedor_ni: "99888777000166", item_url: `/contratos/04312401000101/2026/${seq}`, ...extra });
+
+test("PNCP ao vivo: junta com a base sem repetir, aplica exclusões, marca a origem e conta o Brasil", async () => {
+  const pedidos = [];
+  const fetchImpl = async (url, opcoes = {}) => {
+    const u = decodeURIComponent(String(url));
+    if (/\/admins\?/.test(u)) return { ok: true, json: async () => [{ role: "owner" }] };
+    if (/api\/search/.test(u)) {
+      pedidos.push({ u, ua: opcoes.headers?.["User-Agent"] });
+      if (/tam_pagina=1&/.test(u) || /tam_pagina=1$/.test(u)) return { ok: true, status: 200, json: async () => ({ items: [], total: 4321 }) };
+      if (/tipos_documento=contrato/.test(u)) return { ok: true, status: 200, json: async () => ({ items: [docContrato(1), docContrato(2, { valor_global: 70000 }), docContrato(3, { description: "Caldeirão industrial" }), docContrato(4, { data_assinatura: "2024-01-01" })], total: 4 }) };
+      if (/tipos_documento=edital/.test(u)) return { ok: true, status: 200, json: async () => ({ items: [{ numero_controle_pncp: "04312401000101-1-000077/2026", description: "Caldeira a gás", uf: "AM", orgao_nome: "Órgão B", municipio_nome: "Manaus", valor_total_estimado: 90000, data_fim_vigencia: "2026-12-20T10:00:00" }], total: 1 }) };
+      return { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) };
+    }
+    if (/\/contratos\?/.test(u) && /uf=in/.test(u)) return { ok: true, json: async () => [contrato(1, { numero_controle_pncp: "04312401000101-2-000001/2026", valor: "50000", data_assinatura: "2026-09-01", orgao: "Hospital X" })] };
+    return { ok: true, status: 200, json: async () => [], headers: { get: () => "0-0/0" } };
+  };
+  const r = await H.tratar(evento(jwt({ aal: "aal2" }), { acao: "gerar", cnpj: CNPJ, termos: "caldeira", exclusoes: "caldeirão", ufs: ["AM"] }), { validarSessao: sessaoOk, env, fetchImpl, agora: AGORA, limitar: async () => ({ ok: true }) });
+  const j = JSON.parse(r.body);
+  assert.deepEqual(j.resumo.ct12, [2, 120000], "base 1 + ao vivo 1 novo; repetido, excluído e fora da janela saem");
+  assert.deepEqual(j.resumo.origem_ao_vivo, { contratos: 1, editais: 1, atas: 0 });
+  assert.deepEqual(j.linhas.contratos.map((l) => l[10]).sort(), ["base", "pncp_ao_vivo"]);
+  assert.equal(j.resumo.editais[0][0], "2026-12-20T09:00");
+  assert.match(j.resumo.editais[0][7], /pncp\.gov\.br\/app\/editais\/04312401000101\/2026\/77/);
+  assert.deepEqual(j.resumo.pncp_brasil.contratos_por_termo, { caldeira: 4321 });
+  assert.ok(j.resumo.avisos.some((a) => /^PNCP ao vivo: 2 linha\(s\) .*contratos 1, editais 1, atas 0/.test(a)), j.resumo.avisos.join(" / "));
+  assert.ok(pedidos.every((p) => /Mozilla\/5\.0/.test(p.ua)), "User-Agent de navegador");
+  assert.ok(pedidos.filter((p) => !/tam_pagina=1(&|$)/.test(p.u)).every((p) => /ufs=AM(&|$)/.test(p.u)), "uma UF por chamada");
+  assert.ok(pedidos.some((p) => /tipos_documento=ata&.*status=vigente/.test(p.u)) && pedidos.some((p) => /status=recebendo_proposta/.test(p.u)));
+});
+
+test("PNCP ao vivo: respeita o orçamento e tenta de novo no 429 com espera", async () => {
+  const filtro = D.validarPedido({ cnpj: CNPJ, termos: "caldeira|lenha", ufs: ["AM", "PA"] });
+  let chamadas = 0;
+  const orcamento = V.criarOrcamento(45, 40);
+  const fetchImpl = async () => { chamadas += 1; return chamadas === 1 ? { ok: false, status: 429 } : { ok: true, status: 200, json: async () => ({ items: [], total: 0 }) }; };
+  const esperas = [];
+  const r = await V.buscarPncpVivo({ filtro, corte: "2025-12-01", fetchImpl, orcamento, esperar: async (ms) => { esperas.push(ms); } });
+  assert.equal(chamadas, 5, "só as 5 que cabiam (a 1ª foi repetida depois do 429)");
+  assert.deepEqual(esperas, [600]);
+  assert.equal(orcamento.usadas(), 45);
+  assert.equal(r.feitas, 4);
+  assert.equal(r.puladas, 4 + 2 + 4 + 4 - 4, "o resto das 14 tarefas ficou de fora");
+  assert.match(V.urlBusca({ termo: "lenha", tipo: "edital", status: "recebendo_proposta", uf: "SC" }), /^https:\/\/pncp\.gov\.br\/api\/search\/\?q=lenha&tipos_documento=edital&ordenacao=-data&pagina=1&tam_pagina=100&status=recebendo_proposta&ufs=SC$/);
 });

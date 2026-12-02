@@ -61,6 +61,16 @@ test("diagnostico_mercado.sql: idempotente e fechado para quem não é o dono co
       } finally { await db.exec("reset role"); }
     };
     assert.deepEqual(await chamar("pca", filtro.ufs), ["p1"], "PCA com p_ate = hoje + 400 (2027-12-20 entra)");
+    // PCA: maior valor primeiro, no ano todo (antes o limite enchia com dezembro).
+    await db.exec("insert into public.prospeccao_itens values ('p2','pca','AM','Caldeira','2026-12-02',5,'caldeira'), ('p3','pca','AM','Caldeira grande','2027-09-01',900,'caldeira grande'); insert into public.prospeccao_busca select id, tipo, uf, data_ref, valor_total, busca from public.prospeccao_itens where id in ('p2','p3')");
+    await db.exec("set teste.dono = 'sim'; set role authenticated;");
+    try {
+      const pca = async (lim) => (await db.query(`select id from public.diagnostico_prospeccao('pca', array['AM'], '2026-12-01', '2028-01-05', '[["caldeira"]]'::jsonb, ${lim})`)).rows.map((r) => r.id);
+      assert.deepEqual(await pca(1), ["p3"], "limite 1 traz o maior valor, não o mais próximo");
+      assert.deepEqual(await pca(10), ["p3", "p2", "p1"], "ordem por valor (900, 5, 1)");
+      const atas = (await db.query(`select id from public.diagnostico_prospeccao('ata', array['AM'], '2026-12-01', null, '[["caldeira"]]'::jsonb, 10)`)).rows.map((r) => r.id);
+      assert.deepEqual(atas, ["a1", "a6"], "ata segue pela data");
+    } finally { await db.exec("reset role"); }
     assert.deepEqual(await chamar("contrato", filtro.ufs), ["c1"]);
     assert.deepEqual(await chamar("ata", filtro.ufs), ["a1", "a6"]);
     assert.deepEqual(await chamar("ata", null), ["a1", "a6"]);

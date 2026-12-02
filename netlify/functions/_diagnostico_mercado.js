@@ -190,7 +190,7 @@ function contratosNormalizados(linhas, cat) {
     const cnpjOrgao = digitos(x.cnpj_orgao) || digitos(x.numero_controle_pncp).slice(0, 14);
     saida.push({ orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), obj: titulo(x.objeto), valor,
       ass: String(x.data_assinatura || "").slice(0, 10), forn: titulo(x.fornecedor), cnpjf: digitos(x.cnpj_fornecedor), cat: c,
-      link: linkPncp(x.numero_controle_pncp, "contratos") });
+      link: linkPncp(x.numero_controle_pncp, "contratos"), origem: x.origem || "base" });
   }
   return saida;
 }
@@ -215,7 +215,7 @@ function editaisNormalizados(linhas, cat, hoje) {
     const pncp = Boolean(linkPncp(x.numero_controle_pncp, "editais"));
     const r = { fim, orgao: titulo(x.orgao), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, cnpjOrgao), cat: c, obj: titulo(x.objeto), valor: valorBruto || 0,
       link: linkPncp(x.numero_controle_pncp, "editais") || linkHttps(x.link_oficial, x.link_edital, x.link_origem), fonte: x.fonte || (x.numero_controle_pncp ? "PNCP" : null),
-      pncp, valorBruto };
+      pncp, valorBruto, origem: x.origem || "base" };
     const obj = objetoChave(x.objeto);
     const chaveC = cnpjOrgao ? `c:${cnpjOrgao}|${obj}` : null;
     const chaveM = trecho(x.municipio) ? `m:${String(x.uf || "").toUpperCase()}|${trecho(x.municipio)}|${fim.slice(0, 10)}` : null;
@@ -247,7 +247,7 @@ function prospeccaoNormalizada(linhas, cat) {
     if (!c) continue;
     saida.push({ orgao: titulo(x.orgao_nome), mun: titulo(x.municipio), uf: ufEfetiva(x.uf, x.orgao_cnpj), obj: titulo(x.descricao || x.objeto),
       objeto: titulo(x.objeto), valor: num(x.valor_total), unit: num(x.valor_unitario) || null, qtd: num(x.quantidade) || null, ref: String(x.data_ref || "").slice(0, 10),
-      forn: titulo(x.fornecedor_nome), cnpjf: digitos(x.fornecedor_cnpj), cat: c, link: linkHttps(x.link) });
+      forn: titulo(x.fornecedor_nome), cnpjf: digitos(x.fornecedor_cnpj), cat: c, link: linkHttps(x.link), origem: x.origem || "base" });
   }
   return saida;
 }
@@ -339,7 +339,7 @@ function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cada
     a.n += 1; a.valor += r.valor; a.ufs.add(r.uf || ""); a.cats.add(r.cat);
     fornTodos.set(k, a);
   }
-  const linhaMaior = (r) => [r.orgao, r.mun, r.uf, r.obj, r.valor, r.ass, r.forn, r.link];
+  const linhaMaior = (r) => [r.orgao, r.mun, r.uf, r.obj, r.valor, r.ass, r.forn, r.link, r.origem];
 
   // Preços por (linha, unidade): mínimo, mediana e máximo do valor unitário homologado.
   const grupos = new Map();
@@ -365,12 +365,15 @@ function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cada
     orgaos_foco: orgaosFoco, orgaos_br: orgaosBr, forn_foco: fornFoco,
     maiores_foco: ctf.slice(0, 12).map(linhaMaior),
     maiores_br: [...CT].sort((a, b) => b.valor - a.valor).slice(0, 10).map(linhaMaior),
-    editais: ED.slice(0, MAX_LINHAS.editais).map((r) => [r.fim, r.orgao, r.mun, r.uf, r.cat, r.obj, r.valor, r.link]),
+    editais: ED.slice(0, MAX_LINHAS.editais).map((r) => [r.fim, r.orgao, r.mun, r.uf, r.cat, r.obj, r.valor, r.link, r.origem]),
     pca: { ano: Number(ano), ...blocoPca(PCA) },
     pca_interno: { interno: true, ano: Number(ano) + 1, ...blocoPca(PCA_INTERNO) },
     precos: { stats: precosStats, itens: PR.slice(0, 40).map((p) => [p.item, p.unidade, p.unit, p.qtd, p.forn, p.uf, p.data, p.link, p.fonte]) },
     atas_lista: atasF.slice(0, 20).map((r) => [r.orgao, r.uf, r.obj, r.forn, r.unit, r.ref, r.link]),
     empresa, cadastro, avisos, escopo, ct12_parcial: parcial.contratos, ed_parcial: parcial.editais,
+    // Quantas linhas (já classificadas e sem repetição) vieram da busca ao vivo do PNCP e não da base.
+    origem_ao_vivo: { contratos: CT.filter((r) => r.origem === "pncp_ao_vivo").length, editais: ED.filter((r) => r.origem === "pncp_ao_vivo").length,
+      atas: contarPorLink(AT.filter((r) => r.origem === "pncp_ao_vivo")) },
   };
   // Um contrato só com mais da metade do total puxa a manchete: o dono precisa saber antes de usar o número.
   for (const [lista, total, onde] of [[CT, R.ct12[1], "do total"], [ctf, R.ct12_foco[1], `do total em ${filtro.ufs.join(", ")}`]]) {
@@ -383,9 +386,9 @@ function montarResumo({ filtro, brutos, agora = Date.now(), empresa = null, cada
   // Planilha: listas cortadas no topo N (resposta pequena, ~300 KB no máximo); os totais acima contam tudo.
   const topo = (l, k) => l.slice(0, MAX_LINHAS[k]);
   const linhas = {
-    contratos: topo(CT, "contratos").map((r) => [r.uf, r.mun, r.orgao, r.cat, r.obj, r.forn, r.cnpjf, r.valor, r.ass, r.link]),
-    atas: topo(AT, "atas").map((r) => [r.uf, r.mun, r.orgao, r.cat, r.obj, r.forn, r.unit, r.qtd, r.ref, r.link]),
-    editais: topo(ED, "editais").map((r) => [r.fim, r.uf, r.mun, r.orgao, r.cat, r.obj, r.valor, r.link, r.fonte]),
+    contratos: topo(CT, "contratos").map((r) => [r.uf, r.mun, r.orgao, r.cat, r.obj, r.forn, r.cnpjf, r.valor, r.ass, r.link, r.origem]),
+    atas: topo(AT, "atas").map((r) => [r.uf, r.mun, r.orgao, r.cat, r.obj, r.forn, r.unit, r.qtd, r.ref, r.link, r.origem]),
+    editais: topo(ED, "editais").map((r) => [r.fim, r.uf, r.mun, r.orgao, r.cat, r.obj, r.valor, r.link, r.fonte, r.origem]),
     fornecedores: topo([...fornTodos.values()].sort((a, b) => b.valor - a.valor), "fornecedores").map((a) => [a.nome, a.cnpj, a.n, a.valor, [...a.ufs].sort().join(", "), [...a.cats].join(", ")]),
     precos: topo(PR, "precos").map((p) => [p.cat, p.item, p.unidade, p.unit, p.qtd, p.forn, p.cnpjf, p.uf, p.data, p.fonte, p.link]),
     pca: topo(PCA, "pca").map((r) => [r.ref, r.uf, r.mun, r.orgao, r.cat, r.obj, r.qtd, r.valor, r.link]),

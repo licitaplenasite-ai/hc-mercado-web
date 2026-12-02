@@ -25,18 +25,21 @@
 //     No e-mail, link que não é de edital do resumo é apagado do texto.
 // Ritmo: "gerar" até LIMITE_GERAR_POR_MINUTO por minuto e "ia" até LIMITE_IA_POR_MINUTO (contador de _auth.js).
 // Subrequisições de um "gerar" (teto de 50 no Cloudflare grátis), contadas uma a uma:
-//   login 1 + admins 1 + ritmo por minuto 1 = 3
-//   contratos 1 nacional + 1 por UF, editais 1 + 1 por UF, preços 1 por UF = 2 + 3 x UFs
-//   atas/vigentes/PCA = 4 (com a RPC: atas foco + atas Brasil + vigentes + PCA; sem ela: atas foco + 3 leituras diretas)
-//   vendas 3 (contratos, histórico, contagem de resultados) + cadastro até 3 (cache + BrasilAPI + minhareceita)
-//   Total = 15 + 3 x UFs: com o máximo de 10 UFs dá 45, sobrando 5, com ou sem a RPC.
+//   login 1 + admins 1 + ritmo por minuto 1 = 3 (já gastas quando gerar começa)
+//   base: contratos, editais e preços 1 por UF cada = 3 x UFs; atas/vigentes/PCA = 4 (com ou sem a RPC);
+//   vendas 3 (contratos, histórico, contagem de resultados); cadastro até 3 (cache + BrasilAPI + minhareceita)
+//   base = 13 + 3 x UFs (10 UFs: 43). Depois, a busca ao vivo do PNCP usa o que sobrar até TETO_SUBREQUISICOES
+//   (45, folga de 5): cada chamada à base e ao PNCP passa por um contador; o PNCP para quando ele chega ao teto.
 const { cabecalhosPadrao, exigirUsuarioLogado, limitarContaPorMinuto, SUPABASE_URL, SUPABASE_ANON_KEY } = require("./_auth");
 const P = require("./prospeccao");
+const V = require("./_diagnostico_pncp_vivo");
 const { responderComFallback, haProvedorConfigurado } = require("./_ia_provedores");
 const A = require("./_analise_cnpj");
 const D = require("./_diagnostico_mercado");
 
 const TIMEOUT_MS = 9000;
+const TETO_SUBREQUISICOES = 45;
+const SUBREQUISICOES_ANTES_DE_GERAR = 3;
 const LIMITE_IA_POR_MINUTO = 6;
 // Cada "gerar" faz ~16 leituras pesadas no banco: 4 por minuto bastam para o dono e seguram clique repetido.
 const LIMITE_GERAR_POR_MINUTO = 4;
@@ -88,10 +91,9 @@ async function cadastroDaEmpresa(cnpj, { chave, fetchImpl }) {
   try { return await A.buscarCadastro(fetchImpl, cnpj, 8000); } catch (e) { console.warn("diagnostico-mercado: Receita", e.message); return null; }
 }
 
-// Leituras (padrões de URL e índice que serve cada uma: supabase/diagnostico_mercado_indices.sql).
-// Contratos, editais e preços: uma leitura por UF, em paralelo (uf=in.(XX) usa o índice de UF/data), e uma tentativa
-// nacional mais curta só para o número "Brasil" de contratos e editais. Se a nacional cair, o número vira "UFs consultadas".
-const TIMEOUT_NACIONAL_MS = 7000;
+// Leituras da base (padrões de URL e índice que serve cada uma: supabase/diagnostico_mercado_indices.sql): contratos,
+// editais e preços, uma leitura por UF em paralelo. Sem leitura nacional na base (estourava o tempo e o espelho é
+// incompleto, ver _diagnostico_pncp_vivo.js): o tamanho do Brasil vem da contagem da busca do PNCP.
 async function porUf(montar, ufs, ler, nome, avisos, limite) {
   const lidas = await Promise.allSettled(ufs.map((uf) => ler(montar([uf]))));
   const cheias = ufs.filter((_, i) => lidas[i].status === "fulfilled" && lidas[i].value.length >= limite);
@@ -104,14 +106,6 @@ async function porUf(montar, ufs, ler, nome, avisos, limite) {
   return lidas.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
 }
 const unir = (chave, ...listas) => [...new Map(listas.flat().map((l, i) => [l[chave] || `sem-chave-${i}`, l])).values()];
-async function nacionalEUfs(montar, ufs, ler, lerNacional, nome, chave, avisos, limite, limiteNacional) {
-  const [nacional, locais] = await Promise.all([lerNacional(montar(null)).catch((e) => { console.warn(`diagnostico-mercado: ${nome} nacional`, e.message); return null; }), porUf(montar, ufs, ler, nome, avisos, limite)]);
-  if (!nacional) avisos.push(`${nome}: a busca no Brasil inteiro demorou demais; o número "Brasil" soma só as UFs consultadas.`);
-  // Nacional no teto: o "Brasil" vira piso (as linhas mais recentes até o teto + as das UFs), e a tela diz "pelo menos".
-  const parcial = Boolean(nacional && nacional.length >= limiteNacional);
-  if (parcial) avisos.push(`${nome}: a leitura do Brasil chegou ao teto de ${limiteNacional} linhas; o número "Brasil" é um piso ("pelo menos").`);
-  return { linhas: unir(chave, nacional || [], locais), escopo: nacional ? "brasil" : "ufs", parcial };
-}
 
 // Atas, vigentes e PCA: RPC diagnostico_prospeccao com a sessão do dono (lê a cópia estreita prospeccao_busca, que é
 // rápida). Devolve null quando a RPC não existe no banco (SQL ainda não aplicado).
@@ -153,16 +147,19 @@ async function talvez(promessa, nome, avisos, padrao = []) {
   }
 }
 
-async function gerar(filtro, { chave, fetchImpl, agora = Date.now(), token = "" }) {
+async function gerar(filtro, { chave, fetchImpl: fetchBase, agora = Date.now(), token = "", esperar }) {
+  // Todo fetch daqui em diante conta no orçamento (a base primeiro; o PNCP ao vivo usa o que sobrar).
+  const orcamento = V.criarOrcamento(TETO_SUBREQUISICOES, SUBREQUISICOES_ANTES_DE_GERAR);
+  let gastasBase = 0;
+  const fetchImpl = (...a) => { gastasBase += 1; return fetchBase(...a); };
   const q = D.consultas(filtro, agora);
   const ler = (c) => lerServico(c, { chave, fetchImpl });
-  const lerNacional = (c) => lerServico(c, { chave, fetchImpl, timeoutMs: TIMEOUT_NACIONAL_MS });
   const avisos = [];
   // Mesmas frases da tela Prospecção (palavras de cada termo, plural/singular), que a cópia estreita entende.
   const frases = P.validar({ tipo: "ata", palavras: filtro.termos.join(","), dias: 365 }).frases;
-  const [ct, ed, { atasBr, atasFoco, vigentes, pca }, precos, vc, vh, vr, cadastro] = await Promise.all([
-    nacionalEUfs(q.contratos, filtro.ufs, ler, lerNacional, "Contratos", "numero_controle_pncp", avisos, q.limites.contratos, q.limites.contratosNacional),
-    nacionalEUfs(q.editais, filtro.ufs, ler, lerNacional, "Editais abertos", "chave", avisos, q.limites.editais, q.limites.editaisNacional),
+  const [ctBase, edBase, { atasBr, atasFoco, vigentes, pca }, precos, vc, vh, vr, cadastro] = await Promise.all([
+    porUf(q.contratos, filtro.ufs, ler, "Contratos", avisos, q.limites.contratos),
+    porUf(q.editais, filtro.ufs, ler, "Editais abertos", avisos, q.limites.editais),
     lerProspeccao(q, filtro, frases, { token, fetchImpl, chave, avisos }),
     porUf(q.precos, filtro.ufs, ler, "Preços pagos", avisos, q.limites.precos),
     talvez(ler(q.vendasContratos()), "Vendas da empresa", avisos, null),
@@ -170,12 +167,29 @@ async function gerar(filtro, { chave, fetchImpl, agora = Date.now(), token = "" 
     lerServico(q.vendasResultados(), { chave, fetchImpl, contar: true }).catch(() => null),
     cadastroDaEmpresa(filtro.cnpj, { chave, fetchImpl }),
   ]);
+  for (let i = 0; i < gastasBase; i++) orcamento.gastar();
+
+  const vivo = await V.buscarPncpVivo({ filtro, corte: q.corte, fetchImpl: fetchBase, orcamento, esperar });
+  const ct = V.unirComOrigem("numero_controle_pncp", ctBase, vivo.contratos);
+  const ed = V.unirComOrigem("chave", edBase, vivo.editais);
+  const at = V.unirComOrigem("id", unir("id", atasBr, atasFoco), vivo.atas);
+  const incompletos = [...vivo.incompletos.contrato].map((k) => k.replace("|", " / "));
+  if (incompletos.length) avisos.push(`PNCP ao vivo: ${incompletos.slice(0, 6).join("; ")} têm mais contratos nos ${filtro.meses} meses do que as páginas lidas; o total é piso ("pelo menos").`);
+  // Consulta pulada pelo limite ou página que não coube: os totais são piso.
+  const parcial = { contratos: incompletos.length > 0 || vivo.puladas > 0 || vivo.falhas > 0, editais: vivo.incompletos.edital.size > 0 || vivo.puladas > 0 || vivo.falhas > 0 };
+
   const empresa = vc === null ? null : D.vendasDaEmpresa(vc, vh, vr, agora);
-  const atas = unir("id", atasBr, atasFoco);
-  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas, vigentes, pca, precos, escopo: { contratos: ct.escopo, editais: ed.escopo }, parcial: { contratos: ct.parcial, editais: ed.parcial } }, agora, empresa,
+  const { resumo, linhas } = D.montarResumo({ filtro, brutos: { contratos: ct.linhas, editais: ed.linhas, atas: at.linhas, vigentes, pca, precos,
+    escopo: { contratos: "ufs", editais: "ufs" }, parcial }, agora, empresa,
     cadastro: cadastro ? { razao_social: cadastro.razao_social, nome_fantasia: cadastro.nome_fantasia, cnpj: filtro.cnpj, uf: cadastro.uf, municipio: cadastro.municipio,
       porte: cadastro.porte, opcao_mei: cadastro.opcao_mei, data_abertura: cadastro.data_abertura, situacao: cadastro.situacao, cnae_principal: cadastro.cnae_principal } : null,
     avisos });
+  const o = resumo.origem_ao_vivo;
+  resumo.avisos.push(`PNCP ao vivo: ${o.contratos + o.editais + o.atas} linha(s) do diagnóstico vieram direto da busca do PNCP, por faltarem na base `
+    + `(contratos ${o.contratos}, editais ${o.editais}, atas ${o.atas}; ${vivo.feitas} consulta(s)${vivo.puladas ? `, ${vivo.puladas} ficaram de fora pelo limite de subrequisições` : ""}${vivo.falhas ? `, ${vivo.falhas} falharam` : ""}).`);
+  // Tamanho do Brasil: contagem da busca do PNCP por termo (todos os anos, sem exclusões), sem paginar tudo.
+  resumo.pncp_brasil = { contratos_por_termo: vivo.total_brasil, fonte: "Busca do PNCP (pncp.gov.br/api/search), contagem total, todos os anos" };
+  resumo.subrequisicoes = orcamento.usadas();
   if (!resumo.cadastro) resumo.cadastro = { cnpj: filtro.cnpj };
   return { resumo, linhas, qualificacao: D.qualificar(resumo) };
 }
@@ -227,7 +241,7 @@ async function tratar(event, deps = {}) {
       const filtro = D.validarPedido(corpo);
       if (filtro.erro) return resposta(headers, 400, { erro: filtro.erro });
       const token = (event.headers?.authorization || event.headers?.Authorization || "").replace(/^Bearer\s+/i, "");
-      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora, token }));
+      return resposta(headers, 200, await gerar(filtro, { chave: dono.chave, fetchImpl, agora: deps.agora, token, esperar: deps.esperar }));
     }
     if (corpo.acao === "ia") {
       const ritmo = await (deps.limitar || limitarContaPorMinuto)(dono.userId, "diagnostico-ia", LIMITE_IA_POR_MINUTO);

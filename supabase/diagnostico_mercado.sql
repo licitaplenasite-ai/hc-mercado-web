@@ -86,7 +86,9 @@ create trigger diagnosticos_mercado_reter after insert on public.diagnosticos_me
 -- Por isso: (1) uma consulta por UF (uf = literal, usa tipo_uf_data_idx), juntando até p_limite; p_ufs nulo = Brasil
 -- numa consulta só; (2) LIKE '%palavra%' montado como texto (palavras validadas [a-z0-9], quote_literal), para o
 -- trigram parcial (prospeccao_busca_ata_texto_trgm_idx; pca/contrato em diagnostico_mercado_indices.sql) poder entrar;
--- (3) janela fechada: p_ate nulo vira p_de + 365 dias; no máximo 400 (o PCA pede hoje + 400, _diagnostico_mercado.js). Lê de prospeccao_itens só as linhas devolvidas, pelo id.
+-- (3) janela fechada: p_ate nulo vira p_de + 365 dias; no máximo 400 (o PCA pede hoje + 400, _diagnostico_mercado.js).
+-- (4) ordem: PCA pelo maior valor dentro da janela (com data_ref primeiro e limite, só vinham itens de dezembro, 01/12);
+--     ata e contrato seguem pela data (o que vence primeiro). Lê de prospeccao_itens só as linhas devolvidas, pelo id.
 -- Enquanto a carga da cópia não terminou (sem prospeccao_busca_pronta), filtra em prospeccao_itens.busca.
 create or replace function public.diagnostico_prospeccao(p_tipo text, p_ufs text[], p_de date, p_ate date, p_frases jsonb, p_limite integer default 600)
 returns setof public.prospeccao_itens
@@ -98,6 +100,8 @@ declare
   tabela text := case when pronta then 'public.prospeccao_busca' else 'public.prospeccao_itens' end;
   v_ate date := coalesce(p_ate, p_de + 365);
   sql_base text;
+  ordem_b text := case when p_tipo = 'pca' then 'b.valor_total desc nulls last, b.data_ref' else 'b.data_ref, b.valor_total desc nulls last' end;
+  ordem_s text := case when p_tipo = 'pca' then 's.valor_total desc nulls last, s.data_ref' else 's.data_ref, s.valor_total desc nulls last' end;
 begin
   if not public.admin_planos_autorizado() then raise exception 'Acesso não autorizado' using errcode = '42501'; end if;
   if p_tipo is null or p_tipo not in ('pca', 'ata', 'contrato') or p_de is null or p_limite is null or p_limite not between 1 and 1000
@@ -120,7 +124,7 @@ begin
   -- tipo, datas e UF entram como literal (já validados): o planejador vê constantes e casa o índice parcial (tipo = 'ata').
   sql_base := 'select p.* from public.prospeccao_itens p join (select b.id, b.data_ref, b.valor_total from ' || tabela || ' b'
     || ' where b.tipo = ' || quote_literal(p_tipo) || ' and b.data_ref between ' || quote_literal(p_de) || '::date and ' || quote_literal(v_ate) || '::date'
-    || ' {UF} and ' || cond || ' order by b.data_ref, b.valor_total desc nulls last limit {LIMITE}) s on s.id = p.id order by s.data_ref, s.valor_total desc nulls last';
+    || ' {UF} and ' || cond || ' order by ' || ordem_b || ' limit {LIMITE}) s on s.id = p.id order by ' || ordem_s;
   if p_ufs is null then
     -- replace e não format(): os padrões do LIKE têm % e quebrariam o format.
     return query execute replace(replace(sql_base, '{UF}', ''), '{LIMITE}', v_restante::text);

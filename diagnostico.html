@@ -329,6 +329,7 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
         ${rodape(R)}</section>`,
       `<section class="pagina">${topo(R)}<span class="kicker">Resumo</span><h2>O mercado de <em>${esc(R.ramo)}</em> em números</h2>
         <div class="numeros">${T.numeros.map(([n, t]) => `<div class="numero"><b>${esc(n)}</b><span>${esc(t)}</span></div>`).join('')}</div>
+        ${Object.keys(R.pncp_brasil?.contratos_por_termo || {}).length ? `<p class="vazio">No PNCP inteiro (todos os anos), a busca acha: ${Object.entries(R.pncp_brasil.contratos_por_termo).map(([t, n]) => `${esc(t)}: ${Number(n).toLocaleString('pt-BR')} contratos`).join(' · ')}.</p>` : ''}
         <h3>O que encontramos</h3><ul class="lista">${T.achados.map((a) => `<li>${seguro(a)}</li>`).join('') || '<li>Sem contratos no período para os termos escolhidos.</li>'}</ul>
         <div class="leitura"><h3>Nossa leitura do seu momento</h3>${leitura.map((l) => `<p>${seguro(l)}</p>`).join('')}</div>${rodape(R)}</section>`,
       `<section class="pagina">${topo(R)}<span class="kicker">Editais abertos agora</span><h2>Onde dá para <em>entrar hoje</em></h2>
@@ -397,9 +398,9 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
     const X = window.XLSX, L = estado.linhas, wb = X.utils.book_new();
     const aba = (nome, cab, linhas) => X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([cab, ...linhas]), nome);
     const m = estado.resumo.periodo_meses;
-    aba(`Contratos ${m} meses`, ['UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Fornecedor (quem ganhou)', 'CNPJ fornecedor', 'Valor contratado (R$)', 'Assinatura', 'Link'], L.contratos);
-    aba('Atas vigentes', ['UF', 'Cidade', 'Órgão', 'Linha', 'Item', 'Fornecedor', 'Valor unitário (R$)', 'Quantidade', 'Vigência até', 'Link'], L.atas);
-    aba('Abertos agora', ['Propostas até (Manaus)', 'UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Valor estimado (R$)', 'Link', 'Fonte'], L.editais);
+    aba(`Contratos ${m} meses`, ['UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Fornecedor (quem ganhou)', 'CNPJ fornecedor', 'Valor contratado (R$)', 'Assinatura', 'Link', 'Origem'], L.contratos);
+    aba('Atas vigentes', ['UF', 'Cidade', 'Órgão', 'Linha', 'Item', 'Fornecedor', 'Valor unitário (R$)', 'Quantidade', 'Vigência até', 'Link', 'Origem'], L.atas);
+    aba('Abertos agora', ['Propostas até (Manaus)', 'UF', 'Cidade', 'Órgão', 'Linha', 'Objeto', 'Valor estimado (R$)', 'Link', 'Fonte', 'Origem'], L.editais);
     aba('Quem vende', ['Fornecedor', 'CNPJ', 'Contratos', 'Valor contratado (R$)', 'UFs', 'Linhas'], L.fornecedores);
     aba('Preços', ['Linha', 'Item', 'Unidade', 'Valor unitário (R$)', 'Quantidade', 'Fornecedor', 'CNPJ fornecedor', 'UF', 'Data', 'Fonte', 'Link'], L.precos);
     aba('PCA', ['Data prevista', 'UF', 'Cidade', 'Órgão', 'Linha', 'Item', 'Quantidade', 'Valor (R$)', 'Link'], L.pca);
