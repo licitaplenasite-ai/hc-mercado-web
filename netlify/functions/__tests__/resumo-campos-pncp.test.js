@@ -72,7 +72,8 @@ test("item sigiloso não mostra valor unitário e valor público continua format
   const linhas = campo(secao(r, "Resumo dos Itens"), "Itens da oportunidade (2)");
   assert.equal(linhas[0], "1. A — 2 UN");
   assert.match(linhas[1], /^2\. B — 1 UN · R\$\s471,14 un\.$/);
-  assert.match(r.cards[0][1], /852\.988,07/);
+  // Com item sigiloso, o total do PNCP não é o orçamento inteiro: nenhum valor no cartão.
+  assert.equal(r.cards[0][1], "Sigiloso (parcial)");
 });
 
 test("pregão presencial entra nos pontos de atenção com a justificativa", () => {
@@ -109,4 +110,27 @@ test("sem valor no edital nem no PNCP continua não informado, sem inventar", ()
 test("fonte fora do PNCP rotula o valor pelo portal de origem", () => {
   const ficha = modelo.montarFicha({}, { fonte: "bll", valor: 5000 });
   assert.match(ficha.cartoes.valor, /5\.000,00 \(valor estimado informado no portal de origem\)$/);
+});
+
+test("orçamento sigiloso nunca mostra valor, nem o do PNCP; parcial vira 'Sigiloso (parcial)'", () => {
+  const total = modelo.montarFicha({}, { orcamentoSigiloso: "Orçamento sigiloso", valorTotalEstimado: 5000 });
+  assert.equal(total.cartoes.valor, "Sigiloso");
+  assert.doesNotMatch(JSON.stringify(total), /R\$/);
+  const parcial = modelo.montarFicha({ detalhes: { valorEstimado: "R$ 9.000,00" }, itensPncp: [{ orcamentoSigiloso: true }, { valorUnitarioEstimado: 0 }] }, { valorTotalEstimado: 5000 });
+  assert.equal(parcial.cartoes.valor, "Sigiloso (parcial)");
+});
+
+test("valor lido igual a zero conta como vazio: usa o PNCP ou fica não informado, nunca R$ 0,00", () => {
+  for (const lido of ["0", "R$ 0,00"]) {
+    assert.match(modelo.montarFicha({ detalhes: { valorEstimado: lido } }, CRECI_RR).cartoes.valor, /^R\$\s107\.132,50 \(valor estimado informado no PNCP\)$/);
+    assert.equal(modelo.montarFicha({ detalhes: { valorEstimado: lido } }, {}).cartoes.valor, "Valor global não informado no edital");
+  }
+});
+
+test("texto livre com dígitos não vira valor para comparar com o PNCP", () => {
+  for (const lido of ["Lote 3", "<b>3</b>"]) {
+    assert.match(modelo.montarFicha({ detalhes: { valorEstimado: lido } }, CRECI_RR).cartoes.valor, /\(no PNCP: R\$\s107\.132,50\)$/);
+  }
+  assert.equal(modelo.montarFicha({ detalhes: { valorEstimado: "107.132,50" } }, CRECI_RR).cartoes.valor, "107.132,50");
+  assert.equal(modelo.montarFicha({ detalhes: { valorEstimado: "R$ 107.132,50 [Edital, item 3.1]" } }, CRECI_RR).cartoes.valor, "R$ 107.132,50 [Edital, item 3.1]");
 });

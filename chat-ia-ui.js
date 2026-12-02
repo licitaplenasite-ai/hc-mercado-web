@@ -54,6 +54,9 @@
       srp,
       encerramento: texto(r.encerramento || r.dataEncerramentoProposta || r.data_sessao, 40),
       valor: Number.isFinite(valor) && valor > 0 ? valor : null,
+      // Mesma regra do resumo (resumo-modelo.js): origem pelo campo fonte; sigilo esconde o valor.
+      fonte: texto(r.fonte, 60),
+      sigiloso: Boolean(texto(r.orcamentoSigiloso, 200)),
       portal: texto(extra.portal || r.sistema || r.portal, 80),
       situacao: texto(r.situacaoCompraNome || r.situacao, 60),
       link: /^https:\/\//i.test(String(r.link || r.url_origem || "")) ? String(r.link || r.url_origem) : "",
@@ -101,7 +104,8 @@
       ["Registro de preço", srp],
       ["Prazo da proposta", legivel(prazoDossie) || (ed.encerramento ? dataHora(ed.encerramento) : "")],
       // Valor do cartão (sem leitura do edital) leva a origem, como na ficha do resumo.
-      ["Valor estimado", primeiro(det.valorEstimado, moeda(ed.valor) && `${moeda(ed.valor)} (valor estimado informado ${ed.numeroControlePNCP ? "no PNCP" : "no portal de origem"})`)],
+      ["Valor estimado", ed.sigiloso ? "Sigiloso" : primeiro(/^(?:R\$\s*)?0(?:,00)?$/.test(texto(det.valorEstimado, 40)) ? "" : det.valorEstimado,
+        moeda(ed.valor) && `${moeda(ed.valor)} (valor estimado informado ${ed.fonte ? "no portal de origem" : "no PNCP"})`)],
       ["Portal", portal],
       ["Objeto", primeiro(id.objeto, ed.objeto)],
       ["Situação", situacaoDe(ed, agora)],

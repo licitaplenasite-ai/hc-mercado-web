@@ -23,8 +23,10 @@ test("modelo geral atende DE81 sem transplantar exigências estaduais de PE406",
   assert.deepEqual(ficha.secoes.map(s => s.titulo), ["Identificação da Licitação", "Informações da Sessão Pública", "Órgão Responsável", "CAPAG — situação fiscal do ente", "Detalhes da Licitação", "Seguro Garantia", "Informações sobre entrega e execução", "Prazos importantes", "Critérios da Proposta e Julgamento", "Resumo dos Itens", "Documentos de habilitação exigidos", "Atestado de capacidade técnica", "Legislação", "Anexos e declarações", "Outras informações relevantes", "Condições de pagamento", "Penalidades e multas", "Análise crítica", "Cobertura da análise", "Análise e Considerações do Licitante"]);
 });
 
-test("valor monetário é legível sem alterar zero, valores brasileiros ou condições textuais", () => {
-  for (const [entrada, esperado] of [[2246.13, "R$ 2.246,13"], ["2246.13", "R$ 2.246,13"], [0, "R$ 0,00"], ["2.246,13", "2.246,13"], ["R$ 2.246,13", "R$ 2.246,13"], ["Valor sigiloso", "Valor sigiloso"]]) {
+test("valor monetário é legível sem alterar valores brasileiros ou condições textuais; zero vira não informado", () => {
+  // Zero não é orçamento: nunca "R$ 0,00" na ficha (QA 02/12).
+  assert.equal(modelo.montar({ detalhes: { valorEstimado: 0 } }).cards[0][1], "Não informado");
+  for (const [entrada, esperado] of [[2246.13, "R$ 2.246,13"], ["2246.13", "R$ 2.246,13"], ["2.246,13", "2.246,13"], ["R$ 2.246,13", "R$ 2.246,13"], ["Valor sigiloso", "Valor sigiloso"]]) {
     const ficha = modelo.montar({ detalhes: { valorEstimado: entrada } });
     assert.equal(ficha.cards[0][1].replace(/\u00a0/g, " "), esperado);
     const detalhe = ficha.secoes.find(s => s.titulo === "Detalhes da Licitação").campos.find(c => c.rotulo === "Valor estimado");

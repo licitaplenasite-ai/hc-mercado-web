@@ -96,20 +96,25 @@ const CAMPOS = {
     const t = util(valor);
     return sigilo && (!t || Number(t) === 0) ? "Sigiloso" : moeda(t);
   }
-  // "R$ 107.132,50" ou "107132.5" -> 107132.5; sem número legível -> NaN.
+  // Só padrão de dinheiro: número puro do campo ("107132.5"), "R$ 107.132,50" ou "107.132,50".
+  // Texto livre com dígitos ("Lote 3", HTML) não vira valor.
   function numeroDoValor(valor) {
-    const t = (/\d[\d.,]*\d|\d/.exec(util(valor)) || [""])[0];
-    const br = /,\d{1,2}$/.test(t) || /^\d{1,3}(?:\.\d{3})+$/.test(t);
-    return t ? Number(br ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "")) : NaN;
+    const t = util(valor);
+    if (/^\d+(?:\.\d+)?$/.test(t)) return Number(t);
+    const m = /R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?![\d,])/.exec(t) || /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?!\d)/.exec(t);
+    return m ? Number(`${m[1].replace(/\./g, "")}.${m[2] || "00"}`) : NaN;
   }
   // Dispensas costumam trazer o valor só nos metadados do PNCP, não no PDF; a leitura do
   // edital ganha quando existe, e o valor oficial nunca some nem passa por texto do edital.
+  // Orçamento sigiloso nunca mostra valor (nem do PNCP, nem lido); zero conta como vazio.
   function valorGlobal(lido, edital, sigilo) {
+    if (sigilo) return util(edital.orcamentoSigiloso) ? "Sigiloso" : "Sigiloso (parcial)";
     const oficial = [edital.valorTotalEstimado, edital.valor].map(v => typeof v === "number" ? v : numeroDoValor(v)).find(v => v > 0);
     const origem = edital.fonte ? "no portal de origem" : "no PNCP";
-    if (!util(lido)) return oficial ? `${moeda(String(oficial))} (valor estimado informado ${origem})` : valorEstimado("", sigilo);
-    const texto = valorEstimado(lido, sigilo);
-    return oficial && numeroDoValor(lido) !== oficial ? `${texto} (${origem}: ${moeda(String(oficial))})` : texto;
+    const textoLido = numeroDoValor(lido) === 0 ? "" : util(lido);
+    if (!textoLido) return oficial ? `${moeda(String(oficial))} (valor estimado informado ${origem})` : "";
+    const texto = moeda(textoLido);
+    return oficial && numeroDoValor(textoLido) !== oficial ? `${texto} (${origem}: ${moeda(String(oficial))})` : texto;
   }
   function linhaItem(item, i) {
     const quantidade = [item.quantidade, item.unidade].filter(v => v != null && v !== "").join(" ");

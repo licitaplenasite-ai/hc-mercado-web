@@ -130,6 +130,13 @@ test("formatarResposta: tentativa de XSS sai como texto e só link https vira <a
 test("valor do cartão: dossiê tem preferência; fonte fora do PNCP rotula pelo portal de origem", () => {
   const lido = Plena.montarCartao({ detalhes: { valorEstimado: "R$ 110.000,00" } }, Plena.editalDoRegistro({ valorTotalEstimado: 107132.5 }), AGORA);
   assert.equal(valor(lido, "Valor estimado"), "R$ 110.000,00");
-  const externo = Plena.montarCartao(null, Plena.editalDoRegistro({ valor_estimado: "5000" }), AGORA);
+  const externo = Plena.montarCartao(null, Plena.editalDoRegistro({ valor_estimado: "5000", fonte: "bll" }), AGORA);
   assert.match(valor(externo, "Valor estimado"), /5\.000,00 \(valor estimado informado no portal de origem\)$/);
+});
+
+test("valor do cartão na Plena: sigiloso não mostra valor e zero lido cai no valor do PNCP", () => {
+  const sig = Plena.montarCartao({ detalhes: { valorEstimado: "R$ 5.000,00" } }, Plena.editalDoRegistro({ valorTotalEstimado: 5000, orcamentoSigiloso: "Orçamento sigiloso" }), AGORA);
+  assert.equal(valor(sig, "Valor estimado"), "Sigiloso");
+  const zero = Plena.montarCartao({ detalhes: { valorEstimado: "R$ 0,00" } }, Plena.editalDoRegistro({ valorTotalEstimado: 107132.5 }), AGORA);
+  assert.match(valor(zero, "Valor estimado"), /107\.132,50 \(valor estimado informado no PNCP\)$/);
 });
