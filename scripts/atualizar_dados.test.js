@@ -95,7 +95,7 @@ function ambienteMain(falharEm) {
     console: { log() {}, warn() {} }, iniciarFase() {}, LIMITE_MINUTOS_CONTRATOS: 1, LIMITE_MINUTOS_MERCADO: 1,
     LIMITE_HORAS_UF_PENDENTE: 24, LIMITE_HORAS_SEM_COBERTURA: 48, LIMITE_HORAS_SEM_COBERTURA_MAXIMO: 120, ufsSemCoberturaRecente,
     fmtData: (d) => d.toISOString().slice(0, 10).replace(/-/g, ""),
-    fsTeste: { mkdir: async () => {}, rm: async (nome) => { eventos.push(`rm ${nome}`); arquivos.delete(nome); }, rename: async (origem, destino) => { eventos.push(destino); arquivos.set(destino, arquivos.get(origem)); arquivos.delete(origem); }, writeFile: async (nome, dado) => { eventos.push(nome); arquivos.set(nome, dado); } },
+    fsTeste: { mkdir: async () => {}, rename: async (origem, destino) => { eventos.push(destino); arquivos.set(destino, arquivos.get(origem)); arquivos.delete(origem); }, writeFile: async (nome, dado) => { eventos.push(nome); arquivos.set(nome, dado); } },
     pathTeste: { join: (...partes) => partes.filter((p) => p !== ".").join("/") },
     hidratarContratosDoSupabase: async () => {}, hidratarMercadoDoSupabase: async () => {}, hidratarOportunidadesDoSupabase: async () => {},
     coletarContratos: async () => ({ registros: [], dataFinal: "novo" }),
@@ -122,14 +122,15 @@ for (const etapa of ["Contratos", "Mercado", "Oportunidades"]) {
   });
 }
 
-// 02/12: hidratação de contratos que falha (timeout lendo a tabela, por exemplo) não derruba o robô.
-test("falha na hidratação de contratos segue como 1ª execução, sem arquivo local hidratado", async () => {
-  const { ambiente, eventos } = ambienteMain();
+// Falha na hidratação de contratos derruba o job: seguir como 1ª execução sobrescreveria
+// contratos_coleta_pendente e dashboard_mercado a partir de uma janela de 30 dias.
+test("falha na hidratação de contratos rejeita o job sem gravar checkpoint nem resumo", async () => {
+  const { ambiente, eventos, arquivos } = ambienteMain();
   ambiente.hidratarContratosDoSupabase = async () => { throw new Error("57014 statement timeout"); };
-  await ambiente.main();
-  assert.ok(eventos.includes("rm data/contratos_recentes.json"));
-  assert.ok(eventos.indexOf("rm data/contratos_recentes.json") < eventos.indexOf("sincronizarContratosNoSupabase"));
-  assert.ok(eventos.includes("data/contratos_meta.json"));
+  await assert.rejects(ambiente.main(), /57014/);
+  assert.ok(!eventos.includes("contratos_coleta_pendente") && !eventos.includes("dashboard_mercado"));
+  assert.ok(!eventos.includes("sincronizarContratosNoSupabase"));
+  assert.equal(arquivos.get("data/contratos_meta.json"), "anterior");
 });
 
 test("metadado remoto com falha rejeita execução e mantém base local anterior", async () => {
