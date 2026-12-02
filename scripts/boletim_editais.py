@@ -721,6 +721,22 @@ def buscar_achados_pncp(termos, ufs, orcamento_min=None):
 DIAS_PUBLICACAO_BOLETIM = 2
 
 
+# O boletim so lista edital aberto ou por vir (dono, 02/12: SESC/AM com abertura ja passada). Fora do PNCP o
+# "encerramento" e a abertura/sessao; so a data vale ate o fim do dia em Brasilia. Mesma regra do painel
+# (filtrarResultadosDoBoletim). Sem prazo, quem decide e a publicacao recente (abaixo).
+def ainda_aberto(e, agora):
+    texto = str(e.get("dataEncerramentoProposta") or "").strip()
+    if not texto:
+        return True
+    try:
+        fim = datetime.fromisoformat(texto.replace("Z", "+00:00") if len(texto) > 10 else texto + "T23:59:59")
+    except ValueError:
+        return True
+    if fim.tzinfo is None:
+        fim = fim.replace(tzinfo=timezone(timedelta(hours=-3)))
+    return fim >= agora
+
+
 def filtrar_por_publicacao_recente(editais, dias=DIAS_PUBLICACAO_BOLETIM, agora=None):
     fuso_brasilia = timezone(timedelta(hours=-3))
     agora = agora or datetime.now(fuso_brasilia)
@@ -741,7 +757,7 @@ def filtrar_por_publicacao_recente(editais, dias=DIAS_PUBLICACAO_BOLETIM, agora=
                 data_pub = data_pub.replace(tzinfo=fuso_brasilia)
         except ValueError:
             continue
-        if data_pub >= limite:
+        if data_pub >= limite and ainda_aberto(e, agora):
             resultado.append(e)
     return resultado
 

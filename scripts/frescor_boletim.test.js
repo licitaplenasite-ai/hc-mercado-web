@@ -45,8 +45,9 @@ function criarContexto(base, cache = null) {
     textoUfs: (ufs) => ufs.join(", "),
     buscarOportunidadesAbertas: async () => { consultas++; throw new Error("Consulta automática indevida"); },
     escapeHtml: String,
+    MS_DIA: 24 * 60 * 60 * 1000,
   });
-  for (const nome of ["metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
+  for (const nome of ["instantePrazo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
     vm.runInContext(extrairFuncao(nome), contexto);
   }
   return { contexto, renderizacoes, gravacoes, consultas: () => consultas, elementos };

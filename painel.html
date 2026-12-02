@@ -7604,25 +7604,17 @@
     desenhar();
   }
 
-  function filtrarResultadosDoBoletim(resultados) {
-    const DIAS_BOLETIM = 3;
-    const DIAS_FONTE_SEM_PRAZO = 7; // mesma janela de DIAS_FONTES_FORA_PNCP (scripts/boletim_editais.py) e da consulta
-    const limiteRecencia = new Date(Date.now() - DIAS_BOLETIM * 24 * 60 * 60 * 1000);
-    const limiteFonteSemPrazo = new Date(Date.now() - DIAS_FONTE_SEM_PRAZO * 24 * 60 * 60 * 1000);
-    const agora = new Date();
+  // O boletim (tela e e-mail) só mostra edital aberto ou por vir (dono, 02/12: SESC/AM com abertura já passada saía
+  // "Encerrado"). Prazo = fim das propostas ou, nas fontes extras, a abertura/sessão (gravada em encerramento).
+  // Sem data nenhuma de prazo: só o publicado nos últimos 30 dias (JANELA_SEM_PRAZO_DIAS de vigente(), em
+  // scripts/coletar_fontes_extras.js). Encerrados seguem na busca (Encontrar Licitações, situação "Todas").
+  function filtrarResultadosDoBoletim(resultados, agora = Date.now()) {
+    const DIAS_SEM_PRAZO = 30;
     return (resultados || []).filter((r) => {
-      const publicacaoRecente = (() => {
-        if (!r.publicacao) return true;
-        const d = new Date(r.publicacao);
-        // Fonte fora do PNCP sem prazo (FAEPI, AADC, diários): "a confirmar", fica a semana inteira.
-        return isNaN(d) || d >= (r.fonte && !r.encerramento ? limiteFonteSemPrazo : limiteRecencia);
-      })();
-      const aindaAberta = (() => {
-        if (!r.encerramento) return false;
-        const f = new Date(r.encerramento);
-        return !isNaN(f) && f >= agora;
-      })();
-      return publicacaoRecente || aindaAberta;
+      const prazo = instantePrazo(r.encerramento || r.dataSessao);
+      if (prazo !== null) return prazo >= agora;
+      const publicacao = Date.parse(r.publicacao || "");
+      return Number.isFinite(publicacao) && publicacao >= agora - DIAS_SEM_PRAZO * MS_DIA;
     });
   }
 

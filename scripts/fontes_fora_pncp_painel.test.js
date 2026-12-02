@@ -20,8 +20,9 @@ const contexto = vm.createContext({
   CasarTermos: require("../casar-termos.js"),
   PortalOrigem, CAMPOS_DETALHE_PNCP: [], CAMPOS_PORTAL_PNCP: [],
   ufEstaSelecionada: (uf, ufs) => ufs.length === 0 || ufs.includes(uf),
+  MS_DIA: 24 * 60 * 60 * 1000,
 });
-for (const nome of ["normalizar", "bateComSegmento", "linkPncp", "textoBuscaFonte", "mesclarComCacheRobo", "filtrarResultadosDoBoletim"]) {
+for (const nome of ["instantePrazo", "normalizar", "bateComSegmento", "linkPncp", "textoBuscaFonte", "mesclarComCacheRobo", "filtrarResultadosDoBoletim"]) {
   vm.runInContext(extrairFuncao(nome), contexto);
 }
 
@@ -60,13 +61,21 @@ test("busca: fonte fora do PNCP entra pelo objeto, pelo órgão ou pelo selo e f
   assert.equal(contexto.mesclarComCacheRobo([], [pncp], ["AM"], ["faepi"]).length, 0);
 });
 
-test("boletim da tela: fonte sem prazo fica 7 dias; PNCP sem prazo continua com 3", () => {
+// 02/12 (dono): o boletim só mostra edital aberto ou por vir; o SESC/AM com abertura passada saía "Encerrado".
+test("boletim da tela: só aberto ou futuro; sem prazo, só publicado nos últimos 30 dias", () => {
   const ids = (lista) => contexto.filtrarResultadosDoBoletim(lista).map((r) => r.numeroControlePNCP);
-  const fonte5 = linhaFaepi(dias(5));
-  const fonte9 = { ...linhaFaepi(dias(9)), numeroControlePNCP: "fonte:faepi_cotacoes:velha" };
-  const pncp5 = { numeroControlePNCP: "pncp-5", publicacao: dias(5), encerramento: null };
-  const fonteVencida = { ...fonte5, numeroControlePNCP: "fonte:aadc:vencida", encerramento: dias(1) };
-  assert.deepEqual(ids([fonte5, fonte9, pncp5, fonteVencida]), [fonte5.numeroControlePNCP]);
+  const futuro = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const aberto = { numeroControlePNCP: "pncp-aberto", publicacao: dias(40), encerramento: `${futuro(5)}T10:00:00` };
+  const encerradoRecente = { numeroControlePNCP: "pncp-encerrado", publicacao: dias(1), encerramento: `${dias(1)}T10:00:00` };
+  const venceHoje = { numeroControlePNCP: "pncp-hoje", publicacao: dias(3), encerramento: dias(0) };
+  const sescAberturaPassada = { ...linhaFaepi(dias(1)), numeroControlePNCP: "fonte:sesc_am:1", encerramento: dias(2) };
+  const sessaoPassada = { numeroControlePNCP: "fonte:x:sessao", publicacao: dias(1), encerramento: null, dataSessao: dias(1) };
+  const sessaoFutura = { numeroControlePNCP: "fonte:x:futura", publicacao: dias(1), encerramento: null, dataSessao: futuro(2) };
+  const semPrazoRecente = { ...linhaFaepi(dias(25)), numeroControlePNCP: "fonte:faepi:recente" };
+  const semPrazoVelho = { ...linhaFaepi(dias(31)), numeroControlePNCP: "fonte:faepi:velho" };
+  const semData = { numeroControlePNCP: "fonte:x:sem-data", publicacao: null, encerramento: null };
+  assert.deepEqual(ids([aberto, encerradoRecente, venceHoje, sescAberturaPassada, sessaoPassada, sessaoFutura,
+    semPrazoRecente, semPrazoVelho, semData]), ["pncp-aberto", "pncp-hoje", "fonte:x:futura", "fonte:faepi:recente"]);
 });
 
 test("consulta do boletim traz a fonte sem prazo da semana e o cartão mostra prazo a confirmar", () => {

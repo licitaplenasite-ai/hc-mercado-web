@@ -600,3 +600,20 @@ def test_busca_pncp_tenta_de_novo_no_429_e_para_no_limite_de_tempo(monkeypatch):
     chamadas.clear()
     assert _buscar_achados_de_verdade(["caldeira", "pneu"], ["AM", "RR"], orcamento_min=0) == {"caldeira": [], "pneu": []}
     assert chamadas == []
+
+
+def test_boletim_por_email_so_lista_edital_aberto_ou_futuro():
+    # 02/12 (dono): o SESC/AM saía no boletim com a abertura já passada. Fora do PNCP o encerramento é a abertura.
+    import boletim_editais as b
+    from datetime import datetime, timedelta, timezone
+    agora = datetime(2026, 12, 2, 10, 0, tzinfo=timezone(timedelta(hours=-3)))
+    pub = "2026-12-01T09:00:00"
+    aberto = {"dataPublicacaoPncp": pub, "dataEncerramentoProposta": "2026-12-10T10:00:00"}
+    encerrado = {"dataPublicacaoPncp": pub, "dataEncerramentoProposta": "2026-12-01T18:00:00"}
+    abertura_passada = {"dataPublicacaoPncp": pub, "dataEncerramentoProposta": "2026-10-07", "fonte": "SESC/AM"}
+    abertura_hoje = {"dataPublicacaoPncp": pub, "dataEncerramentoProposta": "2026-12-02", "fonte": "SESC/AM"}
+    sem_prazo_recente = {"dataPublicacaoPncp": pub, "dataEncerramentoProposta": None}
+    sem_prazo_velho = {"dataPublicacaoPncp": "2026-11-01T09:00:00", "dataEncerramentoProposta": None}
+    sem_data = {"dataEncerramentoProposta": None}
+    editais = [aberto, encerrado, abertura_passada, abertura_hoje, sem_prazo_recente, sem_prazo_velho, sem_data]
+    assert b.filtrar_por_publicacao_recente(editais, agora=agora) == [aberto, abertura_hoje, sem_prazo_recente]
