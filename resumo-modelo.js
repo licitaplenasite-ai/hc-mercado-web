@@ -96,6 +96,21 @@ const CAMPOS = {
     const t = util(valor);
     return sigilo && (!t || Number(t) === 0) ? "Sigiloso" : moeda(t);
   }
+  // "R$ 107.132,50" ou "107132.5" -> 107132.5; sem número legível -> NaN.
+  function numeroDoValor(valor) {
+    const t = (/\d[\d.,]*\d|\d/.exec(util(valor)) || [""])[0];
+    const br = /,\d{1,2}$/.test(t) || /^\d{1,3}(?:\.\d{3})+$/.test(t);
+    return t ? Number(br ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "")) : NaN;
+  }
+  // Dispensas costumam trazer o valor só nos metadados do PNCP, não no PDF; a leitura do
+  // edital ganha quando existe, e o valor oficial nunca some nem passa por texto do edital.
+  function valorGlobal(lido, edital, sigilo) {
+    const oficial = [edital.valorTotalEstimado, edital.valor].map(v => typeof v === "number" ? v : numeroDoValor(v)).find(v => v > 0);
+    const origem = edital.fonte ? "no portal de origem" : "no PNCP";
+    if (!util(lido)) return oficial ? `${moeda(String(oficial))} (valor estimado informado ${origem})` : valorEstimado("", sigilo);
+    const texto = valorEstimado(lido, sigilo);
+    return oficial && numeroDoValor(lido) !== oficial ? `${texto} (${origem}: ${moeda(String(oficial))})` : texto;
+  }
   function linhaItem(item, i) {
     const quantidade = [item.quantidade, item.unidade].filter(v => v != null && v !== "").join(" ");
     const unitario = !item.orcamentoSigiloso && Number(item.valorUnitarioEstimado) > 0 ? `${moeda(String(item.valorUnitarioEstimado))} un.` : "";
@@ -198,7 +213,7 @@ const CAMPOS = {
   function preparar(resumo, edital) {
     const est = {
       ...resumo,
-      identificacao: { ...resumo.identificacao, numero: numeroLicitacao(resumo, edital), objeto: util(resumo.identificacao?.objeto) || util(edital.objeto), modalidade: util(resumo.identificacao?.modalidade) || util(edital.modalidade) },
+      identificacao: { ...resumo.identificacao, numero: numeroLicitacao(resumo, edital), objeto: util(resumo.identificacao?.objeto) || util(edital.objeto), modalidade: util(resumo.identificacao?.modalidade) || util(edital.modalidade) || util(edital.modalidadeNome) },
       orgao: { ...resumo.orgao, nome: util(resumo.orgao?.nome) || util(edital.orgao) },
       dadosOficiais: { ...resumo.dadosOficiais, publicacao: util(resumo.dadosOficiais?.publicacao) || util(edital.publicacao), inicioRecebimento: util(resumo.dadosOficiais?.inicioRecebimento) || util(edital.inicioRecebimento), prazoFinal: util(resumo.dadosOficiais?.prazoFinal) || util(edital.encerramento) },
     };
@@ -207,7 +222,7 @@ const CAMPOS = {
     // A leitura do edital pela IA costuma trazer mais detalhe (ex.: percentual da cota),
     // então o dado do PNCP só preenche o que ela deixou vazio.
     est.detalhes = { ...est.detalhes,
-      valorEstimado: valorEstimado(util(est.detalhes?.valorEstimado) || util(edital.valor), pncp.sigilo),
+      valorEstimado: valorGlobal(est.detalhes?.valorEstimado, edital, pncp.sigilo),
       preferenciaMeEpp: util(est.detalhes?.preferenciaMeEpp) || pncp.preferenciaMeEpp,
       margemPreferencia: util(est.detalhes?.margemPreferencia) || pncp.margemPreferencia,
       criterioJulgamento: util(est.detalhes?.criterioJulgamento) || pncp.criterioUnico,

@@ -32,7 +32,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
 <script src="fetch-sessao.js"></script>
-<script src="resumo-modelo.js?v=d3ae47f64437"></script>
+<script src="resumo-modelo.js?v=4ae15db2333a"></script>
 <script src="resumo-email.js?v=bac81f5d9b2d"></script>
 <script src="capag.js?v=167fac74e421"></script>
 <script src="defesa-licitante.js?v=0fc91f5a970b"></script>
@@ -3972,6 +3972,8 @@
       objeto: e.objeto, orgao: e.orgao, municipio: e.municipio, uf: e.uf, numeroControlePNCP: e.numeroControlePNCP,
       modalidade: e.modalidade, modoDisputa: e.modoDisputa, criterioJulgamento: e.criterioJulgamento, regimeExecucao: e.regimeExecucao,
       valor: e.valor, encerramento: e.encerramento, inicioRecebimento: e.inicioRecebimento, publicacao: e.publicacao,
+      // O card do PNCP traz o valor e a modalidade com estes nomes; sem eles o e-mail dizia "não informado".
+      valorTotalEstimado: e.valorTotalEstimado, modalidadeNome: e.modalidadeNome, fonte: e.fonte,
     } : null;
   }
 

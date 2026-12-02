@@ -80,3 +80,33 @@ test("pregão presencial entra nos pontos de atenção com a justificativa", () 
   assert.deepEqual(campo(secao(r, "Análise crítica"), "Pontos de atenção (dados oficiais do PNCP)"),
     ["Disputa presencial: Internet indisponível no município."]);
 });
+
+// Caso real: Dispensa 4/2026 do CRECI-RR (44838143000142-1-000003/2026). O card mostra
+// valorTotalEstimado do PNCP (R$ 107.132,50), mas o PDF não traz o valor global.
+const CRECI_RR = { orgao: "CONSELHO REG.DE CORRETORES DE IMOVEIS EST.RR", municipio: "Boa Vista", uf: "RR",
+  modalidadeNome: "Dispensa", encerramento: "2026-12-03T09:00:00", numeroControlePNCP: "44838143000142-1-000003/2026", valorTotalEstimado: 107132.5 };
+
+test("valor só no PNCP (PDF sem valor) aparece rotulado na ficha e no cartão", () => {
+  const ficha = modelo.montarFicha({ detalhes: { valorEstimado: "Não informado" } }, CRECI_RR);
+  assert.match(ficha.cartoes.valor, /^R\$\s107\.132,50 \(valor estimado informado no PNCP\)$/);
+  assert.equal(campo(ficha.secoes.find((s) => s.id === "detalhes").campos, "Valor estimado / orçamento"), ficha.cartoes.valor);
+  assert.equal(ficha.cartoes.modalidade, "Dispensa");
+  assert.match(modelo.montar({}, CRECI_RR).cards[0][1], /107\.132,50 \(valor estimado informado no PNCP\)/);
+});
+
+test("valor do edital ganha; PNCP diferente é citado e igual não se repete", () => {
+  const diferente = modelo.montarFicha({ detalhes: { valorEstimado: "R$ 110.000,00 [Edital, item 3.1]" } }, CRECI_RR);
+  assert.match(diferente.cartoes.valor, /^R\$ 110\.000,00 \[Edital, item 3\.1\] \(no PNCP: R\$\s107\.132,50\)$/);
+  const igual = modelo.montarFicha({ detalhes: { valorEstimado: "R$ 107.132,50" } }, CRECI_RR);
+  assert.equal(igual.cartoes.valor, "R$ 107.132,50");
+});
+
+test("sem valor no edital nem no PNCP continua não informado, sem inventar", () => {
+  const ficha = modelo.montarFicha({}, { ...CRECI_RR, valorTotalEstimado: null });
+  assert.equal(ficha.cartoes.valor, "Valor global não informado no edital");
+});
+
+test("fonte fora do PNCP rotula o valor pelo portal de origem", () => {
+  const ficha = modelo.montarFicha({}, { fonte: "bll", valor: 5000 });
+  assert.match(ficha.cartoes.valor, /5\.000,00 \(valor estimado informado no portal de origem\)$/);
+});
