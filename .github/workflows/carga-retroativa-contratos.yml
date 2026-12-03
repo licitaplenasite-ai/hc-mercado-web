@@ -30,8 +30,8 @@ jobs:
     # Limite + 10 min (expressões do Actions não somam; o mapa cobre as opções do disparo manual).
     timeout-minutes: ${{ fromJSON('{"20":30,"40":50,"60":70,"90":100,"120":130}')[inputs.limite_minutos || '40'] }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v6
         with:
           node-version: "20"
       - name: Carregar contratos retroativos
