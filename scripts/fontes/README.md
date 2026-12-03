@@ -160,3 +160,20 @@ Cloudflare Workers e Netlify Functions não resolvem: saem por IPs de borda sem 
 `itaipu` não é bloqueio de país (o Mural abre dos EUA). Na 1ª rodada o webservice devolveu HTML no lugar do JSON;
 o adaptador agora abre o Mural antes (cookies de idioma e sessão, como o navegador) e pede JSON como o jQuery da
 página. Se voltar a falhar, a mensagem traz o título da página recebida ("Erro" = exceção no portal).
+
+## Portais avaliados e ainda fora (03/12/2026)
+
+| Portal | Situação | Motivo / próximo passo |
+|---|---|---|
+| BEC-SP pregão (`bec_pregao_UI/OC/pesquisa_publica.aspx`) | fora | a pesquisa pública exige captcha: não coletar |
+| BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | a fazer | robots.txt só proíbe `/bec_pregao_ui/Ajax/`; sem captcha, mas é formulário ASP.NET com `__VIEWSTATE` cifrado (postback). Adaptador próprio, 3 a 4 dias |
+| Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
+| Compras MG | fora | o robots.txt proíbe tudo |
+
+Diários de associações (`coletar_diarios_municipais.js` + AAM + DOM/SC): 16 UFs com diário ativo — AL, AM, CE, GO,
+MG, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. Em diariomunicipal.com.br, amm-mt (MT), appm (PI), ms (MS),
+sergipe (SE), bahia e amurc (BA) seguem sem nenhum pregão de 01/11 a 03/12/2026 (conferido em 03/12): as
+associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda sem adaptador:
+`amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
+robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
+único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
