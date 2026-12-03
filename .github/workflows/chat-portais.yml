@@ -21,12 +21,17 @@ on:
         description: "Por quantos minutos vigiar (máximo 350, o job do GitHub tem 6 h)"
         required: false
         default: "350"
+      compra:
+        description: "Só teste: chave de 17 dígitos de uma compra do Compras.gov para ler o chat uma vez e imprimir (vazio = vigia normal)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   vigia:
+    if: inputs.compra == ''
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -90,7 +95,9 @@ jobs:
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
           MINUTOS: ${{ inputs.minutos }}
-        run: node scripts/chat_comprasgov_serpro.js --vigia "$MINUTOS"
+          COMPRA: ${{ inputs.compra }}
+        run: |
+          if [[ "$COMPRA" =~ ^[0-9]{17}$ ]]; then node scripts/chat_comprasgov_serpro.js "$COMPRA"; else node scripts/chat_comprasgov_serpro.js --vigia "$MINUTOS"; fi
       - name: Avisar que o vigia do Compras.gov caiu
         if: failure() || cancelled()
         env:
