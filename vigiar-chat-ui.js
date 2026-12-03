@@ -1,0 +1,156 @@
+/* global module, localStorage, Notification */
+// "🔔 Vigiar chat do pregoeiro" no dossiê de processos.html (plano: _historico/plano-ativar-chat-simples-20261203.md).
+// Um clique grava operacao_processos.chat_vigiar (supabase/chat_vigia_auto_20261203.sql). Daí o banco liga o vigia sozinho
+// uns 10 min antes da sessão (pg_cron), sem ninguém abrir o GitHub. A janela pequena só pergunta o que falta: a data
+// da sessão (sem ela o banco não sabe quando ligar) e o link do portal (sem ele o robô não sabe onde ler).
+// Selo: "nuvem" (Compras.gov pelo Serpro, Portal de Compras Públicas, Compras RJ) ou "precisa da extensão" (demais
+// portais, que exigem captcha: só o computador ligado com a extensão lê). Convite ao aviso no celular: 1 vez por aparelho,
+// pela gaveta que já existe (avisos-celular.js). Texto do banco entra por textContent.
+(function (raiz) {
+  'use strict';
+  const CONVITE = 'lp-vigia-convite-celular';
+
+  // Mesma regra dos robôs (scripts/chat_portais.js inicioDaSessao): a mais tarde entre o PNCP e a data do CRM.
+  function sessaoDe(processo, monitor) {
+    const t = [processo?.data_sessao, monitor?.encerramento_propostas].map((d) => Date.parse(d || '')).filter(Number.isFinite);
+    return t.length ? new Date(Math.max(...t)).toISOString() : null;
+  }
+
+  // Onde o chat deste processo é lido. Espelha fonteDoLink (chat_portais.js), linkRj (chat_portais_rj.js) e o id_compra
+  // do monitor (chat_comprasgov_serpro.js).
+  function portalDe(processo, monitor) {
+    let u = null;
+    try { u = new URL(String(processo?.url_origem || monitor?.link_portal || '').trim()); } catch { /* sem link */ }
+    const h = u && /^https?:$/.test(u.protocol) ? u.hostname.toLowerCase() : '';
+    if (/^\d{17}$/.test(monitor?.id_compra || '') || /(^|\.)(compras\.gov\.br|comprasnet\.gov\.br|cnetmobile\.estaleiro\.serpro\.gov\.br)$/.test(h)
+      || (!h && /compras\.?gov|comprasnet/i.test(processo?.sistema || ''))) return { portal: 'Compras.gov', nuvem: true, link: true };
+    if (h === 'www.portaldecompraspublicas.com.br' && /^\/processos\//.test(u.pathname)) return { portal: 'Portal de Compras Públicas', nuvem: true, link: true };
+    if (/^(www\.)?compras\.rj\.gov\.br$/.test(h)) return { portal: 'Compras RJ', nuvem: true, link: true };
+    if (h) return { portal: h.replace(/^www\./, ''), nuvem: false, link: true };
+    return { portal: processo?.sistema || null, nuvem: false, link: false };
+  }
+
+  // O que a janela precisa perguntar (no máximo 2 campos).
+  const faltando = (processo, monitor) => ({ data: !sessaoDe(processo, monitor), link: !portalDe(processo, monitor).link });
+
+  function dataHora(v) {
+    const d = v ? new Date(v) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) : '';
+  }
+
+  // Textos do selo (puros: testados em vigiar-chat-ui.test.js).
+  function selo(processo, monitor) {
+    if (!processo?.chat_vigiar) return null;
+    const sessao = sessaoDe(processo, monitor), p = portalDe(processo, monitor);
+    return {
+      titulo: sessao ? `🔔 Vigia marcado: liga sozinho uns 10 min antes da sessão (${dataHora(sessao)}, horário de Brasília)` : '🔔 Vigia marcado: falta a data da sessão',
+      nuvem: p.nuvem,
+      fonte: p.nuvem ? `Nuvem: ${p.portal} é lido pelo LicitaPlena, sem precisar do seu computador ligado.`
+        : `Precisa da extensão: ${p.portal ? `neste portal (${p.portal})` : 'neste portal'} o chat só é lido com o computador ligado e a extensão do LicitaPlena aberta no pregão.`,
+    };
+  }
+
+  function el(doc, tag, classe, texto) {
+    const e = doc.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+
+  // Janela com só o que falta. Devolve { data_sessao?, url_origem? } ou null (cancelou).
+  function perguntar(doc, falta) {
+    return new Promise((resolver) => {
+      const d = el(doc, 'dialog', 'lp-vigia-janela');
+      const f = el(doc, 'form');
+      f.method = 'dialog';
+      f.append(el(doc, 'h2', '', 'Vigiar chat do pregoeiro'), el(doc, 'p', 'nota', 'Só falta isto para o vigia ligar sozinho na hora da sessão.'));
+      const campo = (rotulo, attrs) => { const l = el(doc, 'label', '', rotulo); const i = Object.assign(doc.createElement('input'), attrs); i.required = true; l.append(i); f.append(l); return i; };
+      const data = falta.data ? campo('Quando é a sessão? (horário de Brasília)', { type: 'datetime-local', name: 'data_sessao' }) : null;
+      const link = falta.link ? campo('Cole o link do pregão no portal', { type: 'url', name: 'url_origem', placeholder: 'https://…' }) : null;
+      const acoes = el(doc, 'div', 'acoes-dossie');
+      const cancelar = el(doc, 'button', 'btn', 'Cancelar'); cancelar.type = 'button'; cancelar.value = 'cancelar';
+      const salvar = el(doc, 'button', 'btn primario', 'Salvar'); salvar.type = 'submit';
+      acoes.append(cancelar, salvar);
+      f.append(acoes);
+      d.append(f);
+      let resposta = null;
+      cancelar.addEventListener('click', () => d.close());
+      f.addEventListener('submit', () => {
+        resposta = {};
+        // O navegador está no horário de Brasília (como o formulário do processo): new Date lê a hora local.
+        if (data) resposta.data_sessao = new Date(data.value).toISOString();
+        if (link) resposta.url_origem = link.value.trim();
+      });
+      d.addEventListener('close', () => { d.remove(); resolver(resposta); });
+      doc.body.append(d);
+      d.showModal();
+    });
+  }
+
+  // Convite ao aviso no celular: só 1 vez por aparelho e só se este aparelho ainda não deu permissão.
+  function convidarCelular({ armazenamento = localStorage, permissao = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+    gaveta = raiz.LicitaPlenaCelular, confirmar = (t) => raiz.confirm(t) } = {}) {
+    try {
+      if (permissao === 'granted' || !gaveta || armazenamento.getItem(CONVITE)) return false;
+      armazenamento.setItem(CONVITE, String(Date.now()));
+    } catch { return false; }
+    if (!confirmar('Quer o aviso no celular quando o pregoeiro escrever?')) return false;
+    gaveta.abrir();
+    return true;
+  }
+
+  // Liga o dossiê: botão + selo dentro de alvo. recarregar() relê os processos da página depois de gravar.
+  async function montar({ sb, alvo, processo, aviso, recarregar, linkSeguro = (x) => x }) {
+    const doc = alvo.ownerDocument;
+    let monitor = null;
+    try {
+      const r = await sb.from('operacao_monitor_processos').select('id_compra,link_portal,encerramento_propostas').eq('processo_id', processo.id).maybeSingle();
+      monitor = r.error ? null : r.data;
+    } catch { /* sem monitor: usa só o processo */ }
+    const desenhar = () => {
+      const caixa = el(doc, 'div', 'card lp-vigia');
+      const botao = el(doc, 'button', processo.chat_vigiar ? 'btn' : 'btn primario', processo.chat_vigiar ? 'Parar de vigiar' : '🔔 Vigiar chat do pregoeiro');
+      botao.type = 'button';
+      botao.dataset.vigiarChat = processo.id;
+      caixa.append(botao);
+      const s = selo(processo, monitor);
+      if (s) {
+        caixa.append(el(doc, 'p', '', s.titulo));
+        const fonte = el(doc, 'p', s.nuvem ? 'nota lp-vigia-nuvem' : 'nota lp-vigia-extensao', s.fonte);
+        if (!s.nuvem) { const a = el(doc, 'a', '', ' Instalar a extensão'); a.href = 'extensao.html'; fonte.append(a); }
+        caixa.append(fonte);
+      }
+      botao.addEventListener('click', alternar);
+      alvo.replaceChildren(caixa);
+    };
+    async function alternar() {
+      const ligar = !processo.chat_vigiar;
+      const patch = { chat_vigiar: ligar };
+      if (ligar) {
+        const falta = faltando(processo, monitor);
+        if (falta.data || falta.link) {
+          const r = await perguntar(doc, falta);
+          if (!r) return;
+          if (r.url_origem) {
+            const seguro = linkSeguro(r.url_origem);
+            if (!seguro) { aviso('Esse link não parece o endereço do pregão no portal (cole o endereço completo, começando com https://).', 'erro'); return; }
+            r.url_origem = seguro;
+          }
+          Object.assign(patch, r);
+        }
+      }
+      const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
+      if (error) { aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}: ${error.message}`, 'erro'); return; }
+      Object.assign(processo, patch);
+      desenhar();
+      aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão.' : 'Vigia desligado para este processo.', 'info');
+      if (ligar) convidarCelular();
+      if (typeof recarregar === 'function') void recarregar();
+    }
+    desenhar();
+  }
+
+  const api = { sessaoDe, portalDe, faltando, selo, convidarCelular, montar };
+  raiz.LicitaVigiarChat = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

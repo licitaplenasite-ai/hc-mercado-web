@@ -174,15 +174,16 @@ function criarLeitor({ fetchImpl = (...a) => fetch(...a), esperar = (ms) => new 
     if (falta > 0) await esperar(falta);
     ultimo = agora();
     porUrl.set(url, ultimo);
-    const { hostname, pathname } = new URL(url);
+    const { hostname } = new URL(url);
     let r;
     try {
       r = await fetchImpl(url, { headers: { "User-Agent": UA, Accept: "text/html,application/json,text/plain" }, redirect: "manual", signal: globalThis.AbortSignal.timeout(20000) });
     } catch (erro) {
-      console.log(`[chat-portais] ${hostname}${pathname} sem resposta: ${String(erro?.message || erro).slice(0, 120)}`);
+      console.log(`[chat-portais] ${hostname} sem resposta: ${String(erro?.message || erro).slice(0, 120)}`);
       throw erro;
     }
-    console.log(`[chat-portais] ${hostname}${pathname} HTTP ${r.status}`);
+    // Repositório público: o log do Actions é aberto. Só o domínio e o status, nunca o caminho (link do processo, CNPJ).
+    console.log(`[chat-portais] ${hostname} HTTP ${r.status}`);
     if (r.status === 429 || r.status >= 500) throw new Error(`${hostname} HTTP ${r.status} (pausa até a próxima rodada)`);
     if (!r.ok) throw new Error(`${hostname} HTTP ${r.status}`);
     const t = await r.text();
@@ -212,16 +213,37 @@ async function cadastrarLinksPcp(rest, agora = Date.now()) {
   return linhas.length;
 }
 
-// Linhas do monitor que a rodada lê: sessão na janela; no vigia, também as sem data (só link do PCP, ou PNCP ainda
-// não conferido pelo monitor).
+// Início da sessão = a data mais tarde entre a do PNCP (encerramento_propostas) e a digitada no CRM (data_sessao).
+// Na Concorrência o PNCP traz o fim das propostas, dias antes da sessão (TRE-AM: 27/11 no PNCP, sessão em 03/12).
+function inicioDaSessao(encerramento, dataSessao) {
+  const t = [encerramento, dataSessao].map((d) => Date.parse(d || "")).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : NaN;
+}
+
+// Processos com a sessão do CRM (data_sessao) na janela: entram no robô mesmo com a data do PNCP fora dela.
+async function idsComSessaoNoCrm(rest, ate, desde) {
+  return (await (await rest(`operacao_processos?status=not.in.(${STATUS_FORA})&data_sessao=lte.${ate}&data_sessao=gte.${desde}&select=id&limit=500`)).json())
+    .map((p) => p.id);
+}
+// Trecho do filtro "or" do monitor para esses processos ("" se não houver nenhum).
+const trechoDosIds = (ids) => (ids.length ? `,processo_id.in.(${ids.join(",")})` : "");
+
+// Linhas do monitor que a rodada lê: sessão (PNCP ou CRM, a mais tarde) na janela; no vigia, também as sem data
+// nenhuma (só link do PCP, ou PNCP ainda não conferido pelo monitor).
 async function selecionar(rest, inicio, vigia) {
   const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
-  const filtro = vigia ? `or=(encerramento_propostas.is.null,and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde}))`
-    : `encerramento_propostas=lte.${ate}&encerramento_propostas=gte.${desde}`;
-  const monitor = await (await rest(`operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal&${filtro}&limit=2000`)).json();
-  if (!monitor.length) return { monitor, procs: [] };
-  const procs = await (await rest(`operacao_processos?id=in.(${monitor.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
-    "&select=id,url_origem,criado_por,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();
+  const filtro = `or=(${vigia ? "encerramento_propostas.is.null," : ""}and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})` +
+    `${trechoDosIds(await idsComSessaoNoCrm(rest, ate, desde))})`;
+  const candidatos = await (await rest(`operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal,encerramento_propostas&${filtro}&limit=2000`)).json();
+  if (!candidatos.length) return { monitor: candidatos, procs: [] };
+  const procs = await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
+    "&select=id,url_origem,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();
+  const sessao = new Map(procs.map((p) => [p.id, p.data_sessao]));
+  // Sessão do CRM mais tarde que a janela (ainda não começou): fica de fora, mesmo com o PNCP dentro.
+  const monitor = candidatos.filter((l) => {
+    const t = inicioDaSessao(l.encerramento_propostas, sessao.get(l.processo_id));
+    return Number.isNaN(t) || (t <= inicio + ANTES_MS && t >= inicio - DEPOIS_MS); // sem data: o filtro do banco já decidiu
+  });
   return { monitor, procs };
 }
 
@@ -398,5 +420,5 @@ if (require.main === module) {
   tarefa.catch((e) => { console.error(`[chat-portais] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
+module.exports = { inicioDaSessao, idsComSessaoNoCrm, trechoDosIds, fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
   avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS };

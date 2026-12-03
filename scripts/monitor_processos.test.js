@@ -136,3 +136,18 @@ test("alerta: itens escolhidos filtram, citação sempre avisa, primeira verific
   assert.equal(m.comAlerta({ tipo: "situacao", detalhe: {} }, true, []), false);
   assert.equal(m.comAlerta({ tipo: "outro", detalhe: {} }, false, []), false);
 });
+
+test("data da sessão trocada à mão e mais tarde que a do PNCP não é sobrescrita", () => {
+  const pncpVelho = "2026-11-27T12:00:00.000Z", manual = "2026-12-03T18:00:00+00:00";
+  const antes = { encerramento: pncpVelho };
+  // Editada à mão (difere do último PNCP) e mais tarde: fica.
+  assert.equal(m.encerramentoAGravar({ encerramento_propostas: manual }, antes, { encerramento: pncpVelho }), manual);
+  // Igual ao último PNCP (não foi mexida): o PNCP novo vale, inclusive antecipação.
+  assert.equal(m.encerramentoAGravar({ encerramento_propostas: "2026-11-27T12:00:00+00:00" }, antes, { encerramento: "2026-11-25T12:00:00.000Z" }), "2026-11-25T12:00:00.000Z");
+  // Editada à mão, mas o PNCP passou a trazer data ainda mais tarde: o PNCP vale.
+  assert.equal(m.encerramentoAGravar({ encerramento_propostas: manual }, antes, { encerramento: "2026-12-10T12:00:00.000Z" }), "2026-12-10T12:00:00.000Z");
+  // Primeira leitura, sem data no monitor: PNCP.
+  assert.equal(m.encerramentoAGravar({}, undefined, { encerramento: pncpVelho }), pncpVelho);
+  // PNCP sem data: a manual fica.
+  assert.equal(m.encerramentoAGravar({ encerramento_propostas: manual }, antes, { encerramento: null }), manual);
+});

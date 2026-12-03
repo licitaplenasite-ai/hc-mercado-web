@@ -265,3 +265,49 @@ test("avisarQueParou: banco fora do ar não derruba o aviso (sem 2º 'parei' pel
     exec: (cmd, args) => execs.push(args[0]), env: { VAPID_CHAVE_PUBLICA: "p", VAPID_CHAVE_PRIVADA: "k" } });
   assert.deepEqual(execs, ["scripts/lembretes_licitacoes.py"], "o e-mail sai uma vez e a função não lança erro");
 });
+
+test("inicioDaSessao: a mais tarde entre PNCP e CRM; sem nenhuma, NaN", () => {
+  const { inicioDaSessao } = require("./chat_portais");
+  assert.equal(inicioDaSessao("2026-11-27T12:00:00Z", "2026-12-03T18:00:00Z"), Date.parse("2026-12-03T18:00:00Z"));
+  assert.equal(inicioDaSessao("2026-12-05T12:00:00Z", "2026-12-03T18:00:00Z"), Date.parse("2026-12-05T12:00:00Z"));
+  assert.equal(inicioDaSessao(null, "2026-12-03T18:00:00Z"), Date.parse("2026-12-03T18:00:00Z"));
+  assert.ok(Number.isNaN(inicioDaSessao(null, undefined)));
+});
+
+test("rodar: sessão do CRM na janela traz o processo; sessão do CRM no futuro tira; log sem link, CNPJ nem texto", async () => {
+  const caminhos = [], lidos = [];
+  const futuro = new Date(AGORA + 86400000).toISOString();
+  const rest = async (caminho, op = {}) => {
+    caminhos.push(caminho);
+    const corpo = caminho.includes("data_sessao=lte.") ? [{ id: "p1" }]
+      : caminho.startsWith("operacao_monitor_processos?select") ? [
+        { processo_id: "p1", organizacao_id: "o1", empresa_id: "e1", link_portal: LINK, encerramento_propostas: "2026-10-01T12:00:00Z" },
+        { processo_id: "p2", organizacao_id: "o2", empresa_id: "e2", link_portal: `${LINK}0`, encerramento_propostas: new Date(AGORA).toISOString() }]
+        : caminho.startsWith("operacao_processos?id=in") ? [
+          { id: "p1", url_origem: null, data_sessao: new Date(AGORA - 600000).toISOString(), operacao_empresas: { cnpj: "12345678000195", razao_social: "Fornecedora Teste Ltda" } },
+          { id: "p2", url_origem: null, data_sessao: futuro, operacao_empresas: { cnpj: null } }]
+          : caminho.startsWith("operacao_monitor_mudancas") ? JSON.parse(op.body) : [];
+    return { json: async () => corpo };
+  };
+  const logs = [];
+  const original = console.log;
+  console.log = (...a) => logs.push(a.join(" "));
+  try {
+    await rodar({ rest, ler: async (u) => { lidos.push(u); return HTML; }, agora: () => AGORA });
+  } finally { console.log = original; }
+  assert.deepEqual(lidos, [LINK], "p1 (sessão do CRM agora) é lido; p2 (sessão do CRM amanhã) não");
+  assert.ok(caminhos.some((x) => x.includes(",processo_id.in.(p1))")));
+  const tudo = logs.join("\n");
+  assert.ok(!tudo.includes("/processos/") && !tudo.includes("12345678000195") && !tudo.includes("Fornecedora"), tudo);
+});
+
+test("leitor: o log mostra só o domínio e o status, nunca o caminho do processo", async () => {
+  const logs = [];
+  const original = console.log;
+  console.log = (...a) => logs.push(a.join(" "));
+  try {
+    const ler = criarLeitor({ fetchImpl: async () => ({ status: 200, ok: true, text: async () => "ok" }), esperar: async () => {} });
+    await ler(LINK);
+  } finally { console.log = original; }
+  assert.deepEqual(logs, ["[chat-portais] www.portaldecompraspublicas.com.br HTTP 200"]);
+});

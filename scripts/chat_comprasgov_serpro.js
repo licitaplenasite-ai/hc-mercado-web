@@ -27,7 +27,7 @@
 //   1000 entre chamadas), INTEGRA_COMPRAS_BASE (produção), LIMITE_MINUTOS_CHAT (2,5 por rodada).
 const { mudancasDoChat } = require("./monitor_processos");
 const { semCpf } = require("../netlify/functions/_cpf");
-const { nucleosDoNome, citaNome, vigiar, avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS } = require("./chat_portais");
+const { nucleosDoNome, citaNome, vigiar, avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS, inicioDaSessao, idsComSessaoNoCrm, trechoDosIds } = require("./chat_portais");
 
 const GATEWAY = "https://gateway.apiserpro.serpro.gov.br";
 const BASE = process.env.INTEGRA_COMPRAS_BASE || `${GATEWAY}/integra-compras/v1`;
@@ -73,7 +73,8 @@ function criarCliente({ key, secret, token: tokenFixo = null, base = BASE, fetch
     chamadas += 1;
     const r = await fetchImpl(`${base}${caminho}`, { headers: { Authorization: `Bearer ${await pegarToken()}`, Accept: "application/json" },
       redirect: "error", signal: globalThis.AbortSignal.timeout(30000) });
-    console.log(`${LOG} ${caminho.replace(/\?.*/, "")} HTTP ${r.status}`);
+    // Repositório público: o log do Actions é aberto. Nunca a chave da compra (identifica o pregão), só o serviço e o status.
+    console.log(`${LOG} ${caminho.includes("/diligencias") ? "diligências" : "chat"} HTTP ${r.status}`);
     if (r.status === 401 && !tentou401 && !tokenFixo) { token = null; return get(caminho, true); }
     if (r.status === 404) return { lista: [], paginas: 0 }; // compra sem mensagem no filtro (o Serpro cobra mesmo assim)
     if (r.status === 429 || r.status >= 500) throw Object.assign(new Error(`Serpro HTTP ${r.status} (pausa até a próxima volta)`), { pausa: true });
@@ -135,8 +136,9 @@ function mudancasDoSerpro(lidas, { idCompra, servico = "chat", cnpj = null, empr
 }
 
 // Linha do monitor está na janela da sessão? (estado = cursor da compra, com visto_em = quando chegou mensagem nova)
+// Sessão = a mais tarde entre o PNCP (encerramento_propostas) e o CRM (data_sessao, vindo de operacao_processos).
 function naJanela(l, cursor, agora) {
-  const inicio = Date.parse(l.encerramento_propostas || "");
+  const inicio = inicioDaSessao(l.encerramento_propostas, l.data_sessao);
   if (!Number.isFinite(inicio) || !/^\d{17}$/.test(l.id_compra || "") || !MODALIDADES.has(l.id_compra.slice(6, 8))) return false;
   if (ENCERRADA.test(l.situacao || "")) return false;
   if (agora < inicio - ANTES_MS || agora > inicio + DEPOIS_MS) return false;
@@ -171,14 +173,19 @@ async function rodar({ rest = require("./supabase_dados").restFetch, cliente, ag
   const estado = { ...estadoVazio(), ...((await lerEstado()) || {}) };
   estado.cursores ||= {};
   const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
+  const crm = await idsComSessaoNoCrm(rest, ate, desde);
   const monitor = await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,id_compra,situacao,encerramento_propostas,chat_lido_em" +
-    `&id_compra=not.is.null&encerramento_propostas=lte.${ate}&encerramento_propostas=gte.${desde}&order=chat_lido_em.asc.nullsfirst&limit=2000`)).json();
-  const janela = monitor.filter((l) => naJanela(l, estado.cursores[l.id_compra], inicio));
-  const procs = janela.length ? await (await rest(`operacao_processos?id=in.(${janela.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
-    "&select=id,criado_por,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json() : [];
+    `&id_compra=not.is.null&or=(and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})${trechoDosIds(crm)})&order=chat_lido_em.asc.nullsfirst&limit=2000`)).json();
+  // 1ª peneira só com o PNCP (ou sessão do CRM na janela); a 2ª, depois de ler data_sessao, decide de vez.
+  const doCrm = new Set(crm);
+  const candidatos = monitor.filter((l) => doCrm.has(l.processo_id) || naJanela(l, estado.cursores[l.id_compra], inicio));
+  const procs = candidatos.length ? await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
+    "&select=id,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json() : [];
   const porId = new Map(procs.map((p) => [p.id, p]));
+  const janela = candidatos.filter((l) => porId.has(l.processo_id)
+    && naJanela({ ...l, data_sessao: porId.get(l.processo_id).data_sessao }, estado.cursores[l.id_compra], inicio));
   const porCompra = new Map();
-  for (const l of janela.filter((x) => porId.has(x.processo_id))) porCompra.set(l.id_compra, [...(porCompra.get(l.id_compra) || []), l]);
+  for (const l of janela) porCompra.set(l.id_compra, [...(porCompra.get(l.id_compra) || []), l]);
   const { liberadas, barradas } = liberarNoMes(estado, [...porCompra.keys()], inicio, maxMes);
   const usados = Object.keys(estado.compras).length;
   console.log(`${LOG} mês ${estado.mes}: ${usados} compra(s) distinta(s) consultada(s) (teto ${maxMes})`);
@@ -248,6 +255,9 @@ async function usuariosVigiados(rest, agora = Date.now()) {
 
 const imprimir = (msgs) => console.log(JSON.stringify(msgs.filter((m) => m.tipoRemetente !== "1").slice(-15)
   .map((m) => ({ dataHora: m.dataHora, categoria: m.categoria, remetente: m.tipoRemetente, item: m.identificadorItem, texto: m.texto })), null, 2));
+// Teste pelo workflow (repositório público, log aberto): só contagens, nunca o texto das mensagens.
+const contar = (msgs) => console.log(`${LOG} ${msgs.length} mensagem(ns), ${msgs.filter((m) => m.tipoRemetente === "3").length} do pregoeiro, ` +
+  `${msgs.filter((m) => m.tipoRemetente === "0").length} do sistema`);
 
 if (require.main === module) {
   const [arg, valor] = process.argv.slice(2);
@@ -272,8 +282,9 @@ if (require.main === module) {
   } else if (/^\d{17}$/.test(arg || "")) {
     tarefa = (async () => {
       const cli = criarCliente(credenciais());
-      imprimir(await cli.mensagens(arg, "chat"));
-      imprimir(await cli.mensagens(arg, "diligencia"));
+      const mostrar = process.env.GITHUB_ACTIONS ? contar : imprimir;
+      mostrar(await cli.mensagens(arg, "chat"));
+      mostrar(await cli.mensagens(arg, "diligencia"));
     })();
   } else {
     tarefa = rodar({ cliente: criarCliente(credenciais()) });

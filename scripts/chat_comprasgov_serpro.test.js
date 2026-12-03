@@ -204,3 +204,40 @@ test("falha no meio da compra não avança o cursor salvo", async () => {
   assert.equal(c.falhas, 1);
   assert.equal(estado.cursores[id].chat, "2026-12-03T10:00:00");
 });
+
+// Regressão do teste ao vivo de 03/12 (TRE-AM, Concorrência): o PNCP trazia 27/11 (fim das propostas) e a sessão era
+// 03/12 15h, digitada em Processos. O vigia ignorava a compra até a data ser trocada à mão no monitor.
+test("sessão do CRM mais tarde que a do PNCP: a compra entra na janela e o log não mostra compra, CNPJ nem texto", async () => {
+  const S = require("./chat_comprasgov_serpro");
+  const agora = Date.parse("2026-12-03T15:05:00-03:00");
+  const id = "07000303003232026";
+  const caminhos = [];
+  const rest = async (url, op = {}) => {
+    caminhos.push(url);
+    return { json: async () => {
+      if (url.includes("data_sessao=lte.")) return [{ id: "p1" }];
+      if (url.startsWith("operacao_monitor_processos?select")) return [{ processo_id: "p1", organizacao_id: "o", empresa_id: "e", id_compra: id, situacao: "", encerramento_propostas: "2026-11-27T12:00:00+00:00" }];
+      if (url.startsWith("operacao_processos")) return [{ id: "p1", criado_por: "u", data_sessao: "2026-12-03T18:00:00+00:00", operacao_empresas: { cnpj: CNPJ, razao_social: "Tendencia Teste Ltda" } }];
+      if (url.startsWith("operacao_monitor_mudancas")) return JSON.parse(op.body);
+      return [];
+    } };
+  };
+  const cliente = { chamadas: 0, mensagens: async (c, servico) => (servico === "chat"
+    ? [{ chaveMensagem: "m1", tipoRemetente: "3", texto: `Segredo do pregão para ${CNPJ}`, dataHora: "2026-12-03 15:03:00.000" }] : []) };
+  const logs = [];
+  const original = console.log;
+  console.log = (...a) => logs.push(a.join(" "));
+  let c;
+  try {
+    c = await S.rodar({ rest, cliente, agora: () => agora, lerEstado: async () => null, salvarEstado: async () => {}, avisarTeto: async () => {} });
+  } finally { console.log = original; }
+  assert.equal(c.lidos, 1, "a sessão de hoje (CRM) vale mais que o 27/11 do PNCP");
+  assert.equal(c.novas, 1);
+  assert.ok(caminhos.some((u) => u.includes("processo_id.in.(p1)")), "o processo do CRM entra no filtro do monitor");
+  const tudo = logs.join("\n");
+  assert.ok(!tudo.includes(id) && !tudo.includes(CNPJ) && !tudo.includes("Segredo") && !tudo.includes("Tendencia"), tudo);
+
+  // Sem a sessão do CRM, a mesma compra (PNCP de 6 dias atrás, 72 h sem novidade) fica de fora.
+  assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-27T12:00:00+00:00" }, null, agora), false);
+  assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-27T12:00:00+00:00", data_sessao: "2026-12-03T18:00:00+00:00" }, null, agora), true);
+});

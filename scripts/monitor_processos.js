@@ -236,6 +236,15 @@ async function lerItens(leitor, p) {
   return todos;
 }
 
+// Data da sessão trocada à mão no monitor (difere do último valor lido do PNCP) e mais tarde que a do PNCP fica:
+// na Concorrência o PNCP traz o fim das propostas, dias antes da sessão (TRE-AM, 03/12/2026). Mudança real no PNCP
+// (a data nova difere da anterior) continua valendo quando a data à mão não é mais tarde.
+function encerramentoAGravar(linha, antes, atual) {
+  const manual = Date.parse(linha.encerramento_propostas || ""), pncp = Date.parse(atual.encerramento || "");
+  const editada = Number.isFinite(manual) && manual !== Date.parse(antes?.encerramento || "");
+  return editada && (!Number.isFinite(pncp) || manual > pncp) ? linha.encerramento_propostas : atual.encerramento;
+}
+
 // Um processo: devolve { patch, mudancas } sem gravar (testável com leitor e rest falsos).
 async function verificarProcesso(linha, { leitor, rest, agora }) {
   const retrato = linha.retrato || {};
@@ -274,7 +283,7 @@ async function verificarProcesso(linha, { leitor, rest, agora }) {
   }
   return {
     patch: { numero_controle_pncp: numero, id_compra: idCompra || null, situacao: atual.situacao, abertura_propostas: atual.abertura,
-      encerramento_propostas: atual.encerramento, retrato: novo, verificado_em: iso(agora), proximo_em: iso(agora + INTERVALO_MS - 5 * 60000), erro: null },
+      encerramento_propostas: encerramentoAGravar(linha, retrato.compra, atual), retrato: novo, verificado_em: iso(agora), proximo_em: iso(agora + INTERVALO_MS - 5 * 60000), erro: null },
     // Primeira verificação = histórico anterior ao monitor: entra sem alerta. "outro" nunca alerta.
     mudancas: mudancas.map((m) => ({ ...m, fonte: m.fonte || "pncp", alerta: comAlerta(m, inicial, linha.monitor_itens) })),
   };
@@ -317,7 +326,7 @@ async function rodar({ rest = restFetch, leitor = criarLeitor(), agora = Date.no
   const inicio = agora();
   const ativos = await cadastrarProcessos(rest);
   const vencidos = await (await rest(`operacao_monitor_processos?proximo_em=lte.${q(iso(agora()))}&order=proximo_em.asc&limit=500` +
-    "&select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,id_compra,retrato,verificado_em,criado_em")).json();
+    "&select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,id_compra,encerramento_propostas,retrato,verificado_em,criado_em")).json();
   const fila = await comContextoDaEmpresa(rest, vencidos.filter((l) => ativos.has(l.processo_id)).slice(0, lote));
   const contagem = { verificados: 0, mudancas: 0, falhas: 0 };
   for (const linha of fila) {
@@ -349,5 +358,5 @@ if (require.main === module) {
   rodar().catch((erro) => { console.error(`[monitor] ${curto(erro?.message || erro, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { rodar, verificarProcesso, referenciaDoProcesso, idCompraDoLink, partesPncp, classificarTexto, mudancasDoHistorico,
+module.exports = { rodar, verificarProcesso, encerramentoAGravar, referenciaDoProcesso, idCompraDoLink, partesPncp, classificarTexto, mudancasDoHistorico,
   mudancasDaCompra, retratoDaCompra, mudancasDosItens, retratoDosItens, mudancasDoChat, citaCnpj, comAlerta, criarLeitor, dataPncp };

@@ -96,7 +96,8 @@ async function rodarRj({ rest = require("./supabase_dados").restFetch, ler = cri
       }
     } catch (erro) {
       c.falhas += 1;
-      console.log(`[chat-rj] ${link} falhou: ${String(erro?.message || erro).slice(0, 200)}`);
+      // Log público (repositório aberto): nunca o link do processo.
+      console.log(`[chat-rj] 1 processo falhou: ${String(erro?.message || erro).slice(0, 200)}`);
     }
   }
   console.log(`[chat-rj] ${JSON.stringify({ ...c, usuarios: usuarios.length })}`);
