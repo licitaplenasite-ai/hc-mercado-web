@@ -182,3 +182,25 @@ test("sem as chaves do Serpro o robô avisa e sai sem erro", () => {
   const saida = execFileSync(process.execPath, [path.join(__dirname, "chat_comprasgov_serpro.js"), "--vigia", "1"], { env, encoding: "utf8" });
   assert.match(saida, /::warning::Integra Compras sem SERPRO_INTEGRA_COMPRAS_KEY/);
 });
+
+// Regressão do pente fino de 03/12: falha na diligência (429) depois de ler o chat não pode avançar o cursor do chat,
+// senão as mensagens entre o cursor antigo e a última somem na rodada seguinte.
+test("falha no meio da compra não avança o cursor salvo", async () => {
+  const S = require("./chat_comprasgov_serpro");
+  const agora = Date.parse("2026-12-03T14:00:00Z");
+  const id = "15800105000012026";
+  let estado = { mes: "2026-12", compras: { [id]: "x" }, cursores: { [id]: { chat: "2026-12-03T10:00:00", lido_em: "2026-12-03T13:55:00Z", visto_em: "2026-12-03T13:55:00Z" } } };
+  const rest = async (url) => ({ json: async () => {
+    if (url.startsWith("operacao_monitor_processos?select")) return [{ processo_id: "p1", organizacao_id: "o", empresa_id: "e", id_compra: id, situacao: "", encerramento_propostas: "2026-12-03T12:00:00Z" }];
+    if (url.startsWith("operacao_processos")) return [{ id: "p1", criado_por: "u", operacao_empresas: { cnpj: "11222333000181", razao_social: "X" } }];
+    return [];
+  } });
+  const cliente = { chamadas: 0, mensagens: async (c, servico) => {
+    if (servico === "chat") return [{ chaveMensagem: "m1", tipoRemetente: "3", texto: "Empresa X convocada", dataHora: "2026-12-03 10:55:00.000" }];
+    throw Object.assign(new Error("429"), { pausa: true });
+  } };
+  const c = await S.rodar({ rest, cliente, agora: () => agora, lerEstado: async () => estado,
+    salvarEstado: async (e) => { estado = JSON.parse(JSON.stringify(e)); }, avisarTeto: async () => {} });
+  assert.equal(c.falhas, 1);
+  assert.equal(estado.cursores[id].chat, "2026-12-03T10:00:00");
+});

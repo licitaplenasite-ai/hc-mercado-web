@@ -26,6 +26,7 @@
 //   log). Opcionais: INTEGRA_COMPRAS_MAX_MES (300), INTEGRA_COMPRAS_HORAS_APOS (72), PAUSA_INTEGRA_MS (2000, mínimo
 //   1000 entre chamadas), INTEGRA_COMPRAS_BASE (produção), LIMITE_MINUTOS_CHAT (2,5 por rodada).
 const { mudancasDoChat } = require("./monitor_processos");
+const { semCpf } = require("../netlify/functions/_cpf");
 const { nucleosDoNome, citaNome, vigiar, avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS } = require("./chat_portais");
 
 const GATEWAY = "https://gateway.apiserpro.serpro.gov.br";
@@ -114,7 +115,7 @@ function mudancasDoSerpro(lidas, { idCompra, servico = "chat", cnpj = null, empr
   const base = doOrgao.map((m) => ({
     chave: `sp:${m.chaveMensagem}`, numero_item: /^\d+$/.test(m.identificadorItem || "") ? Number(m.identificadorItem) : null,
     data_hora: null, tipo: m.categoria || null, fornecedor_chave: m.identificadorDestinatario || null,
-    texto: String(m.texto).replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, "***.***.***-**").replace(/\s+/g, " ").trim().slice(0, 4000),
+    texto: semCpf(m.texto).replace(/\s+/g, " ").trim().slice(0, 4000),
   }));
   return mudancasDoChat(base, cnpj).map((mud, i) => {
     const m = base[i], api = doOrgao[i];
@@ -192,7 +193,8 @@ async function rodar({ rest = require("./supabase_dados").restFetch, cliente, ag
   for (const id of liberadas) {
     if (agora() - inicio > LIMITE_MS) break;
     const linhas = porCompra.get(id);
-    const cursor = estado.cursores[id] || {};
+    // Cópia: o cursor só volta ao estado depois do POST; falha no meio não avança e não perde mensagem.
+    const cursor = { ...(estado.cursores[id] || {}) };
     try {
       const corpo = [];
       let chegou = false;
