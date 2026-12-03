@@ -41,13 +41,18 @@ function momentoDoLembrete(l) {
   return Date.UTC(dia.getUTCFullYear(), dia.getUTCMonth(), dia.getUTCDate() - (l.dias_antes || 0), l.hora_aviso ?? 8) + BRASILIA_MS;
 }
 
+const processoCurto = (p) => { const t = [curto(p.orgao, 40), p.numero && `nº ${curto(p.numero, 25)}`].filter(Boolean).join(" · "); return t ? ` — ${t}` : ""; };
+
 // Avisos de mudança no edital e mensagens do pregoeiro (o robô do monitor já grava as duas).
 function avisosDeMudancas(mudancas) {
   return mudancas.filter((m) => m.operacao_processos?.criado_por).map((m) => {
     const chat = m.tipo === "chat";
     return { usuario: m.operacao_processos.criado_por, chave: `mud:${m.id}`, tipo: chat ? "pregoeiro" : "edital",
-      titulo: chat ? "Mensagem do pregoeiro" : "Mudou algo no edital", tag: `proc:${m.processo_id}`,
-      corpo: `${curto(m.operacao_processos.objeto, 70)}: ${curto(m.resumo, 160)}`, url: linkProcesso(m.empresa_id, m.processo_id) };
+      // Órgão e nº do processo no título: com vários pregões abertos, o cliente sabe de qual é sem abrir.
+      titulo: `${chat ? "Mensagem do pregoeiro" : "Mudou algo no edital"}${processoCurto(m.operacao_processos)}`, tag: `proc:${m.processo_id}`,
+      corpo: `${curto(m.operacao_processos.objeto, 70)}: ${curto(m.resumo, 160)}`,
+      // Mensagem do pregoeiro abre direto o chat do processo (processos.html troca para a empresa certa).
+      url: chat ? `${SITE_URL}/processos.html?processo=${encodeURIComponent(m.processo_id || "")}&aba=chat` : linkProcesso(m.empresa_id, m.processo_id), processo_id: m.processo_id };
   });
 }
 
@@ -98,7 +103,7 @@ async function coletarAvisos(usuarios, agora) {
   const limiteDoc = new Date(agora - BRASILIA_MS + CERTIDAO_DIAS * 24 * HORA).toISOString().slice(0, 10);
   const desdeBoletim = new Date(agora - BOLETIM_MAX_HORAS * HORA).toISOString();
   const [mudancas, lembretes, prazos, membros, boletins] = await Promise.all([
-    ler(`operacao_monitor_mudancas?alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,criado_por)&operacao_processos.criado_por=in.${u}`),
+    ler(`operacao_monitor_mudancas?alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,orgao,numero,criado_por)&operacao_processos.criado_por=in.${u}`),
     ler(`lembretes?cliente_id=in.${u}&data_final_proposta=gt.${new Date(agora).toISOString()}&select=id,cliente_id,objeto_resumo,data_final_proposta,dias_antes,hora_aviso`),
     ler(`operacao_prazos_processo?concluido_em=is.null&vencimento=gt.${new Date(agora).toISOString()}&vencimento=lte.${ate}&limit=500&select=id,processo_id,titulo,vencimento,operacao_processos!operacao_prazos_processo_processo_id_fkey!inner(objeto,empresa_id,criado_por)&operacao_processos.criado_por=in.${u}`),
     ler(`operacao_membros?usuario_id=in.${u}&papel=in.(gestor,operador)&select=organizacao_id,usuario_id,empresa_id`),
@@ -122,7 +127,7 @@ async function entregar(aviso, aparelhos, vapid) {
   let entregues = 0;
   for (const ap of aparelhos) {
     try {
-      const status = await enviarPush(ap, { titulo: aviso.titulo, corpo: aviso.corpo, url: aviso.url, tag: aviso.tag }, vapid);
+      const status = await enviarPush(ap, { titulo: aviso.titulo, corpo: aviso.corpo, url: aviso.url, tag: aviso.tag, processo_id: aviso.processo_id }, vapid);
       if (status === 404 || status === 410) await restFetch(`avisos_celular_inscricoes?id=eq.${ap.id}`, { method: "DELETE" });
       else if (status >= 200 && status < 300) entregues++;
       else console.log(`Serviço de push respondeu HTTP ${status} (aparelho ${ap.id}).`);

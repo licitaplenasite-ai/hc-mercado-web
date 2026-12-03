@@ -71,10 +71,10 @@ async function main() {
 
     await passo('ativar avisos pela gaveta grava a inscrição', null, async () => {
       await p.click('#celular-btn');
-      await p.waitForSelector('#celular-corpo button.lp-primario:has-text("Ativar avisos")', { timeout: 20000 });
+      await p.waitForSelector('#celular-corpo [role=switch][data-situacao=pronto]', { timeout: 20000 });
       await p.locator('.lp-gaveta').screenshot({ path: path.join(PRINTS, 'pwa-1280-1-gaveta.png') });
-      await p.click('#celular-corpo button:has-text("Ativar avisos")');
-      await p.waitForSelector('#celular-corpo button:has-text("Desligar avisos")', { timeout: 30000 });
+      await p.click('#celular-corpo [role=switch]');
+      await p.waitForSelector('#celular-corpo [role=switch][aria-checked=true]', { timeout: 30000 });
       await p.locator('.lp-gaveta').screenshot({ path: path.join(PRINTS, 'pwa-1280-2-ativado.png') });
       const linhas = await servico('GET', `/rest/v1/avisos_celular_inscricoes?usuario_id=eq.${U.id}&select=endpoint,aparelho,criado_em`);
       exigir(linhas.length === 1, `esperava 1 inscrição, veio ${linhas.length}`);
@@ -123,7 +123,7 @@ async function main() {
           await p.waitForFunction(() => !/Carregando/.test(document.querySelector('#celular-corpo')?.innerText || 'Carregando'), null, { timeout: 20000 })
             .catch(async () => { throw new Error('gaveta presa: ' + (await p.innerText('body')).replace(/\s+/g, ' ').slice(-400) + ' | erros: ' + p.erros.slice(-5).join(' ; ')); });
           const txt = await p.innerText('#celular-corpo');
-          exigir(/Desligar avisos/.test(txt), 'gaveta sem o estado ligado: ' + txt.replace(/\s+/g, ' ').slice(0, 300));
+          exigir(/Ligado/.test(txt), 'gaveta sem o estado ligado: ' + txt.replace(/\s+/g, ' ').slice(0, 300));
           exigir(!(await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), 'rolagem horizontal');
           await p.screenshot({ path: path.join(PRINTS, `pwa-${largura}-4-${pagina.replace('.html', '')}-gaveta.png`) });
           await p.keyboard.press('Escape');
@@ -134,8 +134,8 @@ async function main() {
 
     await passo('desligar avisos apaga a inscrição', null, async () => {
       await p.click('#celular-btn');
-      await p.click('#celular-corpo button:has-text("Desligar avisos")');
-      await p.waitForSelector('#celular-corpo button:has-text("Ativar avisos")', { timeout: 20000 });
+      await p.click('#celular-corpo [role=switch]');
+      await p.waitForSelector('#celular-corpo [role=switch][aria-checked=false]', { timeout: 20000 });
       const linhas = await servico('GET', `/rest/v1/avisos_celular_inscricoes?usuario_id=eq.${U.id}&select=id`);
       exigir(linhas.length === 0, 'inscrição ficou no banco');
       return 'apagada';

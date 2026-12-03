@@ -106,10 +106,12 @@
     const caixa = document.createElement('div');
     caixa.id = 'topo-conta-menu'; caixa.className = 'topo-conta-menu'; caixa.hidden = true;
     acoes.append(conta);
-    topo.append(caixa);
+    // No <body>, não no topo (03/12, dono no iPhone: "fica bugado"): o backdrop-filter do topo (interno-premium.css) prende
+    // o position:fixed do menu ao topo e o z-index dele ao do topo (5 em processos), então a página e os modais cobriam o menu.
+    document.body.append(caixa);
     const celular = window.matchMedia('(max-width: 768px)');
     // Rótulo visível para os botões só de ícone; ordem pedida pelo dono: conta, ajuda, celular, tema, sino, Sair.
-    const ROTULOS = { 'btn-tema': 'Tema claro/escuro', tema: 'Tema claro/escuro', 'ajuda-btn': 'Ajuda', 'celular-btn': 'LicitaPlena no celular' };
+    const ROTULOS = { 'btn-tema': 'Tema claro/escuro', tema: 'Tema claro/escuro', 'ajuda-btn': 'Ajuda', 'celular-btn': 'Avisos neste celular' };
     const ORDEM = ['topo-conta', 'app-empresa', 'ajuda-btn', 'celular-btn', 'btn-tema', 'tema'];
     const posicao = (el) => { const i = ORDEM.findIndex((k) => el.id === k || el.classList.contains(k)); return i < 0 ? (/sair/i.test(el.className + el.id) ? 99 : 50) : i; };
     const rotular = (el) => {
@@ -143,7 +145,8 @@
     conta.addEventListener('click', (ev) => { ev.stopPropagation(); abrir(caixa.hidden); });
     // Clique num item faz a ação dele e fecha o menu; select da empresa ativa fica aberto para escolher.
     caixa.addEventListener('click', (ev) => { if (ev.target.closest('button, a')) abrir(false); });
-    document.addEventListener('click', (ev) => { if (!caixa.hidden && !caixa.contains(ev.target)) abrir(false); });
+    // pointerdown, não click: no iPhone o toque em área sem nada clicável não gera click no document e o menu ficava aberto.
+    document.addEventListener('pointerdown', (ev) => { if (!caixa.hidden && !caixa.contains(ev.target) && !conta.contains(ev.target)) abrir(false); });
     document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !caixa.hidden) { abrir(false); conta.focus(); } });
   }
 

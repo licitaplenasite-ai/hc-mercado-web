@@ -28,8 +28,12 @@ self.addEventListener("push", (e) => {
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || "/painel.html", self.location.origin).href;
-  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((abertas) => {
-    const aba = abertas.find((c) => c.url === url);
-    return aba ? aba.focus() : clients.openWindow(url);
+  // App já aberto (iPhone instalado): traz para frente e leva à página do aviso; sem janela, abre uma nova.
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (abertas) => {
+    const aba = abertas.find((c) => c.url === url) || abertas.find((c) => new URL(c.url).origin === self.location.origin);
+    if (!aba) return clients.openWindow(url);
+    const focada = await aba.focus().catch(() => aba);
+    if (focada.url === url) return focada;
+    return (focada.navigate ? focada.navigate(url) : Promise.reject()).catch(() => clients.openWindow(url));
   }));
 });

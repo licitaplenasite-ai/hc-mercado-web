@@ -83,7 +83,14 @@ test("mudanças: chat vira aviso do pregoeiro, o resto aviso do edital; sem dono
     { id: 3, processo_id: "p", empresa_id: "e", tipo: "data", resumo: "x", operacao_processos: { objeto: "y", criado_por: null } },
   ]);
   assert.deepEqual(avisos.map((a) => [a.tipo, a.chave]), [["pregoeiro", "mud:1"], ["edital", "mud:2"]]);
-  assert.match(avisos[0].url, /\/sistema\?empresa=e&processo=p$/);
+  assert.equal(avisos[0].url, "https://licitaplena.com.br/processos.html?processo=p&aba=chat");
+  assert.equal(avisos[0].processo_id, "p");
+  assert.match(avisos[1].url, /\/sistema\?empresa=e&processo=p$/);
+  assert.equal(avisos[0].titulo, "Mensagem do pregoeiro");
+  const [comOrgao] = av.avisosDeMudancas([{ id: 4, processo_id: "p", empresa_id: "e", tipo: "chat", resumo: "Enviem a proposta ajustada",
+    operacao_processos: { objeto: "Café", orgao: "Prefeitura de Manaus", numero: "90012/2026", criado_por: "u1" } }]);
+  assert.equal(comOrgao.titulo, "Mensagem do pregoeiro — Prefeitura de Manaus · nº 90012/2026");
+  assert.equal(comOrgao.corpo, "Café: Enviem a proposta ajustada");
 });
 
 test("certidão: avisa gestor da organização e operador só da própria empresa", () => {
