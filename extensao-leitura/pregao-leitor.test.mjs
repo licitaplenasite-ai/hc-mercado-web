@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { abrirDetalhesItem, enviarNaPagina, lerPaginaPregao } from './pregao-leitor.mjs';
+import { PLATAFORMAS, origensPlataforma } from './chat-plataformas.mjs';
 
 const fixture = nome => readFileSync(new URL(`./fixtures/${nome}`, import.meta.url), 'utf8');
 const BASE = 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra';
@@ -124,7 +125,7 @@ test('abrir detalhes para no captcha e só clica no que está fechado', async ()
 test('popup: só lê e grava (sem clicar/navegar) e lista o que falta abrir; manifesto sem site local; Compras.gov só opcional (reconexão do chat)', async () => {
   const manifesto = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
   const LP = ['https://licitaplena.com.br/*', 'https://www.licitaplena.com.br/*', 'https://licitaplena.pages.dev/*'];
-  assert.deepEqual(manifesto.optional_host_permissions, [...LP, 'https://cnetmobile.estaleiro.serpro.gov.br/*']);
+  assert.deepEqual(manifesto.optional_host_permissions, [...LP, 'https://cnetmobile.estaleiro.serpro.gov.br/*', ...Object.keys(PLATAFORMAS).flatMap(origensPlataforma)]);
   assert.doesNotMatch(readFileSync(new URL('./popup.html', import.meta.url), 'utf8'), /gravarAbrir|gravarPercorrer/);
   const { MODO_AUTOMATICO } = await import('./pregao-leitor.mjs');
   assert.equal(MODO_AUTOMATICO, false);

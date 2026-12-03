@@ -4,6 +4,8 @@
 // estruturaPagina é injetada na aba do portal (autocontida: executeScript serializa só o corpo); enviarDiagnosticoNaPagina
 // roda na aba do LicitaPlena já logada (mesma regra de enviarNaPagina). O servidor (extensao-diagnostico.js) filtra de novo.
 
+import { PLATAFORMAS } from './chat-plataformas.mjs';
+
 export const HOSTS_PORTAL = ['cnetmobile.estaleiro.serpro.gov.br', 'comprasnet.gov.br', 'www.comprasnet.gov.br'];
 // Permissão opcional do portal: só para o vigia do chat voltar sozinho depois que a página recarrega.
 export const PORTAL = 'https://cnetmobile.estaleiro.serpro.gov.br/*';
@@ -93,7 +95,9 @@ export async function enviarDiagnosticoNaPagina(diagnostico) {
 }
 
 // Origens do LicitaPlena no manifesto (a do portal, pedida só para reconectar o chat, não conta).
-export const origensLicitaPlena = manifest => (manifest?.optional_host_permissions || []).filter(o => !HOSTS_PORTAL.some(h => o.includes(`//${h}/`)));
+// Fora as origens dos portais: as do Compras.gov e as das outras plataformas do chat (chat-plataformas.mjs).
+const HOSTS_FORA_LP = [...HOSTS_PORTAL, ...Object.values(PLATAFORMAS).flatMap(p => p.hosts)];
+export const origensLicitaPlena = manifest => (manifest?.optional_host_permissions || []).filter(o => !HOSTS_FORA_LP.some(h => o.includes(`//${h}/`)));
 export const ehPortal = href => { try { const u = new URL(href); return HOSTS_PORTAL.includes(u.hostname); } catch { return false; } };
 
 export function resumoDiagnostico(d) {

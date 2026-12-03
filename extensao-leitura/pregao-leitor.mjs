@@ -289,7 +289,8 @@ export async function abrirDetalhesItem(pausaMinMs = 1200, pausaMaxMs = 2600) {
 
 // Roda NA ABA DO LICITAPLENA (mesma origem do site): usa a sessão que a página já tem e chama /api/pregao-gravado.
 // O token não sai daquela aba nem passa pelo popup ou pelo portal do governo.
-export async function enviarNaPagina(pregao) {
+// rota: '/api/pregao-gravado' (Compras.gov) ou '/api/chat-extensao' (chat das outras plataformas, chat-plataformas.mjs).
+export async function enviarNaPagina(pregao, rota = '/api/pregao-gravado') {
   let sessao = null;
   for (let i = 0; i < globalThis.localStorage.length && !sessao?.access_token; i++) {
     const k = globalThis.localStorage.key(i);
@@ -299,7 +300,8 @@ export async function enviarNaPagina(pregao) {
   if (!sessao?.access_token) return { ok: false, status: 401, erro: 'Entre no LicitaPlena nesta janela e tente de novo.' };
   if (sessao.expires_at && sessao.expires_at * 1000 < Date.now()) return { ok: false, status: 401, erro: 'A sessão do LicitaPlena expirou: recarregue a aba do LicitaPlena e tente de novo.' };
   try {
-    const r = await fetch('/api/pregao-gravado', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` }, body: JSON.stringify(pregao) });
+    if (!['/api/pregao-gravado', '/api/chat-extensao'].includes(rota)) return { ok: false, status: 0, erro: 'Rota inválida.' };
+    const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` }, body: JSON.stringify(pregao) });
     const corpo = await r.json().catch(() => ({}));
     return { ...corpo, ok: r.ok && corpo.ok === true, status: r.status };
   } catch {

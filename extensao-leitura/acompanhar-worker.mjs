@@ -6,6 +6,7 @@
 // no clique "Acompanhar"); sem ela, avisa "parei" como antes. Estado por aba em chrome.storage.session (o service worker
 // do MV3 dorme depois de 30 s; storage.session some quando o navegador fecha). Ver README.
 import { vigiarChat } from './acompanhar-chat.mjs';
+import { origensPlataforma, vigiarChatPlataforma } from './chat-plataformas.mjs';
 import { PORTAL, origensLicitaPlena } from './diagnostico.mjs';
 import { enviarNaPagina, lerPaginaPregao } from './pregao-leitor.mjs';
 
@@ -71,6 +72,24 @@ export function criarWorkerAcompanhar(chrome) {
     } catch { falha('Falha ao ler ou enviar. O alerta continua funcionando.'); }
   }
 
+  // Outras plataformas: manda só as mensagens novas do órgão (já lidas pelo vigia) para /api/chat-extensao, pela aba do
+  // LicitaPlena. O servidor liga ao processo do CRM que tem este link colado e dali sai o aviso no celular e no e-mail.
+  async function gravarChat(tabId, m) {
+    const falha = motivo => {
+      if (falhouGravar.has(tabId)) return;
+      falhouGravar.add(tabId);
+      avisar(tabId, { title: 'Não gravei no LicitaPlena', message: motivo, silent: true });
+    };
+    try {
+      const [lp] = await chrome.tabs.query({ url: origensLicitaPlena(chrome.runtime.getManifest()) });
+      if (!lp) return falha('Abra o LicitaPlena (logado) em outra aba.');
+      const corpo = { plataforma: m.plataforma, link: m.link, mensagens: m.itens.map(i => i.mensagem).filter(Boolean) };
+      const r = (await chrome.scripting.executeScript({ target: { tabId: lp.id, frameIds: [0] }, func: enviarNaPagina, args: [corpo, '/api/chat-extensao'] }))?.[0]?.result;
+      if (!r?.ok) falha(r?.erro || 'O LicitaPlena não aceitou a gravação.');
+      else if (!r.processos) falha('Cole o link desta página no processo do CRM para o aviso chegar no celular e no e-mail.');
+    } catch { falha('Falha ao enviar. O alerta no computador continua funcionando.'); }
+  }
+
   chrome.runtime.onMessage.addListener((m, remetente) => {
     const tabId = remetente?.tab?.id;
     if (remetente?.id !== chrome.runtime.id || tabId === undefined || !m || typeof m !== 'object') return;
@@ -78,7 +97,7 @@ export function criarWorkerAcompanhar(chrome) {
       falhouGravar.delete(tabId); badge(tabId, 'ON', '#188038');
       void lerAba(tabId).then(a => {
         const reconexao = a?.recarregando;
-        guardarAba(tabId, { compra: m.compra, som: !!m.som, gravar: !!m.gravar, empresaCnpj: m.empresaCnpj || '', empresaNome: m.empresaNome || '', recargas: a?.recargas || 0, ultimaRecarga: a?.ultimaRecarga || 0 });
+        guardarAba(tabId, { compra: m.compra, plataforma: m.plataforma || null, som: !!m.som, gravar: !!m.gravar, empresaCnpj: m.empresaCnpj || '', empresaNome: m.empresaNome || '', recargas: a?.recargas || 0, ultimaRecarga: a?.ultimaRecarga || 0 });
         if (reconexao && !m.jaNaTela) avisar(tabId, { title: 'Voltei a acompanhar, mas não vejo o chat', message: 'A página recarregou e o chat fechou. Abra de novo o chat do fornecedor/item na página.', requireInteraction: true, silent: !m.som });
       });
     }
@@ -87,7 +106,7 @@ export function criarWorkerAcompanhar(chrome) {
       const { importante, ...texto } = textoAlerta(m.itens);
       badge(tabId, String(Math.min(m.naoLidas || m.itens.length, 99)), importante ? '#d93025' : '#2255e0');
       avisar(tabId, { ...texto, silent: !m.som, requireInteraction: importante });
-      if (m.gravar) void gravar(tabId);
+      if (m.gravar) void (m.plataforma ? gravarChat(tabId, m) : gravar(tabId));
     } else if (m.tipo === 'parou') {
       if (m.motivo === 'voce') { badge(tabId, ''); void esquecerAba(tabId); return; }
       if (m.motivo === 'recarregou') { void marcarRecarga(tabId, m); return; }
@@ -103,7 +122,7 @@ export function criarWorkerAcompanhar(chrome) {
     const a = await lerAba(tabId);
     const agora = Date.now();
     const recargas = a && agora - a.ultimaRecarga < JANELA_RECARGAS_MS ? a.recargas : 0;
-    const pode = a && recargas < RECONECTAR_MAX && await chrome.permissions?.contains?.({ origins: [PORTAL] });
+    const pode = a && recargas < RECONECTAR_MAX && await chrome.permissions?.contains?.({ origins: a.plataforma ? origensPlataforma(a.plataforma) : [PORTAL] });
     if (!pode) return parou(tabId, 'recarregou', m.som);
     badge(tabId, '…', '#f29900');
     await guardarAba(tabId, { ...a, recarregando: agora, ultimaRecarga: agora, recargas: recargas + 1 });
@@ -114,7 +133,7 @@ export function criarWorkerAcompanhar(chrome) {
     if (!a?.recarregando) return;
     let r = null;
     try {
-      r = (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: vigiarChat,
+      r = (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: a.plataforma ? vigiarChatPlataforma : vigiarChat,
         args: [{ chave: a.compra, empresaCnpj: a.empresaCnpj, empresaNome: a.empresaNome, som: a.som, gravar: a.gravar, desde: a.recarregando }] }))?.[0]?.result;
     } catch { /* página de erro do navegador, sem permissão ou aba fechada */ }
     if (r?.status !== 'iniciado') parou(tabId, 'recarregou', a.som);
@@ -130,7 +149,7 @@ export function criarWorkerAcompanhar(chrome) {
     } catch { /* aba já fechada */ }
     chrome.notifications.clear(id);
   });
-  return { gravar, reconectar };
+  return { gravar, gravarChat, reconectar };
 }
 
 if (globalThis.chrome?.runtime?.onMessage && globalThis.chrome.notifications) criarWorkerAcompanhar(globalThis.chrome);

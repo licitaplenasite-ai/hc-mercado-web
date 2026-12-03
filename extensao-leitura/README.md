@@ -236,3 +236,14 @@ Só aparência: popup com a paleta A (marinho, royal, ciano de destaque), logo l
 ## Popup com topo marinho e atalhos (0.5.2, 24/11/2026)
 
 Só aparência: topo marinho de ponta a ponta com a logo branca e fio ciano (mesma assinatura do site e dos e-mails), atalhos para as cinco seções, botão "PARAR lances" logo abaixo do topo e grudado no alto ao rolar, com moldura da cor do fundo para o texto não aparecer por trás, e um giro pequeno nos botões enquanto a leitura/gravação está em andamento (respeita "reduzir movimento"). Sem mudança de permissões, ids ou lógica.
+
+## Chat do pregoeiro nas outras plataformas (03/12/2026, a homologar)
+
+`chat-plataformas.mjs` (`vigiarChatPlataforma`) faz o mesmo que o `vigiarChat` do Compras.gov na BLL, BNC, Licitações-e,
+Licitanet, Licitar Digital/AMM, BBMNET, Compras RJ, Compras MG, BEC SP, e-Compras AM e Petronect. Lê o **texto** da aba
+(`innerText`) procurando "data hora + papel do órgão + mensagem", porque a sala logada dessas plataformas nunca foi vista:
+licitante não tem papel fixo e nunca alerta. Os hosts oficiais ficam em `PLATAFORMAS` (exatos, sem curinga) e entram no
+manifesto só como permissão opcional, pedida no clique "Acompanhar" e só da plataforma da aba. Com "gravar", o worker manda
+as mensagens pela aba do LicitaPlena para `/api/chat-extensao` (`netlify/functions/chat-extensao.js`), que liga ao
+processo do CRM com aquele link. Status de cada uma: `STATUS` (todas "a homologar") e
+`_historico/chat-outras-plataformas-20261203.md`.

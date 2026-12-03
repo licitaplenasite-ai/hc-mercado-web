@@ -11,7 +11,10 @@ import AdmZip from 'adm-zip';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const FONTE = path.join(RAIZ, 'extensao-leitura');
 const PERMISSOES = new Set(['activeTab', 'scripting', 'notifications', 'storage']);
-const HOSTS_OPCIONAIS = new Set(['https://licitaplena.com.br/*', 'https://www.licitaplena.com.br/*', 'https://licitaplena.pages.dev/*', 'https://cnetmobile.estaleiro.serpro.gov.br/*']);
+import { PLATAFORMAS, origensPlataforma } from '../extensao-leitura/chat-plataformas.mjs';
+// Plataformas do chat (chat-plataformas.mjs): só os hosts oficiais exatos de PLATAFORMAS, nada além.
+const HOSTS_OPCIONAIS = new Set(['https://licitaplena.com.br/*', 'https://www.licitaplena.com.br/*', 'https://licitaplena.pages.dev/*', 'https://cnetmobile.estaleiro.serpro.gov.br/*',
+  ...Object.keys(PLATAFORMAS).flatMap(origensPlataforma)]);
 
 export function conferirManifesto(m) {
   const erros = [];
