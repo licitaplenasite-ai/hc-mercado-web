@@ -19,6 +19,7 @@
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos (nunca abaixo de 1000; um diário por vez; o workflow usa 2000)
 //   MAX_IA=60                  chamadas de IA por rodada
 //   RETENCAO_DIAS=90           publicação mais velha que isso sai da tabela (o workflow usa 15)
+//   MAX_PNCP_VINCULO=80        avisos novos procurados no PNCP por UF (lido pelo robô do AM)
 process.env.DIAS_DIARIO = process.env.DIAS_DIARIO || "2";
 process.env.LIMITE_MINUTOS = process.env.LIMITE_MINUTOS || "50";
 const am = require("./coletar_diarios_am");
@@ -89,6 +90,8 @@ async function umaUf(uf, diarios, { banco, lidos, ia }) {
   });
   // Aviso com abertura já passada não interessa a ninguém: nem entra (a retenção apaga os antigos).
   decisao.gravar = decisao.gravar.filter((l) => !l.encerramento || l.encerramento >= am.hojeIso());
+  // Mesma compra no PNCP: o aviso ganha itens, arquivos e o link do processo no portal (scripts/fontes/disputa.js).
+  decisao.gravar = await am.vincularAoPncp(decisao.gravar);
   console.log(`[${uf}] entrariam: ${decisao.gravar.length}; já no PNCP: ${decisao.jaNoPncp}; repetidas: ${decisao.repetidas}; saem: ${decisao.apagar.length}.`);
   if (!SIMULAR) {
     if (decisao.gravar.length) await banco.upsertEmLotes(TABELA, decisao.gravar, "chave", 100);

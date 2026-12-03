@@ -31,9 +31,11 @@
 //   MAX_IA=40                  teto de chamadas de IA por rodada
 //   GEMINI_MODELO=gemini-3.8-flash
 //   DOU_ARQUIVO=               zip ou XML do INLABS salvo localmente (teste sem conta; só com SIMULAR=1)
+//   MAX_PNCP_VINCULO=80        avisos procurados no PNCP por rodada (scripts/fontes/disputa.js#vincularLinhas)
 const { criarCliente, chaveFonte, paraLinha } = require("./fontes/comum");
 const T = require("./fontes/avisos_texto");
 const ext = require("./fontes/diario_extracao");
+const { aplicarDisputa, vincularLinhas } = require("./fontes/disputa");
 
 const ADAPTADORES = { dou: require("./fontes/dou"), qd: require("./fontes/querido_diario") };
 
@@ -47,6 +49,7 @@ const RETENCAO_DIAS = Number(process.env.RETENCAO_DIAS || 60);
 const JANELA_PNCP_DIAS = Number(process.env.JANELA_PNCP_DIAS || 180);
 const IA_EXTRAIR = process.env.IA_EXTRAIR === "1";
 const MAX_IA = Number(process.env.MAX_IA || 40);
+const MAX_PNCP_VINCULO = Number(process.env.MAX_PNCP_VINCULO || 80);
 // Modelo do projeto e reserva, como em scripts/gerar_dossies_gemini.js.
 const MODELOS_IA = [...new Set([process.env.GEMINI_MODELO || "gemini-3.8-flash", "gemini-3.7-flash"])];
 const TABELA = "oportunidades_abertas";
@@ -63,14 +66,16 @@ const diaBrasilia = (deslocamentoDias = 0) => new Date(Date.now() - 3 * 3600000 
 
 function linhaDoItem(fonte, item, chaves, anterior) {
   const base = paraLinha(fonte, item);
-  const dado = {
+  // Portal e link da disputa citados no aviso (o link do diário fica em dado.link); vínculo anterior ao PNCP fica.
+  const dado = aplicarDisputa({
     ...base.dado,
     fonte: fonte.rotulo,
     situacaoCompraNome: "Publicada em diário oficial",
     codigoUnidade: item.uasg || null,
     chavesProcesso: chaves,
     vistoNoDiarioEm: (anterior && anterior.vistoNoDiarioEm) || item.publicacao || null,
-  };
+    numeroControlePncpVinculado: (anterior && anterior.vinculado) || null,
+  }, item.trecho);
   return { ...base, dado };
 }
 
@@ -128,7 +133,7 @@ function decidir(fontes, pncp, anteriores, outrosDiarios = []) {
   const apagar = [];
   const vistoPrimeiro = [];
   for (const [chave, a] of anteriores) {
-    const noPncp = (a.chaves || []).map((k) => pncp.get(k)).find(Boolean);
+    const noPncp = [...(a.chaves || []), `controle:${a.vinculado}`].map((k) => pncp.get(k)).find(Boolean);
     if (noPncp) {
       apagar.push(chave);
       vistoPrimeiro.push({ chave, fonte: a.fonteId, vistoNoDiarioEm: a.vistoNoDiarioEm || null, numeroControlePNCP: noPncp.controle, publicacaoPncp: noPncp.publicacao || null });
@@ -156,6 +161,7 @@ async function indicePncp(banco, desdeIso) {
   const linhas = await paginas(banco, `${TABELA}?select=${encodeURIComponent(sel)}&numero_controle_pncp=not.is.null&publicacao=gte.${desdeIso}`);
   const indice = new Map();
   for (const l of linhas) {
+    indice.set(`controle:${l.numero_controle_pncp}`, { controle: l.numero_controle_pncp, publicacao: l.publicacao });
     for (const k of T.chavesDoProcesso({ uasg: l.uasg, uf: l.uf, municipio: l.mun, modalidade: l.mod, numero: l.num, ano: l.ano })) {
       indice.set(k, { controle: l.numero_controle_pncp, publicacao: l.publicacao });
     }
@@ -164,11 +170,11 @@ async function indicePncp(banco, desdeIso) {
 }
 
 async function linhasAnteriores(banco) {
-  const sel = "chave,chaves:dado->chavesProcesso,visto:dado->>vistoNoDiarioEm,fonteId:dado->>fonteId";
+  const sel = "chave,chaves:dado->chavesProcesso,visto:dado->>vistoNoDiarioEm,fonteId:dado->>fonteId,vinculado:dado->>numeroControlePncpVinculado";
   const mapa = new Map();
   for (const id of Object.keys(ADAPTADORES)) {
     for (const l of await paginas(banco, `${TABELA}?select=${encodeURIComponent(sel)}&chave=like.${encodeURIComponent(chaveFonte(id, "*"))}`)) {
-      mapa.set(l.chave, { chaves: Array.isArray(l.chaves) ? l.chaves : [], vistoNoDiarioEm: l.visto, fonteId: l.fonteId || id });
+      mapa.set(l.chave, { chaves: Array.isArray(l.chaves) ? l.chaves : [], vistoNoDiarioEm: l.visto, fonteId: l.fonteId || id, vinculado: l.vinculado || null });
     }
   }
   return mapa;
@@ -285,6 +291,10 @@ async function main() {
   }
 
   const decisao = decidir(coletadas, pncp, anteriores, outrosDiarios);
+  // Mesma compra no PNCP: itens, arquivos e link do processo no portal (scripts/fontes/disputa.js).
+  const vinculo = await vincularLinhas(decisao.linhas, { cliente: criarCliente({ intervaloMs: INTERVALO_MS }), max: MAX_PNCP_VINCULO, tempoRestanteMs });
+  decisao.linhas = vinculo.linhas;
+  console.log(`[pncp] avisos procurados no PNCP: ${vinculo.buscas}; ligados a uma compra: ${vinculo.ligadas}.`);
   for (const { fonte } of coletadas) {
     Object.assign(status.fontes[fonte.id], decisao.contagem[fonte.id]);
     console.log(`[${fonte.id}] ${JSON.stringify(status.fontes[fonte.id])}`);

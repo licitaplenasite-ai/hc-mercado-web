@@ -27,8 +27,10 @@
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos ao mesmo diário (nunca abaixo de 1000)
 //   MAX_IA=40                  chamadas de IA por rodada
 //   RETENCAO_DIAS=90           publicação mais velha que isso sai da tabela (aviso sem data de abertura)
+//   MAX_PNCP_VINCULO=80        avisos novos procurados no PNCP por rodada (scripts/fontes/disputa.js#vincularLinhas)
 const { criarCliente, paraLinha, chaveFonte, mascararCpf } = require("./fontes/comum");
 const ext = require("./fontes/diario_extracao");
+const { aplicarDisputa, vincularLinhas } = require("./fontes/disputa");
 
 const DIARIOS = {
   "diario-aam": { modulo: require("./fontes/diario_aam"), dias: 3, semPublicacaoEhFalha: true },
@@ -43,6 +45,7 @@ const SIMULAR = process.env.SIMULAR === "1";
 const LIMITE_MINUTOS = Number(process.env.LIMITE_MINUTOS || 12);
 const INTERVALO_MS = Math.max(1000, Number(process.env.INTERVALO_MS || 1000));
 const MAX_IA = Number(process.env.MAX_IA || 40);
+const MAX_PNCP_VINCULO = Number(process.env.MAX_PNCP_VINCULO || 80);
 const RETENCAO_DIAS = Number(process.env.RETENCAO_DIAS || 90);
 const MODELOS_IA = [...new Set([process.env.GEMINI_MODELO || "gemini-3.8-flash", "gemini-3.7-flash"])];
 const TABELA = "oportunidades_abertas";
@@ -107,15 +110,15 @@ function montarLinha(fonte, pub, campos) {
     linkOficial: pub.linkOficial,
   };
   const linha = paraLinha(fonte, item);
-  // O link principal é a publicação no diário (sempre existe e é oficial); o edital/portal citado vai à parte.
-  const dado = {
+  // O link principal é a publicação no diário (sempre existe e é oficial); o portal da disputa (link,
+  // usuarioNome, linkSistemaOrigem) sai de aplicarDisputa. Antes o linkSistemaOrigem caía na página do diário e o
+  // selo "Portal:" mostrava o nome do diário: "Acessar local da disputa" não levava ao portal (03/12/2026).
+  const dado = aplicarDisputa({
     ...linha.dado,
     fonte: fonte.rotulo,
     esferaId: pub.orgao.esfera,
     situacaoCompraNome: "Publicada no Diário Oficial",
-    usuarioNome: fonte.portal,
     link: pub.linkOficial,
-    linkSistemaOrigem: campos.urlDisputa || pub.linkOficial,
     linkEdital: campos.linkEdital || null,
     urlDisputa: campos.urlDisputa || null,
     linkEdicao: pub.linkEdicao || null,
@@ -128,7 +131,7 @@ function montarLinha(fonte, pub, campos) {
     extraidoPor: campos.extraidoPor,
     vistoPrimeiroNoDiario: true,
     vistoNoDiarioEm: hojeIso(),
-  };
+  }, pub.texto);
   return { ...linha, dado };
 }
 
@@ -145,7 +148,7 @@ async function lerPaginado(banco, caminho) {
 
 // Oportunidades do PNCP na UF (padrão AM), só os campos da comparação.
 async function lerPncpAm(banco, uf = "AM") {
-  const sel = "chave,objeto,publicacao,encerramento,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra";
+  const sel = "chave,controle:numero_controle_pncp,objeto,publicacao,encerramento,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra";
   const linhas = await lerPaginado(banco, `${TABELA}?select=${encodeURIComponent(sel)}&uf=eq.${uf}&numero_controle_pncp=not.is.null`);
   return linhas.map((l) => ({ ...l, abertura: l.encerramento }));
 }
@@ -196,9 +199,11 @@ function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
   let jaNoPncp = 0;
   let repetidas = 0;
 
-  // Linhas já gravadas que o PNCP passou a ter: saem (o PNCP traz itens, anexos e valor).
+  // Linhas já gravadas que o PNCP passou a ter: saem (o PNCP traz itens, anexos e valor). O aviso já ligado a uma
+  // compra do PNCP (dado.numeroControlePncpVinculado) sai quando essa compra entra na tabela.
+  const controles = new Map(pncp.filter((p) => p.controle).map((p) => [p.controle, p]));
   for (const g of gravadas) {
-    const p = noPncp.achar(paraComparar(g.dado));
+    const p = controles.get(g.dado.numeroControlePncpVinculado) || noPncp.achar(paraComparar(g.dado));
     if (!p) continue;
     apagar.add(g.chave);
     if (p.publicacao && g.dado.publicacao) antecedencias.push(Math.round((Date.parse(p.publicacao) - Date.parse(String(g.dado.publicacao).slice(0, 10))) / 86400000));
@@ -344,6 +349,13 @@ function codigoSaida(status, pedidos) {
   return falharam.length === pedidos.length ? 1 : 0;
 }
 
+// Avisos que vão ser gravados -> mesmos avisos, ligados à compra do PNCP quando ela existe (busca pública, 1 pedido/s).
+async function vincularAoPncp(linhas) {
+  const r = await vincularLinhas(linhas, { cliente: criarCliente({ intervaloMs: INTERVALO_MS }), max: MAX_PNCP_VINCULO, tempoRestanteMs });
+  console.log(`[pncp] avisos procurados no PNCP: ${r.buscas}; ligados a uma compra: ${r.ligadas}.`);
+  return r.linhas;
+}
+
 const media = (ns) => (ns.length ? +(ns.reduce((a, b) => a + b, 0) / ns.length).toFixed(1) : null);
 
 async function main() {
@@ -363,6 +375,7 @@ async function main() {
     gravadas: SIMULAR ? [] : fontesAm.filter((l) => l.chave.startsWith(PREFIXO_DIARIOS)),
     outras: fontesAm.filter((l) => !l.chave.startsWith(PREFIXO_DIARIOS)),
   });
+  decisao.gravar = await vincularAoPncp(decisao.gravar);
   const dedup = { jaNoPncp: decisao.jaNoPncp, repetidasEntreDiarios: decisao.repetidas, saemPorPncpOuResultado: decisao.apagar.length, antecedenciaMediaDias: media(decisao.antecedencias) };
   console.log(`Dedup: ${JSON.stringify(dedup)}${banco ? "" : " (sem chave do Supabase: dedup com o PNCP não foi feito)"}. Custo de IA: ${JSON.stringify(ia.uso)}.`);
 
@@ -376,4 +389,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários do AM:", e); process.exit(1); });
 }
 
-module.exports = { reconciliar, montarLinha, extrair, chaveFonte, codigoSaida, lerDiarios, lerPncpAm, lerFontesAm, apagarChaves, hojeIso, diasAtras, tempoRestanteMs };
+module.exports = { reconciliar, montarLinha, vincularAoPncp, extrair, chaveFonte, codigoSaida, lerDiarios, lerPncpAm, lerFontesAm, apagarChaves, hojeIso, diasAtras, tempoRestanteMs };

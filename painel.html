@@ -575,6 +575,8 @@
   .portal-selo { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--chip-fundo); color: var(--chip-texto); border: 1px solid var(--chip-borda); }
   .portal-link { font-size: 12px; font-weight: 700; color: var(--azul-texto); text-decoration: none; }
   .portal-link:hover, .portal-link:focus-visible { text-decoration: underline; }
+  .portal-nota { flex-basis: 100%; font-size: 12px; opacity: .85; }
+  .texto-diario p { white-space: pre-wrap; font-size: 12.5px; max-height: 320px; overflow: auto; margin: 6px 0 0; }
 
   .ficha-empresa {
     background: var(--cartao); border-radius: 8px; padding: 20px; margin-bottom: 24px;
@@ -3625,6 +3627,14 @@
   // Baixa o arquivo real do edital (via proxy que lê a API pública do PNCP) em vez de só
   // abrir a página do PNCP no navegador — se não for um edital nativo do PNCP (ou algo falhar),
   // cai de volta pro link normal.
+  // Compra do PNCP de um registro: a própria (robô do PNCP) ou a que o robô dos diários ligou ao aviso
+  // (dado.numeroControlePncpVinculado, scripts/fontes/disputa.js). "fonte:..." sozinho não é do PNCP.
+  function controlePncpDe(r) {
+    if (r && r.numeroControlePncpVinculado) return r.numeroControlePncpVinculado;
+    const c = r && r.numeroControlePNCP;
+    return c && !String(c).startsWith("fonte:") ? c : null;
+  }
+
   function partesNumeroControleCliente(numeroControlePNCP) {
     if (!numeroControlePNCP) return null;
     try {
@@ -3737,7 +3747,7 @@
   }
 
   async function abrirModalVerArquivos(edital, botao) {
-    const partes = partesNumeroControleCliente(edital.numeroControlePNCP);
+    const partes = partesNumeroControleCliente(controlePncpDe(edital));
     const painelStatus = document.getElementById("modal-verarquivos-status");
     const painelLista = document.getElementById("modal-verarquivos-lista");
     if (!partes) {
@@ -6724,6 +6734,24 @@
     return `<div><dt>${escapeHtml(rotulo)}</dt><dd${atributoDetalhe}>${escapeHtml(String(texto))}</dd></div>`;
   }
 
+  // Licitação fora do PNCP (diário, portal de órgão): o que o robô extraiu do aviso, onde é a disputa, a compra
+  // do PNCP ligada (quando achada) e a publicação original. Itens só existem com a compra do PNCP.
+  function detalhesFonteHtml(r) {
+    const destino = PortalOrigem.destinoDisputa(r);
+    const controle = controlePncpDe(r);
+    const link = (url, texto) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(texto)}</a>`;
+    return [
+      campoBoletimMeta("Portal da disputa", destino.nome || "Não informado no aviso"),
+      campoBoletimMeta("Modalidade", r.modalidadeNome),
+      campoBoletimMeta("Nº/Ano", (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : null),
+      r.cnpjOrgao ? campoBoletimMeta("CNPJ do órgão", r.cnpjOrgao) : "",
+      r.valorTotalEstimado ? campoBoletimMeta("Valor estimado", formatarMoedaItem(r.valorTotalEstimado)) : "",
+      controle ? `<div><dt>Nº controle PNCP</dt><dd>${link(linkPncp(controle) || "https://pncp.gov.br", controle)}</dd></div>` : "",
+      destino.url ? `<div><dt>Local da disputa</dt><dd>${link(destino.url, destino.nota || destino.url)}</dd></div>` : "",
+      /^https?:\/\//i.test(r.link || "") ? `<div><dt>Publicação original</dt><dd>${link(r.link, r.tituloPublicacao || "Abrir a publicação")}</dd></div>` : "",
+    ].join("");
+  }
+
   function rotuloBotaoAcompanhar(status) {
     const opcao = OPCOES_STATUS_LICITACAO.find(([valor]) => valor === status);
     return status && opcao ? `Acompanhando: ${opcao[1]}` : "Acompanhar";
@@ -6816,10 +6844,12 @@
               ${r.fonte ? "" : campoBoletimMeta("Nº/Ano da compra", (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : null, "numeroCompraAno")}
               ${r.fonte ? "" : campoBoletimMeta("Processo", r.processo, "processo")}
               <div><dt>${r.fonte ? "Nº do processo" : "Nº controle PNCP"}</dt><dd>${escapeHtml(r.numeroControlePNCP || "-")}</dd></div>
+              ${r.fonte ? detalhesFonteHtml(r) : ""}
             </dl>
+            ${r.fonte && r.textoDiario ? `<details class="texto-diario"><summary>Texto completo da publicação</summary><p>${escapeHtml(r.textoDiario)}</p></details>` : ""}
             <div class="boletim-acoes-secundarias">
-              ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-ver-itens" type="button" title="Ver os itens/lotes desta licitação"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg> Ver Itens</button>` : ""}
-              ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-ver-arquivos" type="button" title="Acompanhamento: avisos, esclarecimentos, impugnações, recursos e retificações"><svg class='icone-ph'><use href='#ph-folder'></use></svg> Acompanhamento</button>` : ""}
+              ${controlePncpDe(r) ? `<button class="btn-ia-edital btn-ver-itens" type="button" title="Ver os itens/lotes desta licitação"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg> Ver Itens</button>` : ""}
+              ${controlePncpDe(r) ? `<button class="btn-ia-edital btn-ver-arquivos" type="button" title="Acompanhamento: avisos, esclarecimentos, impugnações, recursos e retificações"><svg class='icone-ph'><use href='#ph-folder'></use></svg> Acompanhamento</button>` : ""}
               ${r.link ? `<button class="btn-ia-edital btn-baixar-edital" type="button"><svg class='icone-ph'><use href='#ph-download-simple'></use></svg> Baixar Edital</button>` : ""}
               ${(r.numeroControlePNCP && r.encerramento && !String(r.numeroControlePNCP).startsWith("fonte:")) ? `<button class="btn-ia-edital btn-criar-lembrete" type="button" title="Ser avisado por e-mail antes do prazo final de propostas" data-numero-controle="${escapeHtml(r.numeroControlePNCP)}" data-encerramento="${escapeHtml(r.encerramento)}" data-objeto="${escapeHtml((r.objeto || "").slice(0, 200))}"><svg class='icone-ph'><use href='#ph-bell'></use></svg> Lembrete</button>` : ""}
             </div>
@@ -6966,7 +6996,7 @@
       botao.innerHTML = '<svg class="icone-ph"><use href="#ph-clipboard-text"></use></svg> Ocultar Itens';
       return;
     }
-    const partes = partesNumeroControleCliente(edital.numeroControlePNCP);
+    const partes = partesNumeroControleCliente(controlePncpDe(edital));
     if (!partes) {
       painel.innerHTML = `<p class="itens-vazio">Não foi possível identificar essa licitação pra buscar os itens.</p>`;
       painel.style.display = "block";

@@ -20,7 +20,107 @@
     [/licitar digital/, "Licitar Digital"],
     [/licita ?\+ ?brasil|licita mais brasil/, "Licita+Brasil"],
     [/licitacon/, "LicitaCon (TCE-RS)"],
+    [/e-compras\.?am|e-compras am/, "e-Compras AM"],
+    [/comprasbr/, "ComprasBR"],
+    [/\b1 ?doc\b/, "1Doc"],
   ];
+
+  // Portal citado no TEXTO de um aviso de diário (12/2026: o diário só diz "sessão em www.licitanet.com.br").
+  // Mais estrito que PORTAIS (que lê o campo usuarioNome do PNCP): no texto corrido "banco do brasil" ou "bnc"
+  // aparecem por outros motivos ("BNCC", conta para pagamento). Vence o portal citado primeiro no texto.
+  const PORTAIS_TEXTO = [
+    [/licitanet/, "Licitanet"],
+    [/bllcompras|bll\.org|\bbll compras\b|bolsa de licitacoes e leiloes/, "BLL"],
+    [/bnccompras|bnc\.org|bolsa nacional de compras|plataforma bnc\b|sistema bnc\b/, "BNC"],
+    [/portaldecompraspublicas|portal de compras publicas/, "Portal de Compras Públicas"],
+    [/e-compras\.am|e-compras\s*am\b/, "e-Compras AM"],
+    [/compras\.gov\.br|comprasnet|comprasgov|cnetmobile|\buasg\s*:?\s*\d{5,6}/, "Compras.gov.br"],
+    [/licitacoes-e|licitacoes e do banco do brasil/, "Licitações-e (BB)"],
+    [/licitardigital|licitar digital/, "Licitar Digital"],
+    [/bbmnet/, "BBMNET"],
+    [/1doc\.com\.br/, "1Doc"],
+    [/comprasbr\.com|\bcomprasbr\b/, "ComprasBR"],
+    [/licitamaisbrasil|licita\s*\+\s*brasil|licita mais brasil/, "Licita+Brasil"],
+  ];
+  function portalNoTexto(texto) {
+    const n = norm(texto);
+    let melhor = null;
+    for (const [padrao, nome] of PORTAIS_TEXTO) {
+      const m = padrao.exec(n);
+      if (m && (!melhor || m.index < melhor.indice)) melhor = { nome, indice: m.index };
+    }
+    return melhor ? melhor.nome : null;
+  }
+
+  // Para onde mandar o licitante quando o aviso não traz o link do processo. busca: página de pesquisa do portal
+  // com o número já preenchido (conferida à mão em 03/12/2026); sem busca por link, a página inicial + nota.
+  // Licitanet, Licitar Digital, BBMNET, 1Doc, ComprasBR e Licita+Brasil: a pesquisa não aceita filtro pela URL.
+  // BLL e BNC: a pesquisa com filtro exige reCAPTCHA; a vitrine pública lista os processos recebendo proposta.
+  // Licitações-e e e-Compras AM: pesquisa só por formulário (POST).
+  const semAcento = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const numeroAno = (r) => {
+    const n = String(r.numeroCompra || "").split("/")[0].replace(/\D/g, "");
+    return n && r.anoCompra ? { n, ano: String(r.anoCompra) } : null;
+  };
+  // id da compra no Compras.gov = UASG (6) + modalidade (2) + número (5) + ano (4); 05 pregão, 06 dispensa (busca-extra.js).
+  function buscaComprasGov(r) {
+    const na = numeroAno(r);
+    const uasg = String(r.codigoUnidade || r.uasg || "").replace(/\D/g, "");
+    const mod = /preg/i.test(semAcento(r.modalidadeNome)) ? "05" : /dispensa/i.test(semAcento(r.modalidadeNome)) ? "06" : null;
+    if (!na || !mod || !uasg || uasg.length > 6 || na.n.length > 5) return null;
+    return `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/landing?destino=acompanhamento-compra&compra=${uasg.padStart(6, "0")}${mod}${na.n.padStart(5, "0")}${na.ano}`;
+  }
+  function buscaPortalCompras(r) {
+    const na = numeroAno(r);
+    if (!na) return null;
+    const p = new URLSearchParams({ processo: `${Number(na.n)}/${na.ano}` });
+    if (r.municipio) p.set("orgao", semAcento(r.municipio));
+    return `https://www.portaldecompraspublicas.com.br/processos?${p}`;
+  }
+  const PORTAIS_INFO = {
+    Licitanet: { home: "https://www.licitanet.com.br/" },
+    BLL: { home: "https://bllcompras.com/Process/ProcessSearchPublic?param1=1" },
+    BNC: { home: "https://bnccompras.com/Process/ProcessSearchPublic?param1=1" },
+    "Portal de Compras Públicas": { home: "https://www.portaldecompraspublicas.com.br/processos", busca: buscaPortalCompras },
+    "Compras.gov.br": { home: "https://www.gov.br/compras/pt-br", busca: buscaComprasGov },
+    "Licitações-e (BB)": { home: "https://www.licitacoes-e.com.br/aop/index.jsp" },
+    "e-Compras AM": { home: "https://www.e-compras.am.gov.br/publico/" },
+    "Licitar Digital": { home: "https://licitardigital.com.br/" },
+    BBMNET: { home: "https://bbmnet.com.br/" },
+    "1Doc": { home: "https://1doc.com.br/" },
+    ComprasBR: { home: "https://comprasbr.com.br/" },
+    "Licita+Brasil": { home: "https://licitamaisbrasil.com.br/" },
+  };
+
+  const linkPncpDe = (controle) => {
+    const m = /^(\d{14})-\d+-(\d+)\/(\d{4})$/.exec(String(controle || ""));
+    return m ? `https://pncp.gov.br/app/editais/${m[1]}/${m[3]}/${Number(m[2])}` : null;
+  };
+
+  // Licitação fora do PNCP (diário, portal de órgão): para onde vai "Acessar local da disputa". Ordem (dono, 03/12):
+  // link do processo citado/achado > página do PNCP (aviso ligado a uma compra do PNCP) > pesquisa do portal com o
+  // número > página inicial do portal com nota > página de origem do registro. Nunca devolve url vazia se o
+  // registro tem qualquer link; como: "link" | "pncp" | "busca" | "home" | "origem".
+  function destinoDisputa(r) {
+    if (!r || typeof r !== "object") return { nome: null, url: null, como: null, nota: null };
+    const nome = r.portal || nomePortal(r.usuarioNome) || null;
+    const info = r.portal ? PORTAIS_INFO[r.portal] : null;
+    const busca = info && info.busca ? info.busca(r) : null;
+    const direto = linkDisputa(r.link_disputa) || linkDisputa(r.urlDisputa);
+    // "www.licitanet.com.br" citado no aviso é só a página inicial do portal, não o processo: vale como "home".
+    const inicial = direto && /^https?:\/\/[^/?#]+\/?$/i.test(direto);
+    if (direto && !inicial) return { nome, url: direto, como: "link", nota: null };
+    const pncp = linkPncpDe(r.numeroControlePncpVinculado);
+    if (pncp) return { nome, url: pncp, como: "pncp", nota: null };
+    const na = numeroAno(r);
+    const onde = nome ? `no ${nome}` : "no portal";
+    const procure = na ? `Procure ${onde} pelo número ${na.n}/${na.ano}${r.orgao ? ` – ${r.orgao}` : ""}.` : `Procure ${onde} pelo órgão${r.orgao ? ` ${r.orgao}` : ""}.`;
+    if (busca) return { nome, url: busca, como: "busca", nota: procure };
+    if (info || inicial) return { nome, url: inicial ? direto : info.home, como: "home", nota: procure };
+    const origem = linkDisputa(r.linkSistemaOrigem) || linkDisputa(r.link);
+    const ehDiario = /^fonte:(diario-|dou:|qd:)/.test(String(r.numeroControlePNCP || "")) || /^(diario-|dou$|qd$)/.test(String(r.fonteId || ""));
+    return { nome, url: origem, como: origem ? "origem" : null, nota: ehDiario && origem ? "O aviso não diz em qual portal é a disputa: confira na publicação do diário." : null };
+  }
 
   function nomePortal(bruto) {
     if (typeof bruto !== "string" || !bruto.trim()) return null;
@@ -48,12 +148,15 @@
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   // Selo + link prontos para os cartões; vazio quando o registro não tem nenhum dos dois.
+  // Fora do PNCP (r.fonte), o link segue destinoDisputa e a nota diz onde procurar quando o link não é do processo.
   function htmlPortal(r) {
-    const { nome, link } = portalDe(r);
+    const destino = r && r.fonte ? destinoDisputa(r) : null;
+    const { nome, link } = destino ? { nome: destino.nome, link: destino.url } : portalDe(r);
     if (!nome && !link) return "";
     const selo = nome ? `<span class="portal-selo">Portal: ${esc(nome)}</span>` : "";
     const a = link ? `<a class="portal-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="Acessar local da disputa (abre em nova aba)">Acessar local da disputa</a>` : "";
-    return `<div class="portal-origem">${selo}${a}</div>`;
+    const nota = destino && destino.nota ? `<span class="portal-nota">${esc(destino.nota)}</span>` : "";
+    return `<div class="portal-origem">${selo}${a}${nota}</div>`;
   }
 
   // Selo das licitações fora do PNCP (scripts/fontes): o id da fonte vem em dado.fonteId ou no prefixo da chave
@@ -67,7 +170,7 @@
     return r.fonte || null;
   }
 
-  const api = { nomePortal, linkDisputa, portalDe, htmlPortal, rotuloFonte };
+  const api = { nomePortal, linkDisputa, portalDe, htmlPortal, rotuloFonte, portalNoTexto, destinoDisputa, linkPncpDe, PORTAIS_INFO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.PortalOrigem = api;
 })(globalThis);
