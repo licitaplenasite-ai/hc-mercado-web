@@ -105,7 +105,7 @@
 
   // pedirLogin(mensagem): produção não tem formulário próprio; quando a casca cai no login, quem chama redireciona
   // para o login.html. Sem ele (QA), o formulário da própria página continua sendo usado.
-  function criarControlador({ doc, fetch, storage, kit, identificacao, itens = null, portal = globalThis.LicitaPortalCliente || null, esteira = null, anterior = null, monitor = null, documentos = null, robo = null, abas = null, confirmar = null, autenticacao = null, pedirLogin = null, busca = '' }) {
+  function criarControlador({ doc, fetch, storage, kit, identificacao, itens = null, portal = globalThis.LicitaPortalCliente || null, esteira = null, anterior = null, monitor = null, documentos = null, robo = null, abas = null, confirmar = null, autenticacao = null, pedirLogin = null, busca = '', aoMudarVista = null }) {
     const auth = autenticacao || autenticacaoQA(fetch);
     const el = (id) => doc.getElementById(id);
     let epoca = 0;
@@ -139,7 +139,8 @@
     // Preparação de empresa (identificação, sem processo e sem kit): empresa do módulo montado e seu modo.
     let prepEmpresaId = null;
     let identDe = null;
-    // Meu dia (meu-dia.js): empresa escolhida no filtro do bloco ('' = todas). Só muda a vista, nunca o acesso.
+    // Empresa da vista do Hoje inteiro (Meu dia, alertas, lista de processos e "Mudou algo no edital?"): começa na empresa
+    // ativa salva; '' = "Todas as empresas", só quando a pessoa escolhe. Só muda a vista, nunca o acesso.
     let filtroMeuDia = '';
 
     function aviso(texto, estado) {
@@ -257,17 +258,18 @@
       const alvo = el('hoje-meu-dia'), M = global.LicitaMeuDia;
       if (!alvo || !M || !sessao) return false;
       M.renderizar({ doc, alvo, dados: { ...sessao, contextos: autorizados }, empresas: empresasAutorizadas(), filtro: filtroMeuDia,
-        aoFiltrar: (v) => { filtroMeuDia = v; renderizarMeuDia(); el('meu-dia-empresa')?.focus(); } });
+        aoFiltrar: (v) => { mudarVista(v); el('meu-dia-empresa')?.focus(); } });
       return true;
     }
     function renderizarAlertas() {
       const alvo = el('hoje-alertas');
       if (!alvo) return;
       const comMeuDia = renderizarMeuDia();
-      const certidoes = comMeuDia ? undefined : sessao?.certidoes, prazos = comMeuDia ? undefined : sessao?.prazos;
+      const daVista = (lista) => CORE.daEmpresa(lista, filtroMeuDia);
+      const certidoes = comMeuDia ? undefined : daVista(sessao?.certidoes), prazos = comMeuDia ? undefined : daVista(sessao?.prazos);
       // Sanções: o bloco só aparece se alguma empresa tiver sanção vigente (ou se a conferência falhou).
-      const contratos = sessao?.contratos, comContrato = contratos === null || (Array.isArray(contratos) && contratos.length > 0);
-      const sancoes = sessao?.sancoes, comSancao = sancoes === null || (Array.isArray(sancoes) && sancoes.length > 0);
+      const contratos = daVista(sessao?.contratos), comContrato = contratos === null || (Array.isArray(contratos) && contratos.length > 0);
+      const sancoes = daVista(sessao?.sancoes), comSancao = sancoes === null || (Array.isArray(sancoes) && sancoes.length > 0);
       alvo.hidden = certidoes === undefined && prazos === undefined && !comSancao && !comContrato;
       if (alvo.hidden) { alvo.replaceChildren(); return; }
       const nomes = new Map(empresasAutorizadas().map((e) => [e.empresaId, e.rotulo]));
@@ -317,9 +319,17 @@
       alvo.replaceChildren(...filhos);
     }
 
+    // Troca a empresa da vista do Hoje. Empresa escolhida vira a ativa das outras telas (mesma chave); "Todas" só vale aqui.
+    function mudarVista(empresaId) {
+      filtroMeuDia = empresaId || '';
+      if (filtroMeuDia) CORE.gravarPreferencia({ empresaId: filtroMeuDia }, storage);
+      renderizarHoje();
+      try { aoMudarVista?.(filtroMeuDia); } catch { /* bloco extra do Hoje é opcional */ }
+    }
+
     function renderizarHoje() {
       renderizarAlertas();
-      el('hoje-lista').replaceChildren(...empresasAutorizadas().map((e) => {
+      el('hoje-lista').replaceChildren(...empresasAutorizadas().filter((e) => !filtroMeuDia || e.empresaId === filtroMeuDia).map((e) => {
         const bloco = doc.createElement('article');
         bloco.className = 'app-cartao hoje-empresa';
         const titulo = doc.createElement('h2');
@@ -496,10 +506,21 @@
           credentials: 'same-origin',
           body: JSON.stringify({ acao: 'consultar', empresaId: c.empresaId, processoId: c.processoId, itensPaginados: true }),
         });
-        if (!r.ok) return { ok: false, falha: r.status !== 403 && r.status !== 404 };
+        // O motivo do servidor (limite do dia, serviço fora) vai para o aviso: "tente de novo" sozinho não diz o que houve.
+        if (!r.ok) {
+          let motivo = '';
+          try { const j = await r.json(); motivo = typeof j?.erro === 'string' ? j.erro.trim().slice(0, 200) : ''; } catch { /* corpo sem JSON */ }
+          return { ok: false, falha: r.status !== 403 && r.status !== 404, status: r.status, motivo };
+        }
         const j = await r.json();
         return { ok: true, empresa: j.empresa, processo: j.processo, itens: Array.isArray(j.itens) ? j.itens : [] };
       } catch { return { ok: false, falha: true }; }
+    }
+
+    // "Não foi possível abrir o processo" + o motivo do servidor e o código, para a pessoa (e o suporte) saber o que houve.
+    function textoFalhaAbrir(c) {
+      if (!c || !c.status) return 'Não foi possível abrir o processo: sem resposta do servidor. Confira sua internet e tente de novo.';
+      return 'Não foi possível abrir o processo (código ' + c.status + '): ' + (c.motivo || 'erro no servidor. Tente de novo em instantes.');
     }
 
     // Empresas e processos vêm dos mesmos pares autorizados; empresa só aparece se tiver ao menos um processo autorizado.
@@ -579,12 +600,15 @@
         }
         restaurarSeletores();
         atualizarVisao();
-        aviso(falha ? MSG.processoNaoCarregado : MSG.processoNaoAutorizado, 'erro');
+        aviso(falha ? textoFalhaAbrir(consulta) : MSG.processoNaoAutorizado, 'erro');
         return;
       }
       // Rótulos confirmados pelo servidor; detalhes de exibição continuam os do catálogo.
       const contexto = { ...candidato, ...confirmado };
       atual = contexto;
+      // Abriu processo de outra empresa: ela vira a ativa e o Hoje (ao voltar) mostra só ela, salvo se estava em "Todas".
+      CORE.gravarPreferencia(contexto, storage);
+      if (filtroMeuDia && filtroMeuDia !== contexto.empresaId) mudarVista(contexto.empresaId);
       fecharAreas();
       novoEmpresaId = null;
       prepEmpresaId = null;
@@ -672,7 +696,12 @@
       preencherSeletores();
       // Empresa ativa salva (mesma chave do painel e do operacao.html): só vale se estiver entre as autorizadas.
       const preferida = CORE.lerPreferencia(storage);
-      if (preferida && empresasAutorizadas().some((x) => x.empresaId === preferida)) el('empresa-ativa').value = preferida;
+      el('empresa-ativa').value = CORE.empresaDaVista(preferida, empresasAutorizadas());
+      // O filtro do Hoje mora no seletor do Meu dia (com "Todas as empresas"). Página sem ele (harness QA) não tem como
+      // trocar a vista, então mostra todas, como antes.
+      filtroMeuDia = el('hoje-meu-dia') && global.LicitaMeuDia ? el('empresa-ativa').value : '';
+      // Primeira visita sem empresa salva: a escolhida vira a ativa das outras telas (como o painel faz).
+      if (filtroMeuDia && filtroMeuDia !== preferida) CORE.gravarPreferencia({ empresaId: filtroMeuDia }, storage);
       // Link direto: o par precisa estar no catálogo desta conta; abrir ainda passa por consultar (selecionar).
       const link = CORE.lerLinkDireto(busca);
       // Vindo de um aviso ou link de processo: o Hoje e o seletor ficam na empresa dele (sem misturar CNPJs), e ela vira
@@ -683,7 +712,7 @@
         CORE.gravarPreferencia({ empresaId: link.empresaId }, storage);
       }
       visao = 'hoje';
-      renderizarHoje();
+      mudarVista(filtroMeuDia);
       mostrar('area'); aviso('', '');
       if (!link) return;
       if (processosDe(link.empresaId).some((a) => a.processoId === link.processoId)) return abrirProcesso(link.empresaId, link.processoId);
@@ -751,6 +780,7 @@
       novoEmpresaId = null;
       prepEmpresaId = empresaId;
       CORE.gravarPreferencia({ empresaId }, storage);
+      if (filtroMeuDia && filtroMeuDia !== empresaId) mudarVista(empresaId);
       identDe = { empresaId, modo: 'preparar' };
       visao = 'preparar';
       el('contexto-atual').textContent = 'Preparar empresa: ' + e.rotulo;
@@ -889,12 +919,14 @@
       selecionarProcesso,
       abrirProcesso,
       voltarHoje,
+      // Filtro de empresa do Hoje (o mesmo do seletor do Meu dia): id da empresa ou '' = "Todas as empresas".
+      filtrarHoje: mudarVista,
       prepararEmpresa,
       abrirNovoProcesso,
       fecharNovoProcesso,
       criarProcesso,
       tentarNovamente,
-      estado: () => ({ tela, visao, epoca, ocupado, criandoNovo, novoEmpresaId, prepEmpresaId, identDe: identDe ? { ...identDe } : null, kitMontado: componente !== null, itensMontado: itensComp !== null, autorizados: autorizados.map((a) => a.rotulo) }),
+      estado: () => ({ tela, visao, epoca, ocupado, criandoNovo, novoEmpresaId, prepEmpresaId, identDe: identDe ? { ...identDe } : null, kitMontado: componente !== null, itensMontado: itensComp !== null, autorizados: autorizados.map((a) => a.rotulo), empresaVista: filtroMeuDia }),
     };
   }
 

@@ -266,17 +266,22 @@
     return { fechar() { vivo = false; chat.fechar(); alvo.replaceChildren(); } };
   }
 
+  const vezesHoje = new WeakMap();
   // Bloco no "Hoje": mesmo desenho dos outros alertas (classes hoje-alerta/hoje-selo de app-comercial.css).
   async function montarHoje({ alvo, cliente, abrir, agora = Date.now(), empresaId = null }) {
     if (!alvo || !cliente) return;
     const desde = new Date(agora - DIAS_ALERTA * 86400000).toISOString();
+    // Troca rápida de empresa: só a última consulta desenha (a anterior, de outra empresa, chegaria depois e misturaria).
+    const vez = (vezesHoje.get(alvo) || 0) + 1;
+    vezesHoje.set(alvo, vez);
     let r;
     try {
       let q = cliente.from('operacao_monitor_mudancas').select('processo_id,empresa_id,tipo,resumo,detectado_em,operacao_processos(objeto,numero)')
         .eq('alerta', true).gte('detectado_em', desde);
-      if (UUID.test(empresaId || '')) q = q.eq('empresa_id', empresaId); // vindo de um processo: só a empresa dele
+      if (UUID.test(empresaId || '')) q = q.eq('empresa_id', empresaId); // empresa da vista do Hoje; sem ela, todas
       r = await q.order('detectado_em', { ascending: false }).limit(20);
     } catch { r = { error: {} }; }
+    if (vezesHoje.get(alvo) !== vez) return;
     if (r.error || !r.data?.length) { alvo.hidden = true; alvo.replaceChildren(); return; }
     const doc = alvo.ownerDocument;
     const sec = el(doc, 'section', 'app-cartao hoje-alerta');

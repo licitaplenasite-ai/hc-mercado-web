@@ -516,7 +516,8 @@ test('409 ao abrir não é confundido com não autorizado: avisa, não monta e m
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(t.ctrl.estado().tela, 'area');
   assert.equal(t.ctrl.estado().visao, 'hoje');
-  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo. Tente de novo.');
+  // O aviso traz o código do servidor: sem ele, "tente de novo" não dizia o que houve (bug do dono, 03/12).
+  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo (código 409): erro no servidor. Tente de novo em instantes.');
   assert.equal(t.el('app-aviso').dataset.estado, 'erro');
   assert.equal(montagens(t.mod), 0);
   assert.deepEqual(JSON.parse(JSON.stringify(t.ctrl.estado().autorizados)), ['Empresa B200 · Processo QA-pb200']);
@@ -528,7 +529,7 @@ test('falha de rede ao abrir avisa sem montar; nova tentativa de abrir monta B20
   await t.ctrl.entrar('operador-b@qa.invalid', 'x');
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(montagens(t.mod), 0);
-  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo. Tente de novo.');
+  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo: sem resposta do servidor. Confira sua internet e tente de novo.');
   t.srv.roteador.kit = null;
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(montagens(t.mod), 1);
@@ -670,6 +671,7 @@ function botoesDe(no, acc = []) {
 test('Hoje lista só os pares autorizados, agrupados por empresa, e não mostra métricas, datas ou prazos', async () => {
   const t = criar({ autorizados: ['a1', 'b1'], contextos: TRES_PARES });
   await t.ctrl.entrar('operador-a@qa.invalid', 'x');
+  t.ctrl.filtrarHoje(''); // "Todas as empresas"
   assert.equal(t.el('hoje').hidden, false);
   assert.equal(t.el('area').hidden, true);
   assert.deepEqual(botoesDe(t.el('hoje-lista')), [
@@ -783,6 +785,7 @@ test('Hoje: voltar ao Hoje e trocar processo preservam a lista e o rascunho', as
   const confirmar = confirmador(false);
   const t = criar({ autorizados: ['a1', 'b1'], contextos: TRES_PARES, confirmar });
   await entrarEAbrir(t);
+  t.ctrl.filtrarHoje(''); // "Todas as empresas"
   t.mod.sujo.kit = true;
   t.ctrl.voltarHoje();
   assert.equal(botoesDe(t.el('hoje-lista')).length, 3, 'voltar não apaga a lista');
@@ -869,6 +872,7 @@ const CAMPOS_OK = { objeto: 'Aquisição fictícia de equipamentos', numero: 'PE
 test('Hoje lista empresa autorizada sem processo, com estado honesto e botão Novo processo', async () => {
   const t = cenarioZ();
   await t.ctrl.entrar('operador-a@qa.invalid', 'x');
+  t.ctrl.filtrarHoje(''); // "Todas as empresas"
   assert.ok(botoesNovo(t).includes('z1'));
   assert.match(textosDe(t.el('hoje-lista')).join(' | '), /Esta empresa ainda não tem processos cadastrados\./);
   assert.equal(botoesDe(t.el('hoje-lista')).some((b) => b.empresa === 'z1'), false);
@@ -976,6 +980,7 @@ const kitsMontados = (t) => t.mod.log.filter((e) => e.tipo === 'kit.montar').len
 test('Hoje oferece Preparar empresa para toda empresa autorizada, inclusive a que não tem processo', async () => {
   const t = cenarioZ();
   await t.ctrl.entrar('operador-a@qa.invalid', 'x');
+  t.ctrl.filtrarHoje(''); // "Todas as empresas"
   assert.deepEqual(botoesPreparar(t).sort(), ['a1', 'z1']);
 });
 

@@ -75,6 +75,19 @@
     } catch { return null; }
   }
 
+  // Empresa da vista do Hoje (dono, 03/12: com um CNPJ escolhido, toda tela mostra só ele; todas só quando ele escolhe
+  // "Todas as empresas"). A ativa salva vale se estiver entre as autorizadas; senão a primeira. '' só sem empresa.
+  function empresaDaVista(preferida, empresas) {
+    const lista = Array.isArray(empresas) ? empresas : [];
+    return (lista.find((e) => e && e.empresaId === preferida) || lista[0] || {}).empresaId || '';
+  }
+  // Itens da empresa escolhida + os da organização inteira (sem empresaId, ex.: agenda geral), como o filtro do Meu dia.
+  // '' = todas. null (o servidor não conseguiu ler) e undefined (bloco ausente) passam como vieram.
+  function daEmpresa(lista, empresaId) {
+    if (!empresaId || !Array.isArray(lista)) return lista;
+    return lista.filter((x) => x && (!x.empresaId || x.empresaId === empresaId));
+  }
+
   function gravarPreferencia(contexto, storage) {
     try {
       const s = storage || global.localStorage;
@@ -151,6 +164,6 @@
     return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32);
   }
 
-  const api = { CHAVE_EMPRESA, CHAVE_PREFERENCIA_ANTIGA, CHAVE_TEMA, CHAVE_TEMA_ANTIGA, lerTema, lerLinkDireto, MSG_LOGIN, MSG_SEM_CONTEXTO, MSG_SESSAO_ENCERRADA, autorizarContextos, contextosDoCatalogo, escolherContexto, lerPreferencia, gravarPreferencia, validarProcessoNovo, novaTentativaId, LIMITES_PROCESSO, textoVencimentoCertidao, textoDiasPrazo, linkDocumentos };
+  const api = { CHAVE_EMPRESA, CHAVE_PREFERENCIA_ANTIGA, CHAVE_TEMA, CHAVE_TEMA_ANTIGA, lerTema, lerLinkDireto, MSG_LOGIN, MSG_SEM_CONTEXTO, MSG_SESSAO_ENCERRADA, autorizarContextos, contextosDoCatalogo, escolherContexto, lerPreferencia, gravarPreferencia, empresaDaVista, daEmpresa, validarProcessoNovo, novaTentativaId, LIMITES_PROCESSO, textoVencimentoCertidao, textoDiasPrazo, linkDocumentos };
   global.LicitaPlenaComercialCore = api;
 })(globalThis);

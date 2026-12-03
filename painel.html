@@ -2700,7 +2700,13 @@
     window.__juridico = JuridicoUI.renderizar(document.getElementById("juridico-central"), {
       empresa: () => window.__clienteAtual,
       listarProcessos: async () => {
-        const consultar = (colunas) => window.__sbClient.from("operacao_processos").select(colunas).order("data_sessao", { ascending: false, nullsFirst: false }).limit(50);
+        // Só os processos da empresa ativa (dono, 03/12: com um CNPJ escolhido, nenhuma tela mistura outra empresa).
+        let ativa = null;
+        try { ativa = localStorage.getItem("licitaplena_empresa_operacional_id"); } catch (e) { /* sem armazenamento: todas */ }
+        const consultar = (colunas) => {
+          const q = window.__sbClient.from("operacao_processos").select(colunas);
+          return (ativa ? q.eq("empresa_id", ativa) : q).order("data_sessao", { ascending: false, nullsFirst: false }).limit(50);
+        };
         let { data, error } = await consultar("id,numero,orgao,objeto,data_sessao,data_resultado");
         if (error) ({ data, error } = await consultar("id,numero,orgao,objeto,data_sessao")); // banco sem data_resultado
         if (error) throw error;
