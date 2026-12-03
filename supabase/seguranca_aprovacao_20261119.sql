@@ -108,7 +108,12 @@ returns boolean language sql stable security definer set search_path = public as
  ('objects','operacao_arquivos_envio','INSERT',null,'((bucket_id = ''operacao-documentos''::text) AND escrita_arquivo_operacao(name))'),
  ('objects','operacao_arquivos_atualizacao','UPDATE','((bucket_id = ''operacao-documentos''::text) AND escrita_arquivo_operacao(name))','((bucket_id = ''operacao-documentos''::text) AND escrita_arquivo_operacao(name))'),
  ('objects','operacao_arquivos_exclusao','DELETE','((bucket_id = ''operacao-documentos''::text) AND escrita_arquivo_operacao(name))',null)
- ), atual as (select * from pg_policies where (schemaname='public' and tablename in ('operacao_documentos','operacao_empresas')) or (schemaname='storage' and tablename='objects'))
+ -- 03/12: as 4 policies da foto do perfil (avatares_20261203.sql) valem só no bucket "avatares" e não abrem nada do
+ -- bucket de documentos; ficam fora da conferência. Qualquer outra policy extra em storage.objects continua fechando o gate.
+ ), atual as (select * from pg_policies where ((schemaname='public' and tablename in ('operacao_documentos','operacao_empresas')) or (schemaname='storage' and tablename='objects'))
+  and not (schemaname='storage' and policyname like 'avatares\_%'
+   and coalesce(qual, '((bucket_id = ''avatares''::text) AND ') like '((bucket_id = ''avatares''::text) AND %'
+   and coalesce(with_check, '((bucket_id = ''avatares''::text) AND ') like '((bucket_id = ''avatares''::text) AND %'))
  select auth.uid() is not null
  and exists(select 1 from storage.buckets where id='operacao-documentos' and public=false)
  and exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='storage' and c.relname='objects' and c.relrowsecurity)

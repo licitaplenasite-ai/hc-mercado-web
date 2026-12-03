@@ -1,6 +1,8 @@
 -- Foto do perfil (perfil-app.js, 03/12): bucket privado "avatares", um arquivo por usuário em "<user_id>.jpg".
 -- Cada usuário lê, envia, troca e apaga só a própria foto; ninguém lista nem lê a foto de outro.
 -- Idempotente: rodar de novo no SQL editor do Supabase não muda nada.
+-- Estas policies ficam em storage.objects, que o gate identificacao_empresa_habilitada confere: ele as ignora pelo nome
+-- "avatares_*" + condição presa ao bucket "avatares" (seguranca_aprovacao_20261119.sql). Mudar nome ou condição fecha o gate.
 -- Limite de 512 KB e só JPEG: a tela já recorta para 256x256 (~20 KB); o bucket recusa outra coisa.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
