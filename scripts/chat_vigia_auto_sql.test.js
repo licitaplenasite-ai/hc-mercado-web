@@ -28,6 +28,7 @@ async function banco() {
     "identificacao_empresa.sql", "seguranca_operacao.sql"]) await db.exec(sql(f));
   // Esboços: monitor (operacao_monitor_edital.sql), dados_robo (painel_objetos_sem_sql.sql), pg_net e Vault.
   await db.exec(`create table public.operacao_monitor_processos(processo_id uuid primary key, encerramento_propostas timestamptz);
+    create table public.operacao_monitor_mudancas(processo_id uuid, chave text); create publication supabase_realtime;
     create table public.dados_robo(chave text primary key, dado jsonb not null, atualizado_em timestamptz not null default now());
     alter table public.dados_robo enable row level security;
     create schema net; create table net._http_response(id bigint primary key, status_code int);
@@ -67,6 +68,8 @@ test("chat_vigiar: gestor marca (o banco carimba o 'desde'); leitura e outra org
     assert.ok(new Date(r.chat_vigiar_desde).getFullYear() > 2020, "o cliente não escolhe o 'desde'");
     await marcar(id(101), false);
     assert.equal((await db.query("select chat_vigiar_desde from operacao_processos where id = $1", [id(20)])).rows[0].chat_vigiar_desde, null);
+    const pub = await db.query("select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'operacao_monitor_mudancas'");
+    assert.equal(pub.rows.length, 1, "chat ao vivo: tabela na publicação do Realtime (e o SQL rodou 2 vezes sem erro)");
     for (const f of ["chat_vigia_tick(timestamptz)", "chat_vigia_precisa(timestamptz)"]) {
       const pode = await db.query(`select has_function_privilege('authenticated', 'public.${f}', 'execute') as p`);
       assert.equal(pode.rows[0].p, false, `${f} fora do alcance do site`);

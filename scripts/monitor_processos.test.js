@@ -151,3 +151,13 @@ test("data da sessão trocada à mão e mais tarde que a do PNCP não é sobresc
   // PNCP sem data: a manual fica.
   assert.equal(m.encerramentoAGravar({ encerramento_propostas: manual }, antes, { encerramento: null }), manual);
 });
+
+test("comAlerta: mensagem do pregoeiro (extensão) avisa mesmo de item fora dos escolhidos; a do sistema segue o filtro", () => {
+  const [pregoeiro, sistema] = m.mudancasDoChat([
+    { chave: "a".repeat(32), numero_item: 7, autor: "Pregoeiro", texto: "Item 7: envie o anexo" },
+    { chave: "b".repeat(32), numero_item: 7, autor: "Sistema", texto: "Item 7 encerrado" }]);
+  assert.equal(pregoeiro.detalhe.autor, "Pregoeiro");
+  assert.equal(m.comAlerta(pregoeiro, false, [1, 2]), true);
+  assert.equal(m.comAlerta(sistema, false, [1, 2]), false);
+  assert.equal(m.comAlerta(pregoeiro, true, [1, 2]), false, "1ª verificação: histórico sem alerta");
+});

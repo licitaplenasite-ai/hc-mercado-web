@@ -34,3 +34,50 @@ test("link do Jurídico só quando saiu resultado, chat ou recurso, e só com pr
   assert.equal(M.linkRecurso("nao-e-uuid", [{ tipo: "resultado" }]), null);
   assert.equal(M.linkRecurso(id, null), null);
 });
+
+test("chat: junta robô (Serpro, PCP) e extensão sem repetir, mais nova primeiro, com autor, item e fonte", () => {
+  const md5 = "a".repeat(32);
+  const lista = M.juntarChat([
+    { tipo: "chat", chave: "chat|sp:1", fonte: "comprasgov", ocorrido_em: "2026-12-03T18:05:00Z", detalhe: { autor: "Pregoeiro", item: 3 },
+      resumo: 'Mensagem no chat do pregão (item 3) (para outro licitante): "Convoco a empresa X"' },
+    { tipo: "chat", chave: "chat|sp:2", fonte: "comprasgov", ocorrido_em: "2026-12-03T18:01:00Z", detalhe: { autor: "Sistema" }, resumo: 'Mensagem no chat do pregão: "Item 1 encerrado"' },
+    { tipo: "chat", chave: `chat|${md5}`, fonte: "extensao", ocorrido_em: "2026-12-01T13:00:00Z", detalhe: { item: 1 }, resumo: 'Mensagem no chat do pregão (item 1): "Bom dia"' },
+    { tipo: "data", chave: "data|x", resumo: "Mudou a data" },
+  ], [
+    { chave: md5, numero_item: 1, data_hora: "2026-12-01T10:00:00", autor: "Pregoeiro", texto: "Bom dia" }, // mesma da mudança acima
+    { chave: "b".repeat(32), numero_item: 3, data_hora: "2026-12-03T15:05:20", autor: "Pregoeiro", texto: "Convoco a  empresa X" }, // Serpro já leu
+    { chave: "c".repeat(32), numero_item: 0, data_hora: "2026-12-03T15:10:00", autor: "Pregoeiro", texto: "Retomaremos às 16h" },
+  ]);
+  assert.deepEqual(lista.map((x) => x.texto), ["Retomaremos às 16h", "Convoco a empresa X", "Item 1 encerrado", "Bom dia"]);
+  assert.deepEqual(lista.map((x) => x.autor), ["Pregoeiro", "Pregoeiro", "Sistema", "Chat"]);
+  assert.deepEqual(lista.map((x) => x.fonte), ["extensao", "comprasgov", "comprasgov", "extensao"]);
+  assert.equal(lista[1].item, 3);
+  assert.equal(lista[1].paraOutro, true);
+  assert.equal(lista[0].item, null, "item 0 = mensagem da compra");
+});
+
+test("chat: destaque só para mensagem nova do pregoeiro e só depois da 1ª carga", () => {
+  const lista = [{ chave: "1", autor: "Pregoeiro" }, { chave: "2", autor: "Sistema" }, { chave: "3", autor: "Pregoeiro" }];
+  assert.deepEqual(M.novasDoPregoeiro(lista, null), []);
+  assert.deepEqual(M.novasDoPregoeiro(lista, new Set(["1"])).map((x) => x.chave), ["3"]);
+});
+
+test("montarChat: lê as duas fontes, liga o Realtime filtrado pelo processo e para ao fechar", async () => {
+  const P = "11111111-1111-4111-8111-111111111111";
+  const consultas = [], canais = [];
+  const consulta = (tabela) => {
+    const q = { filtros: [], select() { return q; }, eq(c, v) { q.filtros.push(`${c}=${v}`); return q; }, order() { return q; }, limit() { return q; },
+      maybeSingle: async () => ({ data: { id_compra: "07000303003232026" } }),
+      then(ok) { consultas.push(`${tabela}?${q.filtros.join("&")}`); return Promise.resolve({ data: [] }).then(ok); } };
+    return q;
+  };
+  const cliente = { from: consulta, removeChannel: (c) => { c.removido = true; },
+    channel: () => { const c = { on(ev, filtro) { c.filtro = filtro; return c; }, subscribe() { canais.push(c); return c; } }; return c; } };
+  const alvo = { isConnected: true, ownerDocument: { visibilityState: "visible", createElement: () => ({ append() {}, setAttribute() {} }) }, replaceChildren() {} };
+  const chat = await M.montarChat({ alvo, cliente, processoId: P, intervaloMs: 3600000 });
+  assert.ok(consultas.includes(`operacao_monitor_mudancas?processo_id=${P}&tipo=chat`));
+  assert.ok(consultas.includes("pregoes_gravados_mensagens?id_compra=07000303003232026"));
+  assert.equal(canais[0].filtro.filter, `processo_id=eq.${P}`);
+  chat.fechar();
+  assert.equal(canais[0].removido, true);
+});

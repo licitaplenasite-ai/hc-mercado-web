@@ -175,7 +175,7 @@ function mudancasDoChat(mensagens, cnpj = null) {
     const onde = m.numero_item ? ` (item ${m.numero_item})` : "";
     return {
       chave: `chat|${m.chave}`, tipo: "chat", fonte: "extensao", ocorrido_em: m.data_hora ? new Date(`${String(m.data_hora).slice(0, 19)}-03:00`).toISOString() : null,
-      detalhe: { item: m.numero_item || null, categoria: m.tipo || null, ...(citou ? { cita_cnpj: true } : {}) },
+      detalhe: { item: m.numero_item || null, categoria: m.tipo || null, ...(m.autor ? { autor: String(m.autor).slice(0, 40) } : {}), ...(citou ? { cita_cnpj: true } : {}) },
       resumo: citou ? `O pregoeiro citou a sua empresa (CNPJ ${cnpjFormatado(cnpj)}) no chat${onde}: "${curto(m.texto, 260)}"`
         : `Mensagem no chat do pregão${onde}: "${curto(m.texto, 280)}"`,
     };
@@ -187,6 +187,8 @@ function mudancasDoChat(mensagens, cnpj = null) {
 function comAlerta(m, inicial, itens) {
   if (m.detalhe?.cita_cnpj) return true;
   if (inicial || m.tipo === "outro") return false;
+  // Decisão do dono (03/12): toda mensagem do pregoeiro avisa, mesmo de item fora dos escolhidos no cartão.
+  if (m.tipo === "chat" && /^(pregoeir|agente de contrata|comiss)/i.test(m.detalhe?.autor || "")) return true;
   const doItem = [m.detalhe?.item, ...(m.detalhe?.itens || [])].filter((n) => Number.isInteger(n) && n > 0);
   return !(itens?.length && doItem.length && !doItem.some((n) => itens.includes(n)));
 }
@@ -277,7 +279,7 @@ async function verificarProcesso(linha, { leitor, rest, agora }) {
   if (idCompra) {
     const desde = retrato.chat_ate || linha.criado_em || iso(0);
     const msgs = await (await rest(`pregoes_gravados_mensagens?id_compra=eq.${idCompra}&gravado_em=gt.${q(desde)}` +
-      "&select=chave,numero_item,fornecedor_chave,data_hora,texto,tipo,gravado_em&order=gravado_em.asc&limit=50")).json();
+      "&select=chave,numero_item,fornecedor_chave,data_hora,autor,texto,tipo,gravado_em&order=gravado_em.asc&limit=50")).json();
     mudancas.push(...mudancasDoChat(msgs, linha.cnpj_empresa));
     if (msgs.length) novo.chat_ate = msgs.at(-1).gravado_em;
   }

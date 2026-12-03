@@ -123,11 +123,15 @@ function mudancasDoSerpro(lidas, { idCompra, servico = "chat", cnpj = null, empr
     const quando = instante(api.dataHora);
     const recente = Number.isFinite(quando) && agora - quando <= JANELA_MS && quando - agora <= 5 * 60000;
     const paraOutro = Boolean(m.fornecedor_chave) && m.fornecedor_chave !== cnpj; // diligência/convocação de outra empresa
-    const importa = !paraOutro && (api.tipoRemetente === "3" || ["1", "8", "12"].includes(m.tipo) || SISTEMA_IMPORTA.test(m.texto));
+    // Decisão do dono (03/12): TODA mensagem do pregoeiro avisa, inclusive a dirigida a outro licitante (o texto diz).
+    // Mensagem do sistema segue a regra antiga: só o que muda o rumo e não é para outra empresa.
+    const doPregoeiro = api.tipoRemetente === "3";
+    const importa = doPregoeiro || (!paraOutro && (["1", "8", "12"].includes(m.tipo) || SISTEMA_IMPORTA.test(m.texto)));
     const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleos);
     const onde = m.numero_item ? ` (item ${m.numero_item})` : api.identificadorItem ? ` (${String(api.identificadorItem).slice(0, 20)})` : "";
-    const resumo = peloNome ? `O pregoeiro citou a sua empresa (${String(empresa).slice(0, 80)}) no ${servico === "diligencia" ? "chat da diligência" : "chat"}${onde}: "${m.texto.slice(0, 260)}"`
+    const resumoBase = peloNome ? `O pregoeiro citou a sua empresa (${String(empresa).slice(0, 80)}) no ${servico === "diligencia" ? "chat da diligência" : "chat"}${onde}: "${m.texto.slice(0, 260)}"`
       : servico === "diligencia" ? mud.resumo.replace("Mensagem no chat do pregão", "Mensagem na diligência").replace("no chat", "na diligência") : mud.resumo;
+    const resumo = paraOutro && !peloNome && !mud.detalhe?.cita_cnpj ? resumoBase.replace(': "', ' (para outro licitante): "') : resumoBase;
     return { ...mud, fonte: "comprasgov", resumo, ocorrido_em: Number.isFinite(quando) ? iso(quando) : null,
       detalhe: { ...mud.detalhe, autor: api.tipoRemetente === "3" ? "Pregoeiro" : "Sistema", servico, link,
         ...(peloNome ? { cita_empresa: true } : {}) },

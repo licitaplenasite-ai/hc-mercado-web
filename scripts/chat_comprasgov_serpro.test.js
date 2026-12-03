@@ -62,7 +62,7 @@ test("cliente: segue as páginas pelo cabeçalho pages-count, 404 = sem mensagem
   await assert.rejects(cli429.mensagens(ID, "chat"), (e) => e.pausa === true);
 });
 
-test("mudancasDoSerpro: só órgão e sistema, sem CPF, citação do CNPJ e do nome, diligência de outra empresa sem alerta", () => {
+test("mudancasDoSerpro: só órgão e sistema, sem CPF, citação do CNPJ e do nome; pregoeiro para outro licitante avisa e diz", () => {
   const agora = Date.parse("2026-12-03T10:20:00-03:00");
   const lidas = [
     msg(1, { tipoRemetente: "1", texto: "lance do concorrente" }), // fornecedor: nunca entra
@@ -83,7 +83,12 @@ test("mudancasDoSerpro: só órgão e sistema, sem CPF, citação do CNPJ e do n
   assert.equal(aberto.alerta, false, "item aberto para lances é ruído");
   assert.equal(paraMim.detalhe.cita_cnpj, true);
   assert.equal(paraMim.alerta, true);
-  assert.equal(paraOutro.alerta, false);
+  assert.equal(paraOutro.alerta, true, "decisão do dono (03/12): toda mensagem do pregoeiro avisa");
+  assert.match(paraOutro.resumo, /\(para outro licitante\): "Convoco a outra empresa"/);
+  // Mensagem do SISTEMA para outra empresa continua sem aviso.
+  const sistemaOutro = mudancasDoSerpro([msg(7, { tipoRemetente: "0", categoria: "8", texto: "uma nova diligência foi aberta", identificadorDestinatario: "99999999000199" })],
+    { idCompra: ID, cnpj: CNPJ, agora })[0];
+  assert.equal(sistemaOutro.alerta, false);
   assert.equal(peloNome.detalhe.cita_empresa, true);
   assert.match(peloNome.detalhe.link, new RegExp(`compra=${ID}$`));
 });
@@ -165,7 +170,8 @@ test("rodar: vários clientes no mesmo pregão = 1 consulta por volta; teto barr
   assert.deepEqual(gravadas.map((g) => g.processo_id), ["p1", "p2"]);
   assert.ok(gravadas.every((g) => g.tipo === "chat" && g.fonte === "comprasgov"));
   assert.equal(gravadas[0].alerta, true, "cita o CNPJ do cliente p1 e é recente");
-  assert.equal(gravadas[1].alerta, false, "para p2 é mensagem a outra empresa");
+  assert.equal(gravadas[1].alerta, true, "para p2 é do pregoeiro a outra empresa: avisa, e o texto diz");
+  assert.match(gravadas[1].resumo, /para outro licitante/);
   assert.equal(estado.cursores[ID].chat, "2026-12-03T10:19:00.000");
   assert.deepEqual(Object.keys(estado.compras), [ID]);
 

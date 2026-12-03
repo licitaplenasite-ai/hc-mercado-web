@@ -122,6 +122,17 @@ do $$ begin
   end if;
 end $$;
 
+-- 4) Chat do pregão ao vivo na tela do processo (monitor-processo-ui.js montarChat): Realtime de INSERT em
+--    operacao_monitor_mudancas. O Realtime respeita a RLS de leitura que já existe (pode_acessar_empresa_operacao):
+--    cada cliente só recebe as linhas das empresas que já pode ver. Sem a publicação, a tela relê a cada 30 s.
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+    and to_regclass('public.operacao_monitor_mudancas') is not null
+    and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'operacao_monitor_mudancas') then
+    execute 'alter publication supabase_realtime add table public.operacao_monitor_mudancas';
+  end if;
+end $$;
+
 notify pgrst, 'reload schema';
 commit;
 

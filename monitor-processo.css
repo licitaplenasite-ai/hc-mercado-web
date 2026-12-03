@@ -28,3 +28,7 @@
 .mp-links { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); }
 .mp-link { color: var(--action-text); font: var(--text-body); display: inline-flex; align-items: center; min-height: 44px; }
 #hoje-monitor .hoje-alerta li button { grid-column: 2; width: max-content; min-height: 44px; }
+/* "Chat do pregão" ao vivo (montarChat): selo "ao vivo" e destaque da mensagem nova do pregoeiro. */
+.mp-chat { margin-top: var(--space-8); }
+.mp-ao-vivo { border-color: var(--success-border, var(--border-default)); color: var(--success-text, var(--text-primary)); margin-left: var(--space-8); }
+.mp-chat-novo { background: var(--attention-bg); border-left: 3px solid var(--attention-border); padding-left: var(--space-8); }

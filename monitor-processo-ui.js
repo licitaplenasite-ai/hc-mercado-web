@@ -1,10 +1,13 @@
-/* global module, document, MutationObserver, URL, setTimeout, clearTimeout, SUPABASE_URL, SUPABASE_ANON_KEY */
+/* global module, document, MutationObserver, URL, setTimeout, clearTimeout, setInterval, clearInterval, SUPABASE_URL, SUPABASE_ANON_KEY */
 // "Mudou algo no edital?": mostra o que o robô scripts/monitor_processos.js gravou (supabase/operacao_monitor_edital.sql).
 // Lê com o cliente supabase do usuário (RLS: só processos das empresas que ele acessa). Tudo por textContent.
 // Três usos, um módulo:
 //   montar       cartão "Últimas atividades" dentro do processo (sistema.html): situação, "Atualizado em…", contadores,
 //                aviso de que a resposta a esclarecimento vira regra do edital e a lista do que mudou.
 //   montarHoje   bloco no "Hoje" (sistema.html) com as mudanças dos últimos 7 dias, botão "Abrir processo".
+//   montarChat   "Chat do pregão" ao vivo (sistema.html, dentro do montar, e dossiê de processos.html): junta as mensagens de
+//                todas as fontes (robôs Compras.gov/Serpro, PCP, Compras RJ e extensão em operacao_monitor_mudancas, e o que a
+//                extensão gravou em pregoes_gravados_mensagens), sem repetir, da mais nova para a mais velha.
 //   marcarFunil  selo no cartão do Funil (painel.html): "Mudou o edital (N)" ou "Monitorado". Liga sozinho na página que
 //                tem #kanban-quadro; só acrescenta um <span> com as classes de selo que o painel já tem.
 // Banco sem as tabelas (SQL ainda não aplicado): nada aparece.
@@ -47,6 +50,41 @@
     if (recentes > 0) return { classe: 'perto', texto: `Mudou o edital (${recentes})` };
     return monitorado ? { classe: 'ok', texto: 'Monitorado' } : null;
   }
+  // ---------- chat do pregão (regras puras) ----------
+  const FONTES = { comprasgov: 'Compras.gov', portal: 'Portal', extensao: 'Extensão' };
+  const BRASILIA = (dh) => (dh ? new Date(`${String(dh).slice(0, 19)}-03:00`).toISOString() : null); // data_hora da extensão: hora do portal
+  const textoDoResumo = (r) => { const m = /:\s"([\s\S]*)"$/.exec(r || ''); return m ? m[1] : String(r || ''); };
+  const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
+  function quemEscreveu(autor) {
+    if (/^(pregoeir|agente de contrata|comiss|leiloeir)/i.test(autor || '')) return 'Pregoeiro';
+    if (/^sistema$/i.test(autor || '')) return 'Sistema';
+    return autor ? String(autor).slice(0, 40) : 'Chat';
+  }
+  // Mudanças tipo chat + mensagens gravadas pela extensão -> uma lista só. Repetida = mesma chave (a extensão grava a
+  // mesma md5 nos dois lugares) ou mesmo texto no mesmo minuto (robô e extensão leram a mesma mensagem).
+  function juntarChat(mudancas, gravadas) {
+    const out = [], vistos = new Set();
+    const somar = (x) => {
+      const t = Date.parse(x.quando || '');
+      const chaves = [x.chave, `${Number.isFinite(t) ? Math.floor(t / 60000) : 'sem'}|${normal(x.texto)}`];
+      if (chaves.some((k) => vistos.has(k))) return;
+      chaves.forEach((k) => vistos.add(k));
+      out.push(x);
+    };
+    for (const m of mudancas || []) {
+      if (m.tipo !== 'chat') continue;
+      somar({ chave: String(m.chave || '').replace(/^chat\|/, ''), quando: m.ocorrido_em || m.detectado_em, autor: quemEscreveu(m.detalhe?.autor),
+        item: m.detalhe?.item || null, texto: textoDoResumo(m.resumo), fonte: m.fonte, paraOutro: /\(para outro licitante\)/.test(m.resumo || '') });
+    }
+    for (const g of gravadas || []) {
+      somar({ chave: g.chave, quando: BRASILIA(g.data_hora) || g.gravado_em, autor: quemEscreveu(g.autor), item: g.numero_item || null,
+        texto: g.texto, fonte: 'extensao', paraOutro: false });
+    }
+    return out.sort((a, b) => (Date.parse(b.quando || '') || 0) - (Date.parse(a.quando || '') || 0));
+  }
+  // Mensagem nova do pregoeiro desde a última leitura (destaque e som): só depois da 1ª carga.
+  const novasDoPregoeiro = (lista, vistas) => (vistas ? lista.filter((x) => x.autor === 'Pregoeiro' && !vistas.has(x.chave)) : []);
+
   const semTabela = (erro) => Boolean(erro) && (erro.code === '42P01' || erro.code === 'PGRST205' || erro.status === 404);
 
   // ---------- desenho ----------
@@ -91,10 +129,11 @@
     raiz.append(regra);
 
     raiz.append(el(doc, 'h3', 'mp-subtitulo', 'Últimas atividades'));
-    if (!mudancas.length) raiz.append(el(doc, 'p', 'mp-apoio', 'Nada registrado ainda.'));
+    const atividades = mudancas.filter((m) => m.tipo !== 'chat'); // o chat aparece no bloco "Chat do pregão", ao vivo
+    if (!atividades.length) raiz.append(el(doc, 'p', 'mp-apoio', 'Nada registrado ainda.'));
     else {
       const ol = el(doc, 'ol', 'mp-lista');
-      for (const m of mudancas) {
+      for (const m of atividades) {
         const li = el(doc, 'li', recente(m, agora) ? 'mp-item mp-novo' : 'mp-item');
         const topo = el(doc, 'p', 'mp-topo');
         topo.append(el(doc, 'span', 'mp-selo', ROTULOS[m.tipo] || 'Registro'));
@@ -116,6 +155,92 @@
     alvo.replaceChildren(raiz);
   }
 
+  // ---------- chat do pregão ao vivo ----------
+  function desenharChat(alvo, lista, { novas = [], aoVivo = false } = {}) {
+    const doc = alvo.ownerDocument;
+    const raiz = el(doc, 'section', 'mp mp-chat');
+    const topo = el(doc, 'h3', 'mp-subtitulo', 'Chat do pregão ');
+    if (aoVivo) { const v = el(doc, 'span', 'mp-selo mp-ao-vivo', '● ao vivo'); v.title = 'Atualiza sozinho enquanto esta tela está aberta'; topo.append(v); }
+    raiz.append(topo);
+    if (!lista.length) raiz.append(el(doc, 'p', 'mp-apoio', 'Nenhuma mensagem do chat ainda. Com o vigia ligado, as mensagens do pregoeiro aparecem aqui.'));
+    else {
+      const novasChaves = new Set(novas.map((x) => x.chave));
+      const ol = el(doc, 'ol', 'mp-lista');
+      for (const x of lista.slice(0, 200)) {
+        const li = el(doc, 'li', novasChaves.has(x.chave) ? 'mp-item mp-novo mp-chat-novo' : 'mp-item');
+        const t = el(doc, 'p', 'mp-topo');
+        t.append(el(doc, 'strong', '', x.autor));
+        if (x.item) t.append(el(doc, 'span', 'mp-selo', `Item ${x.item}`));
+        if (x.paraOutro) t.append(el(doc, 'span', 'mp-selo', 'para outro licitante'));
+        t.append(el(doc, 'span', 'mp-quando', dataLocal(x.quando)), el(doc, 'span', 'mp-selo', FONTES[x.fonte] || 'Chat'));
+        li.append(t, el(doc, 'p', 'mp-resumo', x.texto));
+        ol.append(li);
+      }
+      raiz.append(ol);
+    }
+    alvo.replaceChildren(raiz);
+  }
+  // Data e hora no fuso de quem está vendo (o navegador), como pedido pelo dono.
+  function dataLocal(v) {
+    const d = v ? new Date(v) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  }
+  function bip(doc) {
+    try {
+      const Ctx = doc.defaultView?.AudioContext || doc.defaultView?.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + 0.25);
+    } catch { /* navegador sem som liberado: fica só o destaque */ }
+  }
+
+  // Lê as duas fontes e redesenha. Ao vivo: Realtime (INSERT em operacao_monitor_mudancas do processo, se a tabela estiver
+  // na publicação supabase_realtime; a RLS vale) e, sempre, uma releitura a cada 30 s com a aba visível (para quando o
+  // Realtime não está ligado). Para sozinho quando o alvo sai da tela ou quando fechar() é chamado.
+  async function montarChat({ alvo, cliente, processoId, intervaloMs = 30000 }) {
+    if (!alvo || !cliente || !UUID.test(processoId || '')) return { fechar() {} };
+    const doc = alvo.ownerDocument;
+    let vistas = null, timer = null, canal = null, fechado = false, idCompra;
+    const fechar = () => {
+      fechado = true; if (timer) clearInterval(timer);
+      try { if (canal) cliente.removeChannel(canal); } catch { /* já fechado */ }
+    };
+    const ler = async () => {
+      if (fechado) return;
+      if (!alvo.isConnected) { fechar(); return; }
+      if (doc.visibilityState === 'hidden' || alvo.offsetParent === null) return; // aba escondida ou janela do processo fechada
+      try {
+        if (idCompra === undefined) {
+          const m = await cliente.from('operacao_monitor_processos').select('id_compra').eq('processo_id', processoId).maybeSingle();
+          idCompra = /^\d{17}$/.test(m.data?.id_compra || '') ? m.data.id_compra : null;
+        }
+        const [ms, gs] = await Promise.all([
+          cliente.from('operacao_monitor_mudancas').select('chave,tipo,resumo,detalhe,fonte,ocorrido_em,detectado_em').eq('processo_id', processoId)
+            .eq('tipo', 'chat').order('detectado_em', { ascending: false }).limit(300),
+          idCompra ? cliente.from('pregoes_gravados_mensagens').select('chave,numero_item,data_hora,autor,texto,gravado_em').eq('id_compra', idCompra)
+            .order('gravado_em', { ascending: false }).limit(300) : Promise.resolve({ data: [] }),
+        ]);
+        if (fechado) return;
+        if (semTabela(ms.error)) { alvo.replaceChildren(); fechar(); return; }
+        const lista = juntarChat(ms.data || [], gs.error ? [] : gs.data || []);
+        const novas = novasDoPregoeiro(lista, vistas);
+        vistas = new Set(lista.map((x) => x.chave));
+        desenharChat(alvo, lista, { novas, aoVivo: true });
+        if (novas.length) bip(doc);
+      } catch { /* sem rede: tenta na próxima volta */ }
+    };
+    await ler();
+    if (fechado) return { fechar };
+    timer = setInterval(ler, intervaloMs);
+    try {
+      canal = cliente.channel?.(`chat-${processoId}`)
+        ?.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'operacao_monitor_mudancas', filter: `processo_id=eq.${processoId}` }, () => { void ler(); })
+        ?.subscribe();
+    } catch { canal = null; }
+    return { fechar };
+  }
+
   async function montar({ alvo, contexto, cliente }) {
     let vivo = true;
     const processoId = contexto?.processoId;
@@ -123,7 +248,7 @@
     try {
       const [m, ms] = await Promise.all([
         cliente.from('operacao_monitor_processos').select('processo_id,numero_controle_pncp,id_compra,situacao,encerramento_propostas,verificado_em,erro').eq('processo_id', processoId).maybeSingle(),
-        cliente.from('operacao_monitor_mudancas').select('tipo,resumo,ocorrido_em,detectado_em,alerta').eq('processo_id', processoId).order('detectado_em', { ascending: false }).limit(30),
+        cliente.from('operacao_monitor_mudancas').select('tipo,resumo,ocorrido_em,detectado_em,alerta').eq('processo_id', processoId).order('detectado_em', { ascending: false }).limit(300), // dia de sessão: dezenas de mensagens do chat
       ]);
       if (!vivo) return { fechar() {} };
       if (semTabela(m.error) || semTabela(ms.error)) { alvo.replaceChildren(); return { fechar() {} }; }
@@ -131,7 +256,14 @@
       // Mais recente primeiro pela data do fato (o PNCP às vezes registra fora de ordem).
       else desenhar(alvo, { processoId, monitor: m.data, mudancas: (ms.data || []).sort((a, b) => String(b.ocorrido_em || b.detectado_em).localeCompare(String(a.ocorrido_em || a.detectado_em))) });
     } catch { if (vivo) alvo.replaceChildren(); }
-    return { fechar() { vivo = false; alvo.replaceChildren(); } };
+    // Chat ao vivo logo abaixo, no mesmo cartão.
+    let chat = { fechar() {} };
+    if (vivo && alvo.firstChild) {
+      const caixa = el(alvo.ownerDocument, 'div', 'mp-chat-caixa');
+      alvo.append(caixa);
+      chat = await montarChat({ alvo: caixa, cliente, processoId });
+    }
+    return { fechar() { vivo = false; chat.fechar(); alvo.replaceChildren(); } };
   }
 
   // Bloco no "Hoje": mesmo desenho dos outros alertas (classes hoje-alerta/hoje-selo de app-comercial.css).
@@ -218,7 +350,8 @@
     return { parar() { obs.disconnect(); clearTimeout(timer); } };
   }
 
-  const api = { contar, recente, seloFunil, linkRecurso, linkPncp, linkQuadro, desenhar, montar, montarHoje, marcarFunil, REGRA };
+  const api = { contar, recente, seloFunil, linkRecurso, linkPncp, linkQuadro, desenhar, montar, montarHoje, marcarFunil, REGRA,
+    juntarChat, novasDoPregoeiro, quemEscreveu, desenharChat, montarChat };
   if (typeof module === 'object' && module.exports) module.exports = api;
   global.LicitaMonitorProcesso = api;
 
