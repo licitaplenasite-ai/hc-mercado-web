@@ -31,4 +31,11 @@
 /* "Chat do pregão" ao vivo (montarChat): selo "ao vivo" e destaque da mensagem nova do pregoeiro. */
 .mp-chat { margin-top: var(--space-8); }
 .mp-ao-vivo { border-color: var(--success-border, var(--border-default)); color: var(--success-text, var(--text-primary)); margin-left: var(--space-8); }
-.mp-chat-novo { background: var(--attention-bg); border-left: 3px solid var(--attention-border); padding-left: var(--space-8); }
+/* Chat em "balões" legíveis no celular (390px) e no computador; selo "ao vivo" fica no topo ao rolar. Sem rolagem lateral. */
+.mp-chat-caixa, .mp-chat { background: inherit; min-width: 0; max-width: 100%; }
+.mp-chat > .mp-subtitulo { position: sticky; top: 0; z-index: 1; background: inherit; padding: var(--space-4) 0; }
+.mp-chat .mp-lista { gap: var(--space-8); }
+.mp-chat .mp-item { border-top: 0; padding: var(--space-8) var(--space-12); border-radius: 12px; border: 1px solid var(--border-default); background: var(--surface-sunken); }
+.mp-chat .mp-item.mp-chat-novo { border-color: var(--attention-border); background: var(--attention-bg); }
+.mp-chat .mp-resumo { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 480px) { .mp-chat .mp-item { padding: var(--space-8); } .mp-chat .mp-topo { gap: 2px var(--space-4); } }

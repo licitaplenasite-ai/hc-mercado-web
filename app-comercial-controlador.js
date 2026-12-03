@@ -673,11 +673,18 @@
       // Empresa ativa salva (mesma chave do painel e do operacao.html): só vale se estiver entre as autorizadas.
       const preferida = CORE.lerPreferencia(storage);
       if (preferida && empresasAutorizadas().some((x) => x.empresaId === preferida)) el('empresa-ativa').value = preferida;
+      // Link direto: o par precisa estar no catálogo desta conta; abrir ainda passa por consultar (selecionar).
+      const link = CORE.lerLinkDireto(busca);
+      // Vindo de um aviso ou link de processo: o Hoje e o seletor ficam na empresa dele (sem misturar CNPJs), e ela vira
+      // a empresa ativa das outras páginas (mesma chave de preferência).
+      if (link && empresasAutorizadas().some((x) => x.empresaId === link.empresaId)) {
+        el('empresa-ativa').value = link.empresaId;
+        filtroMeuDia = link.empresaId;
+        CORE.gravarPreferencia({ empresaId: link.empresaId }, storage);
+      }
       visao = 'hoje';
       renderizarHoje();
       mostrar('area'); aviso('', '');
-      // Link direto: o par precisa estar no catálogo desta conta; abrir ainda passa por consultar (selecionar).
-      const link = CORE.lerLinkDireto(busca);
       if (!link) return;
       if (processosDe(link.empresaId).some((a) => a.processoId === link.processoId)) return abrirProcesso(link.empresaId, link.processoId);
       aviso(MSG.processoNaoAutorizado, 'erro');

@@ -267,13 +267,15 @@
   }
 
   // Bloco no "Hoje": mesmo desenho dos outros alertas (classes hoje-alerta/hoje-selo de app-comercial.css).
-  async function montarHoje({ alvo, cliente, abrir, agora = Date.now() }) {
+  async function montarHoje({ alvo, cliente, abrir, agora = Date.now(), empresaId = null }) {
     if (!alvo || !cliente) return;
     const desde = new Date(agora - DIAS_ALERTA * 86400000).toISOString();
     let r;
     try {
-      r = await cliente.from('operacao_monitor_mudancas').select('processo_id,empresa_id,tipo,resumo,detectado_em,operacao_processos(objeto,numero)')
-        .eq('alerta', true).gte('detectado_em', desde).order('detectado_em', { ascending: false }).limit(20);
+      let q = cliente.from('operacao_monitor_mudancas').select('processo_id,empresa_id,tipo,resumo,detectado_em,operacao_processos(objeto,numero)')
+        .eq('alerta', true).gte('detectado_em', desde);
+      if (UUID.test(empresaId || '')) q = q.eq('empresa_id', empresaId); // vindo de um processo: só a empresa dele
+      r = await q.order('detectado_em', { ascending: false }).limit(20);
     } catch { r = { error: {} }; }
     if (r.error || !r.data?.length) { alvo.hidden = true; alvo.replaceChildren(); return; }
     const doc = alvo.ownerDocument;

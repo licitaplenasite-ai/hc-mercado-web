@@ -81,3 +81,16 @@ test("montarChat: lê as duas fontes, liga o Realtime filtrado pelo processo e p
   chat.fechar();
   assert.equal(canais[0].removido, true);
 });
+
+test("montarHoje: vindo do link de um processo, só as mudanças da empresa dele", async () => {
+  const E = "22222222-2222-4222-8222-222222222222";
+  const filtros = [];
+  const q = { select() { return q; }, eq(c, v) { filtros.push(`${c}=${v}`); return q; }, gte() { return q; }, order() { return q; },
+    limit: async () => ({ data: [] }) };
+  const alvo = { hidden: false, replaceChildren() {} };
+  await M.montarHoje({ alvo, cliente: { from: () => q }, empresaId: E });
+  assert.ok(filtros.includes(`empresa_id=${E}`));
+  filtros.length = 0;
+  await M.montarHoje({ alvo, cliente: { from: () => q } });
+  assert.ok(!filtros.some((f) => f.startsWith("empresa_id=")), "sem link: todas as empresas, como antes");
+});
