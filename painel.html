@@ -3630,7 +3630,8 @@
   // Compra do PNCP de um registro: a própria (robô do PNCP) ou a que o robô dos diários ligou ao aviso
   // (dado.numeroControlePncpVinculado, scripts/fontes/disputa.js). "fonte:..." sozinho não é do PNCP.
   function controlePncpDe(r) {
-    if (r && r.numeroControlePncpVinculado) return r.numeroControlePncpVinculado;
+    // vinculoRegra >= 2: só vínculo feito com todas as conferências de disputa.js#casaComPncp.
+    if (r && r.numeroControlePncpVinculado && r.vinculoRegra >= 2) return r.numeroControlePncpVinculado;
     const c = r && r.numeroControlePNCP;
     return c && !String(c).startsWith("fonte:") ? c : null;
   }

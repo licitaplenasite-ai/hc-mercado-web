@@ -110,7 +110,8 @@
     // "www.licitanet.com.br" citado no aviso é só a página inicial do portal, não o processo: vale como "home".
     const inicial = direto && /^https?:\/\/[^/?#]+\/?$/i.test(direto);
     if (direto && !inicial) return { nome, url: direto, como: "link", nota: null };
-    const pncp = linkPncpDe(r.numeroControlePncpVinculado);
+    // vinculoRegra >= 2: vínculo feito com todas as conferências de scripts/fontes/disputa.js#casaComPncp.
+    const pncp = r.vinculoRegra >= 2 ? linkPncpDe(r.numeroControlePncpVinculado) : null;
     if (pncp) return { nome, url: pncp, como: "pncp", nota: null };
     const na = numeroAno(r);
     const onde = nome ? `no ${nome}` : "no portal";

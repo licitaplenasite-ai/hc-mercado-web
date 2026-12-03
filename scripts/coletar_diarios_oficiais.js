@@ -35,7 +35,7 @@
 const { criarCliente, chaveFonte, paraLinha } = require("./fontes/comum");
 const T = require("./fontes/avisos_texto");
 const ext = require("./fontes/diario_extracao");
-const { aplicarDisputa, vincularLinhas } = require("./fontes/disputa");
+const { aplicarDisputa, vincularLinhas, vinculoAindaValido } = require("./fontes/disputa");
 
 const ADAPTADORES = { dou: require("./fontes/dou"), qd: require("./fontes/querido_diario") };
 
@@ -74,7 +74,8 @@ function linhaDoItem(fonte, item, chaves, anterior) {
     codigoUnidade: item.uasg || null,
     chavesProcesso: chaves,
     vistoNoDiarioEm: (anterior && anterior.vistoNoDiarioEm) || item.publicacao || null,
-    numeroControlePncpVinculado: (anterior && anterior.vinculado) || null,
+    // Vínculo, link do processo e valor achados no PNCP numa rodada anterior: a releitura do diário não os perde.
+    ...((anterior && anterior.vinculo) || {}),
   }, item.trecho);
   return { ...base, dado };
 }
@@ -133,7 +134,11 @@ function decidir(fontes, pncp, anteriores, outrosDiarios = []) {
   const apagar = [];
   const vistoPrimeiro = [];
   for (const [chave, a] of anteriores) {
-    const noPncp = [...(a.chaves || []), `controle:${a.vinculado}`].map((k) => pncp.get(k)).find(Boolean);
+    // Pela compra ligada, só se o vínculo for da regra atual e ainda conferir com a linha do PNCP (vínculo errado
+    // apagaria o aviso verdadeiro).
+    const ligada = a.vinculo && pncp.get(`controle:${a.vinculo.numeroControlePncpVinculado}`);
+    const pelaLigada = ligada && vinculoAindaValido({ ...a.aviso, ...a.vinculo }, ligada.controle, ligada.dado) ? ligada : null;
+    const noPncp = (a.chaves || []).map((k) => pncp.get(k)).find(Boolean) || pelaLigada;
     if (noPncp) {
       apagar.push(chave);
       vistoPrimeiro.push({ chave, fonte: a.fonteId, vistoNoDiarioEm: a.vistoNoDiarioEm || null, numeroControlePNCP: noPncp.controle, publicacaoPncp: noPncp.publicacao || null });
@@ -157,11 +162,12 @@ async function paginas(banco, caminho) {
 }
 
 async function indicePncp(banco, desdeIso) {
-  const sel = "chave,numero_controle_pncp,publicacao,uf,mod:dado->>modalidadeNome,num:dado->>numeroCompra,ano:dado->>anoCompra,uasg:dado->>codigoUnidade,mun:dado->>municipio";
+  const sel = "chave,numero_controle_pncp,publicacao,uf,mod:dado->>modalidadeNome,num:dado->>numeroCompra,ano:dado->>anoCompra,uasg:dado->>codigoUnidade,mun:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId";
   const linhas = await paginas(banco, `${TABELA}?select=${encodeURIComponent(sel)}&numero_controle_pncp=not.is.null&publicacao=gte.${desdeIso}`);
   const indice = new Map();
   for (const l of linhas) {
-    indice.set(`controle:${l.numero_controle_pncp}`, { controle: l.numero_controle_pncp, publicacao: l.publicacao });
+    const dado = { orgao: l.orgao, municipio: l.mun, uf: l.uf, esferaId: l.esfera, codigoUnidade: l.uasg, modalidadeNome: l.mod, numeroCompra: l.num, anoCompra: l.ano };
+    indice.set(`controle:${l.numero_controle_pncp}`, { controle: l.numero_controle_pncp, publicacao: l.publicacao, dado });
     for (const k of T.chavesDoProcesso({ uasg: l.uasg, uf: l.uf, municipio: l.mun, modalidade: l.mod, numero: l.num, ano: l.ano })) {
       indice.set(k, { controle: l.numero_controle_pncp, publicacao: l.publicacao });
     }
@@ -169,12 +175,23 @@ async function indicePncp(banco, desdeIso) {
   return indice;
 }
 
+// Linha gravada -> vínculo com o PNCP (para manter na releitura) e campos do aviso (para reconferir o vínculo).
+function anteriorDoBanco(l) {
+  const aviso = { uf: l.uf, municipio: l.mun, orgao: l.orgao, esferaId: l.esfera, codigoUnidade: l.uasg, modalidadeNome: l.mod, numeroCompra: l.num, anoCompra: l.ano, cnpjOrgao: l.cnpj };
+  const vinculo = l.vinculado
+    ? { numeroControlePncpVinculado: l.vinculado, vinculoRegra: l.regra, cnpjOrgaoPncp: l.cnpjPncp, link_disputa: l.link || null, valorTotalEstimado: typeof l.valor === "number" ? l.valor : null }
+    : l.link ? { link_disputa: l.link } : null;
+  return { aviso, vinculo };
+}
+
 async function linhasAnteriores(banco) {
-  const sel = "chave,chaves:dado->chavesProcesso,visto:dado->>vistoNoDiarioEm,fonteId:dado->>fonteId,vinculado:dado->>numeroControlePncpVinculado";
+  const sel = "chave,uf,chaves:dado->chavesProcesso,visto:dado->>vistoNoDiarioEm,fonteId:dado->>fonteId,vinculado:dado->>numeroControlePncpVinculado,"
+    + "regra:dado->vinculoRegra,cnpjPncp:dado->>cnpjOrgaoPncp,link:dado->>link_disputa,valor:dado->valorTotalEstimado,cnpj:dado->>cnpjOrgao,"
+    + "mun:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,uasg:dado->>codigoUnidade,mod:dado->>modalidadeNome,num:dado->>numeroCompra,ano:dado->>anoCompra";
   const mapa = new Map();
   for (const id of Object.keys(ADAPTADORES)) {
     for (const l of await paginas(banco, `${TABELA}?select=${encodeURIComponent(sel)}&chave=like.${encodeURIComponent(chaveFonte(id, "*"))}`)) {
-      mapa.set(l.chave, { chaves: Array.isArray(l.chaves) ? l.chaves : [], vistoNoDiarioEm: l.visto, fonteId: l.fonteId || id, vinculado: l.vinculado || null });
+      mapa.set(l.chave, { chaves: Array.isArray(l.chaves) ? l.chaves : [], vistoNoDiarioEm: l.visto, fonteId: l.fonteId || id, ...anteriorDoBanco(l) });
     }
   }
   return mapa;
@@ -313,4 +330,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários oficiais:", e); process.exit(1); });
 }
 
-module.exports = { decidir, linhaDoItem, completarComIa };
+module.exports = { decidir, linhaDoItem, completarComIa, anteriorDoBanco };

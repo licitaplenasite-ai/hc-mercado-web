@@ -30,7 +30,7 @@
 //   MAX_PNCP_VINCULO=80        avisos novos procurados no PNCP por rodada (scripts/fontes/disputa.js#vincularLinhas)
 const { criarCliente, paraLinha, chaveFonte, mascararCpf } = require("./fontes/comum");
 const ext = require("./fontes/diario_extracao");
-const { aplicarDisputa, vincularLinhas } = require("./fontes/disputa");
+const { aplicarDisputa, vincularLinhas, vinculoAindaValido } = require("./fontes/disputa");
 
 const DIARIOS = {
   "diario-aam": { modulo: require("./fontes/diario_aam"), dias: 3, semPublicacaoEhFalha: true },
@@ -148,7 +148,7 @@ async function lerPaginado(banco, caminho) {
 
 // Oportunidades do PNCP na UF (padrão AM), só os campos da comparação.
 async function lerPncpAm(banco, uf = "AM") {
-  const sel = "chave,controle:numero_controle_pncp,objeto,publicacao,encerramento,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra";
+  const sel = "chave,controle:numero_controle_pncp,uf,uasg:dado->>codigoUnidade,objeto,publicacao,encerramento,municipio:dado->>municipio,orgao:dado->>orgao,esfera:dado->>esferaId,modalidade:dado->>modalidadeNome,numero:dado->>numeroCompra,ano:dado->>anoCompra";
   const linhas = await lerPaginado(banco, `${TABELA}?select=${encodeURIComponent(sel)}&uf=eq.${uf}&numero_controle_pncp=not.is.null`);
   return linhas.map((l) => ({ ...l, abertura: l.encerramento }));
 }
@@ -200,10 +200,16 @@ function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
   let repetidas = 0;
 
   // Linhas já gravadas que o PNCP passou a ter: saem (o PNCP traz itens, anexos e valor). O aviso já ligado a uma
-  // compra do PNCP (dado.numeroControlePncpVinculado) sai quando essa compra entra na tabela.
+  // compra do PNCP (dado.numeroControlePncpVinculado) sai quando essa compra entra na tabela, mas só se o vínculo
+  // for da regra atual e ainda conferir com a linha do PNCP: vínculo errado apagaria o aviso verdadeiro.
   const controles = new Map(pncp.filter((p) => p.controle).map((p) => [p.controle, p]));
+  const pelaLigada = (dado) => {
+    const p = controles.get(dado.numeroControlePncpVinculado);
+    const linhaPncp = p && { orgao: p.orgao, municipio: p.municipio, uf: p.uf, esferaId: p.esfera, codigoUnidade: p.uasg, modalidadeNome: p.modalidade, numeroCompra: p.numero, anoCompra: p.ano };
+    return p && vinculoAindaValido(dado, p.controle, linhaPncp) ? p : null;
+  };
   for (const g of gravadas) {
-    const p = controles.get(g.dado.numeroControlePncpVinculado) || noPncp.achar(paraComparar(g.dado));
+    const p = pelaLigada(g.dado) || noPncp.achar(paraComparar(g.dado));
     if (!p) continue;
     apagar.add(g.chave);
     if (p.publicacao && g.dado.publicacao) antecedencias.push(Math.round((Date.parse(p.publicacao) - Date.parse(String(g.dado.publicacao).slice(0, 10))) / 86400000));
