@@ -11,6 +11,7 @@
 // Cada aviso é reservado em avisos_celular_enviados (chave primária usuario+chave) ANTES de enviar: rodadas
 // simultâneas dos dois workflows não repetem aviso. Envio falhou em todos os aparelhos: a reserva volta.
 // Inscrição que o serviço de push dá como morta (404/410) é apagada.
+// No fim chama scripts/avisos_whatsapp.js (mensagem do pregoeiro no WhatsApp; sem as chaves WHATSAPP_* sai sem erro).
 // Env: SUPABASE_SERVICE_ROLE_KEY, VAPID_CHAVE_PUBLICA, VAPID_CHAVE_PRIVADA (obrigatórias; sem VAPID sai sem erro).
 //   VAPID_CONTATO (padrão mailto:licitaplena@licitaplena.com.br), SITE_URL (padrão https://licitaplena.com.br),
 //   AVISO_MUDANCA_MAX_HORAS (72), PRAZO_HORAS (24), CERTIDAO_DIAS (7), BOLETIM_MAX_HORAS (12).
@@ -164,7 +165,10 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch((e) => { console.error(`ERRO nos avisos no celular: ${e.message}`); process.exitCode = 1; });
+  // WhatsApp (scripts/avisos_whatsapp.js) vem depois do push em toda rodada: vigia do chat e workflows já chamam este arquivo.
+  main().catch((e) => { console.error(`ERRO nos avisos no celular: ${e.message}`); process.exitCode = 1; })
+    .then(() => require("./avisos_whatsapp").executar())
+    .catch((e) => { console.error(`ERRO nos avisos por WhatsApp: ${e.message}`); process.exitCode = 1; });
 }
 
-module.exports = { momentoDoLembrete, avisosDeMudancas, avisosDeLembretes, avisosDePrazosProcesso, avisosDeCertidoes, avisosDeBoletim, filtrarPorPreferencia };
+module.exports = { momentoDoLembrete, avisosDeMudancas, avisosDeLembretes, avisosDePrazosProcesso, avisosDeCertidoes, avisosDeBoletim, filtrarPorPreferencia, reservar };

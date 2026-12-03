@@ -138,6 +138,35 @@
     return sec;
   }
 
+  // Mensagem do pregoeiro também no WhatsApp: número + autorização expressa (LGPD), revogável aqui mesmo.
+  function blocoWhatsapp(info) {
+    const sec = criar("div", { className: "lp-cartao" }, criar("h3", { textContent: "Mensagem do pregoeiro no WhatsApp" }));
+    const msg = criar("p", { className: "lp-dica", role: "status" });
+    const wa = info.whatsapp || {};
+    if (wa.ativo) {
+      const b = criar("button", { type: "button", textContent: "Parar de receber no WhatsApp" });
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try { await api("POST", { acao: "whatsapp", numero: null }); abrir(); } catch (e) { msg.textContent = e.message; b.disabled = false; }
+      });
+      sec.append(criar("p", { className: "lp-dica", textContent: `Ligado no número terminado em ${wa.final}. Vale o mesmo ajuste de "Mensagem do pregoeiro" acima.` }), b, msg);
+      return sec;
+    }
+    const numero = criar("input", { type: "tel", id: "lp-whatsapp-numero", autocomplete: "tel-national", inputMode: "tel", maxLength: 20, placeholder: "(92) 99999-0000" });
+    const aceite = criar("input", { type: "checkbox", id: "lp-whatsapp-aceite" });
+    const b = criar("button", { type: "button", className: "lp-primario", textContent: "Receber no WhatsApp" });
+    b.addEventListener("click", async () => {
+      if (!aceite.checked) { msg.textContent = "Marque a autorização para continuar."; return; }
+      b.disabled = true;
+      try { await api("POST", { acao: "whatsapp", numero: numero.value, consentimento: true }); abrir(); } catch (e) { msg.textContent = e.message; b.disabled = false; }
+    });
+    sec.append(
+      criar("label", { htmlFor: "lp-whatsapp-numero", textContent: "Celular com DDD" }), numero,
+      criar("label", { className: "lp-opcao" }, [aceite, "Autorizo o LicitaPlena a usar este número só para me avisar no WhatsApp quando o pregoeiro escrever nos meus processos. Posso cancelar quando quiser, aqui mesmo (LGPD, art. 7º, I)."]),
+      b, msg);
+    return sec;
+  }
+
   function montar() {
     if (!document.querySelector('link[href^="gaveta-lateral.css"]')) document.head.append(criar("link", { rel: "stylesheet", href: "gaveta-lateral.css" }));
     const fechar = criar("button", { type: "button", className: "lp-gaveta-fechar", title: "Fechar", textContent: "✕" });
@@ -164,7 +193,7 @@
     fundo.querySelector(".lp-gaveta-fechar").focus();
     try {
       const info = await api("GET");
-      corpo.replaceChildren(blocoInstalar(), await blocoAvisos(info), blocoTipos(info));
+      corpo.replaceChildren(blocoInstalar(), await blocoAvisos(info), blocoTipos(info), blocoWhatsapp(info));
     } catch (e) {
       corpo.replaceChildren(blocoInstalar(), criar("p", { className: "lp-aviso lp-erro", textContent: e.message }));
     }

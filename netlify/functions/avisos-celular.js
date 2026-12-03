@@ -3,6 +3,8 @@
 //   POST {acao:"inscrever", inscricao:{endpoint, keys:{p256dh, auth}}, aparelho?} -> {ok}
 //   POST {acao:"cancelar", endpoint}                      -> {ok}
 //   POST {acao:"preferencias", preferencias:{edital, prazo, pregoeiro, certidao, boletim?}} -> {ok, preferencias}
+//   POST {acao:"whatsapp", numero, consentimento:true} -> {ok, whatsapp}   (numero null: tira o consentimento e apaga)
+//   O GET também devolve whatsapp: {ativo, final} (só os 4 últimos dígitos). Envio: scripts/avisos_whatsapp.js.
 // Login e cadastro aprovado obrigatórios. O envio é do robô (scripts/avisos_celular.js), não daqui: a chave
 // privada VAPID fica só no GitHub; o site só conhece a pública (VAPID_CHAVE_PUBLICA).
 // O endpoint vira destino de POST do robô: só serviços de push conhecidos (sem isso, qualquer URL viraria SSRF
@@ -28,6 +30,15 @@ function validarInscricao(i) {
   if (typeof auth !== "string" || !/^[A-Za-z0-9_-]{22,24}={0,2}$/.test(auth)) return null;
   return { endpoint: u.href, p256dh: p256dh.replace(/=+$/, ""), auth: auth.replace(/=+$/, "") };
 }
+
+// Celular do Brasil com DDD; aceita máscara e o 55 na frente. Grava só dígitos, com 55 (formato da API da Meta).
+function validarWhatsapp(numero) {
+  if (typeof numero !== "string" || numero.length > 30) return null;
+  let d = numero.replace(/\D/g, "");
+  if (d.length === 10 || d.length === 11) d = `55${d}`;
+  return /^55[1-9][0-9][0-9]{8,9}$/.test(d) ? d : null;
+}
+const estadoWhatsapp = (linha) => ({ ativo: Boolean(linha?.whatsapp_numero && linha?.whatsapp_consentido_em), final: linha?.whatsapp_numero ? linha.whatsapp_numero.slice(-4) : null });
 
 function validarPreferencias(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
@@ -70,9 +81,9 @@ exports.handler = async (event) => {
 
   try {
     if (event.httpMethod === "GET") {
-      const [linha] = (await rest(`avisos_celular_preferencias?usuario_id=eq.${usuario}&select=${TIPOS.join(",")}`)) || [];
+      const [linha] = (await rest(`avisos_celular_preferencias?usuario_id=eq.${usuario}&select=${TIPOS.join(",")},whatsapp_numero,whatsapp_consentido_em`)) || [];
       return responder(200, { ok: true, chavePublica: process.env.VAPID_CHAVE_PUBLICA || null,
-        preferencias: Object.fromEntries(TIPOS.map((t) => [t, linha ? linha[t] : true])) });
+        preferencias: Object.fromEntries(TIPOS.map((t) => [t, linha ? linha[t] : true])), whatsapp: estadoWhatsapp(linha) });
     }
     if (String(event.body || "").length > 4000) return responder(413, { erro: "Pedido grande demais." });
     let corpo;
@@ -99,6 +110,18 @@ exports.handler = async (event) => {
         body: JSON.stringify({ usuario_id: auth.userId, ...preferencias, atualizado_em: new Date().toISOString() }) });
       return responder(200, { ok: true, preferencias });
     }
+    if (corpo?.acao === "whatsapp") {
+      let linha = { whatsapp_numero: null, whatsapp_consentido_em: null };
+      if (corpo.numero !== null) {
+        const numero = validarWhatsapp(corpo.numero);
+        if (!numero) return responder(400, { erro: "Número de WhatsApp inválido. Use DDD + número, por exemplo (92) 99999-0000." });
+        if (corpo.consentimento !== true) return responder(400, { erro: "Marque a autorização para receber mensagens no WhatsApp." });
+        linha = { whatsapp_numero: numero, whatsapp_consentido_em: new Date().toISOString() };
+      }
+      await rest("avisos_celular_preferencias?on_conflict=usuario_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({ usuario_id: auth.userId, ...linha, atualizado_em: new Date().toISOString() }) });
+      return responder(200, { ok: true, whatsapp: estadoWhatsapp(linha) });
+    }
     return responder(400, { erro: "Ação inválida." });
   } catch (e) {
     console.error("avisos-celular:", e.message);
@@ -108,3 +131,4 @@ exports.handler = async (event) => {
 
 exports.validarInscricao = validarInscricao;
 exports.validarPreferencias = validarPreferencias;
+exports.validarWhatsapp = validarWhatsapp;
