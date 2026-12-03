@@ -349,7 +349,8 @@ async function vigiar({ minutos, rodada, parar, agora = Date.now, esperar = (ms)
 // lembretes_licitacoes.py (VIGIA_PAREI_MOTIVO), que também manda à equipe. Nunca lança erro: se lançasse, o processo
 // sairia com 1 e o passo de falha do workflow mandaria um segundo "parei".
 async function avisarQueParou(motivo, usuarios, { rest = require("./supabase_dados").restFetch, push = require("./web_push").enviarPush,
-  exec = execFileSync, env = process.env } = {}) {
+  exec = execFileSync, env = process.env, buscar = globalThis.fetch } = {}) {
+  if (await vigiaSubstituido({ env, buscar })) return console.log("[vigia] substituído por outro vigia: sem aviso de \"parei\".");
   const ids = usuarios.filter((u) => /^[0-9a-f-]{36}$/i.test(u));
   const vapid = { publica: env.VAPID_CHAVE_PUBLICA, privada: env.VAPID_CHAVE_PRIVADA, contato: env.VAPID_CONTATO || "mailto:licitaplena@licitaplena.com.br" };
   if (vapid.publica && vapid.privada && ids.length) {
@@ -367,6 +368,25 @@ async function avisarQueParou(motivo, usuarios, { rest = require("./supabase_dad
     exec(PYTHON, ["scripts/lembretes_licitacoes.py"], { stdio: "inherit", timeout: 120000,
       env: { ...env, VIGIA_PAREI_MOTIVO: motivo, VIGIA_PAREI_USUARIOS: ids.join(",") } });
   } catch (erro) { console.error(`[vigia] e-mail de "parei" falhou: ${erro.message}`); }
+}
+
+// Vigia religado à mão cancela o antigo: o novo já está vigiando, então o "parei" do antigo seria alarme falso.
+// Qualquer outra execução do chat-portais.yml ainda não terminada (na fila, esperando ou rodando) conta como substituta.
+// shortcut: um disparo de teste (input "compra") também conta como substituto; separar se isso confundir.
+const outroVigiaAtivo = (runs, runId) => (runs || []).some((r) => r.status !== "completed" && String(r.id) !== String(runId));
+
+// Fora do GitHub Actions ou com a API fora do ar devolve false: na dúvida, avisa.
+async function vigiaSubstituido({ env = process.env, buscar = globalThis.fetch } = {}) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY || !env.GITHUB_RUN_ID) return false;
+  try {
+    const r = await buscar(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/chat-portais.yml/runs?per_page=20`,
+      { headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return outroVigiaAtivo((await r.json()).workflow_runs, env.GITHUB_RUN_ID);
+  } catch (erro) {
+    console.error(`[vigia] não consegui ver se há outro vigia (${erro.message}): aviso mesmo assim.`);
+    return false;
+  }
 }
 
 // Quem acompanha pregão lido pelo vigia (para o aviso "parei" vindo do passo de falha do workflow).
@@ -421,4 +441,4 @@ if (require.main === module) {
 }
 
 module.exports = { inicioDaSessao, idsComSessaoNoCrm, trechoDosIds, fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
-  avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS };
+  avisarQueParou, outroVigiaAtivo, vigiaSubstituido, executarAvisos, SISTEMA_IMPORTA, JANELA_MS };

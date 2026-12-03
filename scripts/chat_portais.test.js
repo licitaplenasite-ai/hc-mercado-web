@@ -266,6 +266,21 @@ test("avisarQueParou: banco fora do ar não derruba o aviso (sem 2º 'parei' pel
   assert.deepEqual(execs, ["scripts/lembretes_licitacoes.py"], "o e-mail sai uma vez e a função não lança erro");
 });
 
+test("vigia substituído: outro run do chat-portais.yml ainda ativo cala o 'parei'; queda real avisa", async () => {
+  const { outroVigiaAtivo } = require("./chat_portais");
+  assert.equal(outroVigiaAtivo([{ id: 7, status: "in_progress" }, { id: 8, status: "queued" }], "7"), true);
+  assert.equal(outroVigiaAtivo([{ id: 7, status: "in_progress" }, { id: 6, status: "completed" }], "7"), false, "só ele mesmo ativo");
+  assert.equal(outroVigiaAtivo(undefined, "7"), false);
+  const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7", VAPID_CHAVE_PUBLICA: "p", VAPID_CHAVE_PRIVADA: "k" };
+  const resposta = (runs, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => ({ workflow_runs: runs }) });
+  for (const [buscar, esperado] of [[resposta([{ id: 7, status: "in_progress" }, { id: 9, status: "pending" }]), 0],
+    [resposta([{ id: 7, status: "in_progress" }]), 1], [resposta([], false), 1], [async () => { throw new Error("rede"); }, 1]]) {
+    const execs = [];
+    await avisarQueParou("motivo", [], { rest: async () => assert.fail("sem push"), exec: () => execs.push(1), env, buscar });
+    assert.equal(execs.length, esperado);
+  }
+});
+
 test("inicioDaSessao: a mais tarde entre PNCP e CRM; sem nenhuma, NaN", () => {
   const { inicioDaSessao } = require("./chat_portais");
   assert.equal(inicioDaSessao("2026-11-27T12:00:00Z", "2026-12-03T18:00:00Z"), Date.parse("2026-12-03T18:00:00Z"));

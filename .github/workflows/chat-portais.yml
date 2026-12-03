@@ -30,8 +30,10 @@ on:
         required: false
         default: ""
 
+# actions: read só para o passo de aviso ver se outro vigia (religado à mão) já substituiu este; aí não avisa "parei".
 permissions:
   contents: read
+  actions: read
 
 jobs:
   vigia:
@@ -60,6 +62,7 @@ jobs:
           ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
           LIMITE_MINUTOS_CHAT: "2"
           MINUTOS: ${{ inputs.minutos }}
         run: node scripts/chat_portais.js --vigia "$MINUTOS"
@@ -76,7 +79,8 @@ jobs:
           ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
-        run: node scripts/chat_portais.js --parei "o job do GitHub caiu ou foi cancelado (status ${{ job.status }})"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/chat_portais.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
 
   # Compras.gov pelo canal oficial pago (Integra Compras, Serpro): roda em paralelo no mesmo disparo.
   # Sem os 2 segredos do Serpro o passo avisa e termina verde. Custo e teto mensal: scripts/chat_comprasgov_serpro.js.
@@ -107,6 +111,7 @@ jobs:
           ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
           MINUTOS: ${{ inputs.minutos }}
           COMPRA: ${{ inputs.compra }}
         run: |
@@ -125,4 +130,5 @@ jobs:
           ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
-        run: node scripts/chat_comprasgov_serpro.js --parei "o job do GitHub caiu ou foi cancelado (status ${{ job.status }})"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/chat_comprasgov_serpro.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
