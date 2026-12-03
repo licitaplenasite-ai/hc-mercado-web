@@ -208,9 +208,11 @@ test("dedup: aviso que o PNCP já tem (município + número/ano) não entra; Câ
   assert.equal(r.jaNoPncp, 1);
 });
 
-test("dedup: sem número, o mesmo objeto com abertura a até 2 dias também conta como já no PNCP", () => {
+test("dedup: sem número não dá para conferir com o PNCP, então o aviso entra mesmo com objeto parecido", () => {
+  // Antes, objeto parecido com abertura a até 2 dias bastava; sem número o órgão e o processo não se confirmam
+  // (casaComPncp): melhor o aviso aparecer duas vezes do que sumir por engano.
   const semNumero = linhaSilves({ campos: { numero: null, ano: null, objeto: "Registro de preços de equipamentos de informática" } });
-  assert.equal(reconciliar({ novas: [semNumero], resultados: [], gravadas: [], pncp: [pncpSilves] }).gravar.length, 0);
+  assert.equal(reconciliar({ novas: [semNumero], resultados: [], gravadas: [], pncp: [pncpSilves] }).gravar.length, 1);
   const outroObjeto = linhaSilves({ campos: { numero: null, ano: null, objeto: "Aquisição de gêneros alimentícios para merenda escolar" } });
   assert.equal(reconciliar({ novas: [outroObjeto], resultados: [], gravadas: [], pncp: [pncpSilves] }).gravar.length, 1);
 });
@@ -224,7 +226,7 @@ test("dedup: linha gravada que apareceu no PNCP sai, com a antecedência do diá
 
 test("homologação publicada no diário tira o aviso do painel; o mesmo aviso em dois diários entra uma vez", () => {
   const gravada = linhaSilves();
-  const fechado = reconciliar({ novas: [], resultados: [{ modalidade: "Pregão - Eletrônico", numero: "046", ano: 2026, municipio: "Silves", orgao: "Município de Silves", esfera: "M" }], gravadas: [{ chave: gravada.chave, dado: gravada.dado }], pncp: [] });
+  const fechado = reconciliar({ novas: [], resultados: [{ modalidade: "Pregão - Eletrônico", numero: "046", ano: 2026, municipio: "Silves", orgao: "Município de Silves", esfera: "M", uf: "AM" }], gravadas: [{ chave: gravada.chave, dado: gravada.dado }], pncp: [] });
   assert.deepEqual(fechado.apagar, [gravada.chave]);
   const noDoe = montarLinha(doe.FONTE, { ...pubBase, idExterno: "299999", orgao: { nome: "Prefeitura Municipal de Silves", municipio: "Silves", uf: "AM", esfera: "M" } }, camposBase);
   const dois = reconciliar({ novas: [linhaSilves(), noDoe], resultados: [], gravadas: [], pncp: [] });
@@ -306,4 +308,21 @@ test("dedup: linha gravada só sai pelo PNCP se esfera, órgão, modalidade, nú
   assert.deepEqual(roda({ modalidade: "Dispensa" }), []);
   assert.deepEqual(roda({ modalidade: null }), []);
   assert.deepEqual(roda({ numero: "46-A" }), []);
+});
+
+test("aviso novo e homologação no diário: só valem com órgão, modalidade, número e ano conferidos", () => {
+  const nova = linhaSilves();
+  const noPncp = (mudanca) => reconciliar({ novas: [linhaSilves()], resultados: [], gravadas: [], pncp: [{ ...pncpSilves, ...mudanca }] });
+  assert.deepEqual([noPncp({}).gravar.length, noPncp({}).jaNoPncp], [0, 1]);
+  for (const mudanca of [{ orgao: "FUNDO MUNICIPAL DE SAUDE DE SILVES" }, { orgao: "SECRETARIA DE ESTADO DE SAUDE", esfera: "E" }, { modalidade: "Dispensa" }, { numero: "46-A" }]) {
+    assert.deepEqual([noPncp(mudanca).gravar.length, noPncp(mudanca).jaNoPncp], [1, 0], JSON.stringify(mudanca));
+  }
+  const homologacao = { modalidade: "Pregão - Eletrônico", numero: "046", ano: 2026, municipio: "Silves", orgao: "Município de Silves", esfera: "M", uf: "AM" };
+  const fecha = (mudanca) => reconciliar({ novas: [linhaSilves()], resultados: [{ ...homologacao, ...mudanca }], gravadas: [{ chave: nova.chave, dado: nova.dado }], pncp: [] });
+  assert.deepEqual(fecha({}).gravar.length, 0);
+  assert.deepEqual(fecha({}).apagar, [nova.chave]);
+  for (const mudanca of [{ orgao: "Câmara Municipal de Silves" }, { orgao: "Fundo Municipal de Saúde de Silves" }, { modalidade: "Dispensa" }, { modalidade: null }, { numero: "47" }, { ano: 2025 }]) {
+    const r = fecha(mudanca);
+    assert.deepEqual([r.gravar.length, r.apagar], [1, []], JSON.stringify(mudanca));
+  }
 });

@@ -226,17 +226,22 @@ function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
   const aceitas = [];
   for (const linha of novas) {
     const alvo = { ...paraComparar(linha.dado), chave: linha.chave };
-    if (noPncp.achar(alvo)) { jaNoPncp += 1; continue; }
+    if (pelaComparacao(linha.dado)) { jaNoPncp += 1; continue; }
     const outro = jaNoDiario.achar(alvo);
     if (outro && outro.chave !== linha.chave) { repetidas += 1; continue; }
     jaNoDiario.incluir(alvo);
     aceitas.push(linha);
   }
-  // Resultado/homologação publicado: o aviso do mesmo município + número/ano sai (gravado ou recém-montado).
-  const encerrados = indexar(resultados.filter((r) => r.numero && r.ano));
-  for (const g of ficam) if (encerrados.achar({ ...paraComparar(g.dado), objeto: "", abertura: null })) apagar.add(g.chave);
+  // Resultado/homologação publicado: o aviso sai (gravado ou recém-montado) só se o resultado for do mesmo órgão,
+  // esfera, modalidade, número e ano (mesma conferência de casaComPncp). Sem modalidade no título, o aviso fica
+  // até a retenção (abertura vencida) tirar.
+  const itensResultado = resultados.filter((r) => r.numero && r.ano).map((r) => ({
+    orgao_nome: r.orgao, municipio_nome: r.municipio, uf: r.uf, esfera_id: r.esfera, modalidade_licitacao_nome: r.modalidade, numero: r.numero, ano: r.ano,
+  }));
+  const encerrado = (dado) => itensResultado.some((item) => casaComPncp(alvoDoDado(dado), item));
+  for (const g of ficam) if (encerrado(g.dado)) apagar.add(g.chave);
   for (const linha of aceitas) {
-    if (encerrados.achar({ ...paraComparar(linha.dado), objeto: "", abertura: null })) { apagar.add(linha.chave); continue; }
+    if (encerrado(linha.dado)) { apagar.add(linha.chave); continue; }
     gravar.push(linha);
   }
   return { gravar, apagar: [...apagar].filter((c) => !gravar.some((l) => l.chave === c)), jaNoPncp, repetidas, antecedencias };
@@ -257,7 +262,7 @@ async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente }) {
     contagem[pub.tipo] = (contagem[pub.tipo] || 0) + 1;
     const municipio = pub.orgao.municipio;
     if (!ext.TIPOS_OPORTUNIDADE.has(pub.tipo)) {
-      if (pub.tipo === "resultado") resultados.push({ ...ext.modalidadeNumero(pub.titulo, pub.texto || ""), municipio, orgao: pub.orgao.nome, esfera: pub.orgao.esfera });
+      if (pub.tipo === "resultado") resultados.push({ ...ext.modalidadeNumero(pub.titulo, pub.texto || ""), municipio, orgao: pub.orgao.nome, esfera: pub.orgao.esfera, uf: pub.orgao.uf });
       continue;
     }
     if (pub.jaLida || !pub.texto) continue;
