@@ -398,4 +398,5 @@ if (require.main === module) {
   tarefa.catch((e) => { console.error(`[chat-portais] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar, avisarQueParou };
+module.exports = { fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
+  avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS };
