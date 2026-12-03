@@ -31,7 +31,7 @@
 //   MAX_PNCP_VINCULO=80        avisos novos procurados no PNCP por rodada (scripts/fontes/disputa.js#vincularLinhas)
 const { criarCliente, paraLinha, chaveFonte, mascararCpf } = require("./fontes/comum");
 const ext = require("./fontes/diario_extracao");
-const { aplicarDisputa, vincularLinhas, vinculoAindaValido, casaComPncp, alvoDoDado, itemDaLinhaPncp } = require("./fontes/disputa");
+const { aplicarDisputa, vincularLinhas, vinculoAindaValido, casaComPncp, alvoDoDado, itemDaLinhaPncp, salvarSemLink } = require("./fontes/disputa");
 
 const DIARIOS = {
   "diario-aam": { modulo: require("./fontes/diario_aam"), dias: 3, semPublicacaoEhFalha: true },
@@ -354,6 +354,8 @@ function imprimirSimulacao(decisao, revisao) {
 // Ordem de propósito: linhas primeiro, estado de "já lido" por último. Se a gravação falhar, a próxima rodada relê.
 async function gravar(banco, { decisao, lidos, revisao, status }) {
   if (decisao.gravar.length) await banco.upsertEmLotes(TABELA, decisao.gravar, "chave", 100);
+  // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link) para medir e melhorar a regra.
+  await salvarSemLink(banco, decisao.gravar);
   if (decisao.apagar.length) await apagarChaves(banco, decisao.apagar);
   // Retenção: aviso com abertura vencida há 3 dias ou publicação velha sai (só linhas de diário).
   const prefixo = encodeURIComponent(`${PREFIXO_DIARIOS}*`);

@@ -29,18 +29,21 @@
   // Mais estrito que PORTAIS (que lê o campo usuarioNome do PNCP): no texto corrido "banco do brasil" ou "bnc"
   // aparecem por outros motivos ("BNCC", conta para pagamento). Vence o portal citado primeiro no texto.
   const PORTAIS_TEXTO = [
-    [/licitanet/, "Licitanet"],
-    [/bllcompras|bll\.org|\bbll compras\b|bolsa de licitacoes e leiloes/, "BLL"],
-    [/bnccompras|bnc\.org|bolsa nacional de compras|plataforma bnc\b|sistema bnc\b/, "BNC"],
+    [/licitanet|licita net\b/, "Licitanet"],
+    [/bllcompras|bll\.org|\bbll compras\b|bolsa de licitacoes e leiloes|\bb\.l\.l\b/, "BLL"],
+    [/bnccompras|bnc\.org|bolsa nacional de compras|plataforma bnc\b|sistema bnc\b|portal bnc\b/, "BNC"],
     [/portaldecompraspublicas|portal de compras publicas/, "Portal de Compras Públicas"],
-    [/e-compras\.am|e-compras\s*am\b/, "e-Compras AM"],
-    [/compras\.gov\.br|comprasnet|comprasgov|cnetmobile|\buasg\s*:?\s*\d{5,6}/, "Compras.gov.br"],
+    [/e-compras\.am|e-compras\s*am\b|compras amazonas/, "e-Compras AM"],
+    [/compras\.gov\.br|comprasnet|comprasgov|cnetmobile|compras governamentais|portal de compras do governo federal|\buasg\s*:?\s*\d{5,6}/, "Compras.gov.br"],
     [/licitacoes-e|licitacoes e do banco do brasil/, "Licitações-e (BB)"],
     [/licitardigital|licitar digital/, "Licitar Digital"],
-    [/bbmnet/, "BBMNET"],
+    [/bbmnet|bbm net\b/, "BBMNET"],
     [/1doc\.com\.br/, "1Doc"],
     [/comprasbr\.com|\bcomprasbr\b/, "ComprasBR"],
     [/licitamaisbrasil|licita\s*\+\s*brasil|licita mais brasil/, "Licita+Brasil"],
+    // Portais de associação/banco vistos nos diários de 03/12/2026 (AMM-MG e prefeituras do RS).
+    [/ammlicita|amm licita/, "AMM Licita"],
+    [/pregaobanrisul|pregao banrisul|portal de compras do banrisul/, "Pregão Banrisul"],
   ];
   function portalNoTexto(texto) {
     const n = norm(texto);
@@ -90,6 +93,8 @@
     "1Doc": { home: "https://1doc.com.br/" },
     ComprasBR: { home: "https://comprasbr.com.br/" },
     "Licita+Brasil": { home: "https://licitamaisbrasil.com.br/" },
+    "AMM Licita": { home: "https://www.ammlicita.org.br/" },
+    "Pregão Banrisul": { home: "https://www.pregaobanrisul.com.br/" },
   };
 
   const linkPncpDe = (controle) => {
@@ -151,6 +156,18 @@
   // Selo + link prontos para os cartões; vazio quando o registro não tem nenhum dos dois.
   // Fora do PNCP (r.fonte), o link segue destinoDisputa e a nota diz onde procurar quando o link não é do processo.
   function htmlPortal(r) {
+    // Aviso de diário (scripts/fontes/disputa.js#aplicarDisputa, regra do dono de 03/12/2026): presencial sem portal
+    // mostra o selo "Presencial" com endereço/e-mail; eletrônico sem portal no aviso abre o texto completo do diário
+    // (nunca um botão morto).
+    if (r && r.fonte && r.forma === "presencial" && !r.portal && !linkDisputa(r.link_disputa)) {
+      const onde = [r.localPresencial, r.emailEdital ? `E-mail: ${r.emailEdital}` : null].filter(Boolean).join(" · ");
+      return `<div class="portal-origem"><span class="portal-selo">Presencial</span>${onde ? `<span class="portal-nota">${esc(onde)}</span>` : ""}</div>`;
+    }
+    if (r && r.fonte && r.semPortal) {
+      const texto = r.textoDiario ? `<details class="portal-aviso"><summary class="portal-link">Ver aviso completo</summary><p style="white-space:pre-wrap">${esc(r.textoDiario)}</p></details>` : "";
+      const link = !texto && linkDisputa(r.link) ? `<a class="portal-link" href="${esc(linkDisputa(r.link))}" target="_blank" rel="noopener noreferrer">Ver aviso completo</a>` : "";
+      return `<div class="portal-origem"><span class="portal-selo">Eletrônico — portal não informado no aviso</span>${texto}${link}</div>`;
+    }
     const destino = r && r.fonte ? destinoDisputa(r) : null;
     const { nome, link } = destino ? { nome: destino.nome, link: destino.url } : portalDe(r);
     if (!nome && !link) return "";

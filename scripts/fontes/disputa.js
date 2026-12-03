@@ -57,35 +57,156 @@ const ehPaginaInicial = (url) => {
   }
 };
 
-// Texto do aviso -> { portal, link_disputa, cnpjOrgao, uasg }. O link vale se for do portal citado ou de um portal conhecido.
-function camposDisputa(texto) {
-  const t = String(texto ?? "");
+// ---------- Forma da disputa (regra do dono, 03/12/2026) ----------
+// Toda licitação ELETRÔNICA leva o link do site onde acontece. Só a PRESENCIAL (sala, endereço) ou a que manda pedir
+// o edital/enviar a proposta por e-mail ou no balcão pode ficar sem portal: aí o cartão mostra "Presencial" e o
+// endereço/e-mail do texto. Eletrônica sem portal nenhum no aviso fica marcada (semPortal) e vai para a lista de
+// revisão dados_robo/diarios_sem_link, com o texto inteiro do diário para o cliente ler.
+
+// O texto do diário vem de PDF/HTML: URL quebrada em linha ("www.licita-\nnet.com.br"), com espaço em volta do
+// ponto ("www. bll .org .br") ou da barra ("https:// www...", ".com.br /processo"). Junta antes de procurar.
+function repararUrls(texto) {
+  return String(texto ?? "")
+    .replace(/([a-z0-9])-\s*\n\s*([a-z0-9])/gi, "$1$2")
+    .replace(/\b(https?)\s*:\s*\/\s*\/\s*/gi, "$1://")
+    .replace(/\b(www)\s*\.\s*/gi, "$1.")
+    .replace(/([a-z0-9])\s*\.\s*(com|gov|org|net|leg|br)\b(?=\s*[./]|\s*$|[\s,;)])/gi, (m, a, b, i, t) => (/@/.test(t.slice(Math.max(0, i - 40), i + 1)) ? m : `${a}.${b}`))
+    .replace(/\.(com|gov|org|net|leg)\s*\.\s*br\b/gi, ".$1.br")
+    .replace(/\.br\s+\/(?=[a-z0-9])/gi, ".br/");
+}
+
+// Domínios que não são lugar de disputa: o próprio diário, o PNCP, tribunal de contas, transparência.
+const NAO_E_DISPUTA = /diariomunicipal|diariooficial|diario\.|queridodiario|in\.gov\.br|pncp|\btce\b|tce\.|tcm\.|transparencia|imprensaoficial|famurs\.com|amp\.org|amupe|agm-go|ama\.org/i;
+// Site próprio de compras (prefeitura, consórcio, associação): o nome do host diz que é de licitação.
+const HOST_DE_COMPRAS = /licit|compras|pregao|cotac|bnc|bll|portal/i;
+const URL_SOLTA = /(^|[\s(:"'[])((?:https?:\/\/)?(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|gov|org|net|leg|jus|app|digital|online|tec)(?:\.br)?(?:\/[^\s,;)"'<>]*)?)/gi;
+function urlsNoTexto(texto) {
+  const urls = [];
+  for (const m of String(texto).matchAll(URL_SOLTA)) {
+    if (texto[m.index + m[1].length - 1] === "@" || /@/.test(m[2])) continue;
+    const bruto = m[2].replace(/[.,;:]+$/, "");
+    urls.push({ url: /^https?:\/\//i.test(bruto) ? bruto : `https://${bruto.toLowerCase()}`, indice: m.index + m[1].length });
+  }
+  return urls;
+}
+
+const n = (t) => normalizar(t);
+// Palavras de forma junto da modalidade ("Pregão Presencial", "Concorrência, na forma presencial", "Dispensa
+// Eletrônica"). "endereço eletrônico" e "correio eletrônico" (e-mail) não fazem a licitação eletrônica.
+const PRESENCIAL = /(?:pregao|concorrencia|leilao|dispensa|cotacao|credenciamento|modalidade|sessao publica|sessao)[^.;]{0,30}?\bpresencia/;
+const ELETRONICA = /(?:pregao|concorrencia|leilao|dispensa|cotacao|credenciamento|modalidade|sessao publica|disputa|licitacao)[^.;]{0,30}?\beletronic|sistema eletronico|plataforma eletronica|forma eletronica/;
+// Sessão/propostas num site ("propostas ... no endereço eletrônico www.x", "através do portal", "na plataforma").
+const SESSAO_NO_SITE = /(?:sessao|disputa|lances|propostas|cadastr|credenciad|acolhimento)[^.]{0,140}?(?:www\.|https?:\/\/|plataforma|atraves do portal|no portal|por meio do sistema|no sistema|no site|no endereco eletronico\s*:?\s*(?:www|http|[a-z0-9-]+\.))/;
+// Proposta/edital por e-mail, entregue na sede ou retirado no setor: sem portal é normal.
+const BALCAO = /(?:propostas?|edital|termo de referencia|cotac)[^.]{0,120}?(?:e-?mail|correio eletronico|enderecos? eletronicos?\s*:?\s*\S+@|entregues?|protocolad|retirad|retirar|sala d|na sede|no setor|no departamento)/;
+
+function primeiro(re, t) {
+  const m = re.exec(t);
+  return m ? m.index : -1;
+}
+
+// "eletronico" | "presencial" | "indefinido". modalidade (do título) vale antes do texto.
+function formaDoAviso(texto, modalidade) {
+  const mod = n(modalidade);
+  if (/presencia/.test(mod)) return "presencial";
+  if (/eletronic/.test(mod)) return "eletronico";
+  const t = n(repararUrls(texto));
+  const p = primeiro(PRESENCIAL, t);
+  const e = primeiro(ELETRONICA, t);
+  if (p >= 0 && (e < 0 || p < e)) return "presencial";
+  if (e >= 0) return "eletronico";
+  if (PortalOrigem.portalNoTexto(t) || SESSAO_NO_SITE.test(t)) return "eletronico";
+  if (BALCAO.test(t) || /sala de (?:licitac|reuni)|local da sessao|na sede d/.test(t)) return "presencial";
+  return "indefinido";
+}
+
+// Endereço e e-mail para o cartão "Presencial".
+function contatoPresencial(texto) {
+  const t = String(texto ?? "").replace(/\s+/g, " ");
+  const email = (/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(t) || [])[0] || null;
+  const end = /((?:sala|sede|setor|departamento|comiss[aã]o)[^.;]{0,80}?(?:situad[ao]|localizad[ao]|na|à|a)\s+)?((?:rua|avenida|av\.|travessa|pra[cç]a|rodovia|estrada|alameda)\s[^;]{5,110}?)(?=(?<!n[º°o])[.;]\s|\s-\s[A-Z]{2}\b|\s+(?:no|nos|das|até|com|em)\s+(?:dia|hor|per)|,?\s+(?:fone|telefone|e-?mail|cep)\b|$)/i.exec(t);
+  return { local: end ? `${end[1] || ""}${end[2]}`.trim().slice(0, 160) : null, email: email ? email.replace(/[.,;:]+$/, "") : null };
+}
+
+// Link de site próprio de compras na eletrônica sem portal conhecido: host de licitação/compras, ou o site citado
+// logo depois de "sessão/propostas/disputa". Nunca o diário, o PNCP ou o tribunal de contas.
+function siteProprio(texto) {
+  const t = repararUrls(texto);
+  const urls = urlsNoTexto(t).filter((u) => !NAO_E_DISPUTA.test(u.url) && PortalOrigem.linkDisputa(u.url));
+  const porHost = urls.find((u) => HOST_DE_COMPRAS.test(new URL(u.url).hostname));
+  if (porHost) return porHost.url;
+  const tn = n(t);
+  const perto = urls.find((u) => /(?:sessao|disputa|lances|propostas|cadastr|acolhimento)[^.]{0,140}$/.test(tn.slice(Math.max(0, u.indice - 160), u.indice)));
+  return perto ? perto.url : null;
+}
+
+// Texto do aviso -> { portal, link_disputa, cnpjOrgao, uasg, forma, local, email }. O link vale se for do portal
+// citado ou de um portal conhecido; na eletrônica sem portal conhecido, o site próprio de compras do órgão.
+function camposDisputa(texto, modalidade) {
+  const t = repararUrls(texto);
   const { urlDisputa } = extrairLinks(t);
   const portal = PortalOrigem.portalNoTexto(t) || (urlDisputa && PortalOrigem.portalNoTexto(urlDisputa)) || null;
-  const uasg = /\bUASG\s*(?:n[º°o.]*)?\s*:?\s*(\d{5,6})\b/i.exec(t);
-  return { portal, link_disputa: PortalOrigem.linkDisputa(urlDisputa), cnpjOrgao: cnpjNoTexto(t), uasg: uasg ? uasg[1] : null };
+  const uasg = /\b(?:c[oó]digo\s+(?:da\s+)?)?UASG\s*(?:n[º°o.]*)?\s*:?\s*(\d{5,6})\b/i.exec(t);
+  const forma = formaDoAviso(t, modalidade);
+  let link = PortalOrigem.linkDisputa(urlDisputa);
+  if (!link && forma === "eletronico") link = PortalOrigem.linkDisputa(siteProprio(t));
+  const contato = forma === "presencial" ? contatoPresencial(t) : { local: null, email: null };
+  return { portal, link_disputa: link, cnpjOrgao: cnpjNoTexto(t), uasg: uasg ? uasg[1] : null, forma, ...contato };
 }
+
+// Texto inteiro do diário para quem não tem portal para abrir (o cliente lê o aviso no painel).
+const MAX_TEXTO_SEM_PORTAL = 20000;
+const ROTULO_SEM_PORTAL = "eletrônico — portal não informado no aviso";
 
 // dado (formato de comum.js#paraLinha) + texto do aviso -> dado novo com portal, link_disputa, numero, texto do
 // diário e o linkSistemaOrigem/usuarioNome que o resto do sistema usa. Não muda o vínculo com o PNCP já feito, e o
 // link do processo já achado (dado.link_disputa que não é página inicial) não volta para a página inicial citada.
+// forma: "eletronico" | "presencial" | "indefinido"; presencial traz localPresencial/emailEdital; eletrônico sem
+// portal nem link conhecido fica com semPortal e formaRotulo (o cartão mostra "Ver aviso completo").
 function aplicarDisputa(dado, texto) {
-  const c = camposDisputa(texto);
+  const c = camposDisputa(texto, dado.modalidadeNome);
   const portal = c.portal || dado.portal || null;
   const linkGuardado = dado.link_disputa && !ehPaginaInicial(dado.link_disputa) ? dado.link_disputa : null;
+  const link = linkGuardado || c.link_disputa || dado.link_disputa || null;
+  const forma = c.forma !== "indefinido" ? c.forma : dado.forma || "indefinido";
+  const ligado = dado.vinculoRegra >= REGRA_VINCULO && dado.numeroControlePncpVinculado;
+  const semPortal = forma === "eletronico" && !portal && !link && !ligado;
   const novo = {
     ...dado,
     portal,
-    link_disputa: linkGuardado || c.link_disputa || dado.link_disputa || null,
+    link_disputa: link,
     numero: dado.numeroCompra && dado.anoCompra ? `${dado.numeroCompra}/${dado.anoCompra}` : dado.numero || null,
     cnpjOrgao: dado.cnpjOrgao || c.cnpjOrgao,
     // UASG do Compras.gov: monta o link da compra no Compras.gov (portal-origem.js#buscaComprasGov).
     codigoUnidade: dado.codigoUnidade || c.uasg,
-    textoDiario: texto ? mascararCpf(String(texto)).slice(0, MAX_TEXTO_DIARIO) : dado.textoDiario || null,
+    textoDiario: texto ? mascararCpf(String(texto)).slice(0, semPortal ? MAX_TEXTO_SEM_PORTAL : MAX_TEXTO_DIARIO) : dado.textoDiario || null,
     // O selo "Portal:" do cartão era o nome do diário; agora é o portal da disputa (ou nada, se o aviso não diz).
     usuarioNome: portal,
+    forma,
+    localPresencial: forma === "presencial" ? c.local || dado.localPresencial || null : null,
+    emailEdital: forma === "presencial" ? c.email || dado.emailEdital || null : null,
+    semPortal,
+    formaRotulo: semPortal ? ROTULO_SEM_PORTAL : null,
   };
   return { ...novo, linkSistemaOrigem: PortalOrigem.destinoDisputa(novo).url };
+}
+
+// Lista de revisão dados_robo/diarios_sem_link: eletrônicos sem portal no aviso, para medir e melhorar a regra.
+const BLOB_SEM_LINK = "diarios_sem_link";
+const MAX_SEM_LINK = 500;
+function itensSemLink(linhas) {
+  return linhas.filter((l) => l.dado && l.dado.semPortal).map((l) => ({
+    chave: l.chave, uf: l.dado.uf, orgao: l.dado.orgao, numero: l.dado.numero, modalidade: l.dado.modalidadeNome,
+    publicacao: l.dado.publicacao, link: l.dado.link, trecho: String(l.dado.textoDiario || "").slice(0, 600),
+  }));
+}
+async function salvarSemLink(banco, linhas) {
+  const novos = itensSemLink(linhas);
+  if (!novos.length) return 0;
+  const vistos = new Set(novos.map((i) => i.chave));
+  const antes = (await banco.buscarBlob("dados_robo", BLOB_SEM_LINK)) || [];
+  await banco.salvarBlob("dados_robo", BLOB_SEM_LINK, [...novos, ...antes.filter((i) => !vistos.has(i.chave))].slice(0, MAX_SEM_LINK));
+  return novos.length;
 }
 
 // ---------- Ligação com o PNCP ----------
@@ -228,4 +349,4 @@ function ligarAoPncp(dado, item, compra = {}) {
   return { ...novo, linkSistemaOrigem: PortalOrigem.destinoDisputa(novo).url };
 }
 
-module.exports = { REGRA_VINCULO, cnpjNoTexto, camposDisputa, aplicarDisputa, casaComPncp, tipoOrgao, alvoDoDado, itemDaLinhaPncp, vinculoAindaValido, acharNoPncp, vincularLinhas, ligarAoPncp };
+module.exports = { REGRA_VINCULO, cnpjNoTexto, camposDisputa, aplicarDisputa, repararUrls, formaDoAviso, contatoPresencial, siteProprio, itensSemLink, salvarSemLink, ROTULO_SEM_PORTAL, casaComPncp, tipoOrgao, alvoDoDado, itemDaLinhaPncp, vinculoAindaValido, acharNoPncp, vincularLinhas, ligarAoPncp };

@@ -25,6 +25,7 @@ process.env.LIMITE_MINUTOS = process.env.LIMITE_MINUTOS || "50";
 const am = require("./coletar_diarios_am");
 const { criar, TERMOS_ABERTURA } = require("./fontes/diario_aam");
 const DIARIO_SC = require("./fontes/diario_sc");
+const { salvarSemLink } = require("./fontes/disputa");
 
 const ASSOCIACOES = [
   ["aemerj", "RJ", "Associação Estadual de Municípios do Rio de Janeiro (AEMERJ)"],
@@ -95,6 +96,8 @@ async function umaUf(uf, diarios, { banco, lidos, ia }) {
   console.log(`[${uf}] entrariam: ${decisao.gravar.length}; já no PNCP: ${decisao.jaNoPncp}; repetidas: ${decisao.repetidas}; saem: ${decisao.apagar.length}.`);
   if (!SIMULAR) {
     if (decisao.gravar.length) await banco.upsertEmLotes(TABELA, decisao.gravar, "chave", 100);
+    // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link) para medir e melhorar a regra.
+    await salvarSemLink(banco, decisao.gravar);
     if (decisao.apagar.length) await am.apagarChaves(banco, decisao.apagar);
     try {
       for (const url of urlsRetencao(uf)) await banco.restFetch(url, { method: "DELETE" });

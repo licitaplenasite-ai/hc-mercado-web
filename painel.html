@@ -6847,7 +6847,7 @@
               <div><dt>${r.fonte ? "Nº do processo" : "Nº controle PNCP"}</dt><dd>${escapeHtml(r.numeroControlePNCP || "-")}</dd></div>
               ${r.fonte ? detalhesFonteHtml(r) : ""}
             </dl>
-            ${r.fonte && r.textoDiario ? `<details class="texto-diario"><summary>Texto completo da publicação</summary><p>${escapeHtml(r.textoDiario)}</p></details>` : ""}
+            ${r.fonte && r.textoDiario && !r.semPortal ? `<details class="texto-diario"><summary>Texto completo da publicação</summary><p>${escapeHtml(r.textoDiario)}</p></details>` : ""}
             <div class="boletim-acoes-secundarias">
               ${controlePncpDe(r) ? `<button class="btn-ia-edital btn-ver-itens" type="button" title="Ver os itens/lotes desta licitação"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg> Ver Itens</button>` : ""}
               ${controlePncpDe(r) ? `<button class="btn-ia-edital btn-ver-arquivos" type="button" title="Acompanhamento: avisos, esclarecimentos, impugnações, recursos e retificações"><svg class='icone-ph'><use href='#ph-folder'></use></svg> Acompanhamento</button>` : ""}

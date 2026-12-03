@@ -1,6 +1,6 @@
 // Uso único (03/12/2026): relê os avisos de diário oficial já gravados em oportunidades_abertas (chaves
 // "fonte:diario-*", "fonte:dou:*" e "fonte:qd:*") e completa o que os robôs passaram a gravar: portal da disputa,
-// link_disputa, numero, texto da publicação e a ligação com a compra do PNCP (scripts/fontes/disputa.js).
+// link_disputa, numero, texto da publicação, forma (eletrônico/presencial, 03/12/2026) e a ligação com a compra do PNCP (scripts/fontes/disputa.js).
 // Antes disso, "Acessar local da disputa" desses avisos levava à página do diário, não ao portal.
 //
 // Texto do aviso: dado.textoDiario (linhas novas); nas antigas, a matéria do diariomunicipal.com.br é baixada de
@@ -18,7 +18,7 @@
 const banco = require("./supabase_dados");
 const { criarCliente } = require("./fontes/comum");
 const { textoDoHtml } = require("./fontes/diario_extracao");
-const { aplicarDisputa, vincularLinhas } = require("./fontes/disputa");
+const { aplicarDisputa, vincularLinhas, salvarSemLink } = require("./fontes/disputa");
 
 const SIMULAR = process.env.SIMULAR === "1";
 const UFS = (process.env.UFS || "AC,AL,AP,AM,BA,CE,DF,ES,GO,MA,MT,MS,MG,PA,PB,PR,PE,PI,RJ,RN,RS,RO,RR,SC,SP,SE,TO").split(",").map((s) => s.trim()).filter(Boolean);
@@ -71,9 +71,12 @@ async function umaUf(uf, cliente) {
   const { linhas, buscas, ligadas } = await vincularLinhas(completas, { cliente, max: MAX_PNCP_VINCULO, tempoRestanteMs });
   const mudaram = linhas.filter((l, i) => JSON.stringify(l.dado) !== JSON.stringify(antes[i].dado));
   const comPortal = linhas.filter((l) => l.dado.portal).length;
-  console.log(`[${uf}] avisos: ${linhas.length}; com portal: ${comPortal}; procurados no PNCP: ${buscas}; ligados: ${ligadas}; a gravar: ${mudaram.length}.`);
+  const formas = linhas.reduce((a, l) => ({ ...a, [l.dado.forma || "?"]: (a[l.dado.forma || "?"] || 0) + 1 }), {});
+  const semLink = linhas.filter((l) => l.dado.semPortal).length;
+  console.log(`[${uf}] avisos: ${linhas.length}; com portal: ${comPortal}; forma: ${JSON.stringify(formas)}; eletrônico sem portal: ${semLink}; procurados no PNCP: ${buscas}; ligados: ${ligadas}; a gravar: ${mudaram.length}.`);
   for (const l of mudaram.slice(0, SIMULAR ? 5 : 0)) console.log(`  ${l.chave} | ${l.dado.portal || "-"} | ${l.dado.linkSistemaOrigem} | PNCP ${l.dado.numeroControlePncpVinculado || "-"}`);
   if (!SIMULAR && mudaram.length) await banco.upsertEmLotes(TABELA, mudaram, "chave", 100);
+  if (!SIMULAR) await salvarSemLink(banco, linhas);
 }
 
 async function main() {

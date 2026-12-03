@@ -35,7 +35,7 @@
 const { criarCliente, chaveFonte, paraLinha } = require("./fontes/comum");
 const T = require("./fontes/avisos_texto");
 const ext = require("./fontes/diario_extracao");
-const { aplicarDisputa, vincularLinhas, vinculoAindaValido } = require("./fontes/disputa");
+const { aplicarDisputa, vincularLinhas, vinculoAindaValido, salvarSemLink } = require("./fontes/disputa");
 
 const ADAPTADORES = { dou: require("./fontes/dou"), qd: require("./fontes/querido_diario") };
 
@@ -212,6 +212,8 @@ async function apagarChaves(banco, chaves) {
 
 async function gravar(banco, { linhas, apagar, vistoPrimeiro }, hojeIso) {
   if (linhas.length) await banco.upsertEmLotes(TABELA, linhas, "chave", 100);
+  // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link).
+  await salvarSemLink(banco, linhas);
   if (apagar.length) await apagarChaves(banco, apagar);
   const corte = new Date(Date.parse(hojeIso) - RETENCAO_DIAS * 86400000).toISOString().slice(0, 10);
   for (const id of Object.keys(ADAPTADORES)) {
