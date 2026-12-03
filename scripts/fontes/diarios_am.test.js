@@ -326,3 +326,43 @@ test("aviso novo e homologação no diário: só valem com órgão, modalidade, 
     assert.deepEqual([r.gravar.length, r.apagar], [1, []], JSON.stringify(mudanca));
   }
 });
+
+test("IA: Gemini todo fora (503/429) passa para a reserva (Cloudflare) e lê o JSON da resposta", async () => {
+  const pedidos = [];
+  const fetchImpl = async (url) => {
+    pedidos.push(url);
+    if (url.includes("generativelanguage")) return { ok: false, status: url.includes("m1") ? 503 : 429, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ finish_reason: "stop", message: { content: 'Segue: {"ehOportunidade": true, "objeto": "Aquisição de pneus"}' } }] }) };
+  };
+  const reservas = [{ nome: "cloudflare", url: "https://api.cloudflare.com/x", apiKey: "k", modelos: ["@cf/modelo"] }];
+  const r = await ext.chamarIa({ texto: "Aviso", publicacao: "2026-12-01", apiKey: "x", modelos: ["m1", "m2"], fetchImpl, reservas });
+  assert.equal(pedidos.length, 3, "2 modelos do Gemini + 1 reserva");
+  assert.equal(r.modelo, "cloudflare:@cf/modelo");
+  assert.deepEqual(r.saida, { ehOportunidade: true, objeto: "Aquisição de pneus" });
+  assert.equal(await ext.chamarIa({ texto: "Aviso", publicacao: "2026-12-01", apiKey: "x", modelos: ["m1"], fetchImpl: async () => ({ ok: false, status: 503 }), reservas: [] }), null);
+  assert.equal(ext.jsonDoTexto("sem json"), null);
+});
+
+test("IA: 3 falhas seguidas param a IA por 5 min e as matérias seguem só com as regras", async () => {
+  const { extrair } = require("../coletar_diarios_am");
+  let chamadas = 0;
+  const ia = { apiKey: "x", restantes: 10, uso: { chamadas: 0, entrada: 0, saida: 0 }, reservas: [], fetchImpl: async () => { chamadas += 1; return { ok: false, status: 429 }; } };
+  const pub = { titulo: "AVISO DE LICITAÇÃO", texto: "A Prefeitura torna público pregão.", publicacao: "2026-12-01", idExterno: "x" };
+  for (let i = 0; i < 5; i++) await extrair(pub, ia);
+  assert.equal(chamadas, 3 * 2, "3 matérias x 2 modelos; a 4ª e a 5ª não chamam");
+  assert.ok(ia.pausadaAte > Date.now());
+  assert.equal(ia.restantes, 7);
+});
+
+test("IA: fatia por UF não deixa uma UF gastar a cota da rodada", async () => {
+  const { extrair } = require("../coletar_diarios_am");
+  const { fatiaIa } = require("../coletar_diarios_municipais");
+  assert.equal(fatiaIa(60, 17), 4);
+  assert.equal(fatiaIa(5, 0), 5);
+  let chamadas = 0;
+  const ia = { apiKey: "x", restantes: 60, restantesUf: 2, uso: { chamadas: 0, entrada: 0, saida: 0 }, reservas: [], fetchImpl: async () => { chamadas += 1; return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }) }; } };
+  const pub = { titulo: "AVISO DE LICITAÇÃO", texto: "A Prefeitura torna público pregão.", publicacao: "2026-12-01", idExterno: "x" };
+  for (let i = 0; i < 4; i++) await extrair(pub, ia);
+  assert.equal(chamadas, 2);
+  assert.equal(ia.restantes, 58);
+});

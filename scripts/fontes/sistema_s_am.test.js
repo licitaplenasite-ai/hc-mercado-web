@@ -56,7 +56,7 @@ test("SENAR/AM: processo em andamento com objeto e edital; data da sessão vem d
   assert.ok(completo.publicacao, "sem data de publicação na lista: fica a do dia em que foi visto");
   assert.equal(senar.aberturaDoEdital("Abertura: 05/01/2027"), "2027-01-05T00:00:00");
   assert.equal(senar.aberturaDoEdital("sem data"), null);
-  await assert.rejects(senar.listar({ cliente: { texto: async () => "<html></html>" } }), /SENAR\/AM: página de licitações em andamento sem o bloco/);
+  await assert.rejects(senar.listar({ cliente: { texto: async () => "<html></html>" }, esperaMs: 0 }), /SENAR\/AM: página de licitações em andamento sem o bloco/);
 });
 
 test("SEST SENAT: mural em andamento vira itens com UF da unidade e datas de Brasília", async () => {

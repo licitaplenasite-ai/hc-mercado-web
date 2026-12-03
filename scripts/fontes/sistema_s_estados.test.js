@@ -20,6 +20,17 @@ test("SENAR: títulos de cada regional viram modalidade, número e ano", () => {
   assert.equal(senar.tituloDoProcesso("Editais"), null);
 });
 
+test("SENAR: página sem o bloco é relida; UF que segue sem bloco fica para depois; todas sem bloco = estrutura mudada", async () => {
+  const vezes = {};
+  const cliente = { texto: async (url) => { const uf = url.slice(-2); vezes[uf] = (vezes[uf] || 0) + 1; if (uf === "AC" && vezes[uf] === 1) return "<html>manutenção</html>"; if (uf === "BA") return "<html></html>"; return ler("senar/andamento-GO.html"); } };
+  const itens = await senar.listar({ cliente, esperaMs: 0 });
+  assert.equal(vezes.AC, 2, "AC relida depois da falha passageira");
+  assert.equal(vezes.BA, 2);
+  assert.ok(itens.some((i) => i.orgao.uf === "AC"));
+  assert.ok(!itens.some((i) => i.orgao.uf === "BA"), "BA sem bloco fica para a próxima rodada");
+  await assert.rejects(senar.listar({ cliente: { texto: async () => "<html></html>" }, esperaMs: 0 }), /SENAR: nenhuma UF trouxe o bloco/);
+});
+
 test("SENAR: lista as UFs pela mesma página, com chave por UF e processo sem número estável", async () => {
   const paginas = { GO: "senar/andamento-GO.html", MS: "senar/andamento-MS.html", AL: "senar/andamento-AL.html" };
   const pedidos = [];
@@ -38,10 +49,6 @@ test("SENAR: lista as UFs pela mesma página, com chave por UF e processo sem n�
   assert.ok(semNumero.every((i) => i.numero === null && /^[A-Z]{2}-DISPENSA-SN-[A-Za-z0-9]+\/2026$/.test(i.idExterno)));
   assert.equal(new Set(itens.map((i) => i.idExterno)).size, itens.length);
   assert.equal(paraLinha(senar.FONTE, { ...go, publicacao: "2026-11-30T00:00:00" }).chave, "fonte:senar:GO-PREGAO-ELETRONICO-032/2026");
-});
-
-test("SENAR: página sem o bloco da lista é estrutura mudada", async () => {
-  await assert.rejects(senar.listar({ cliente: { texto: async () => "<html></html>" } }), /SENAR\/AC: página de licitações em andamento sem o bloco/);
 });
 
 test("Paradigma WBC (FIRJAN): CNPJ da unidade, situação fechada e janela de publicação", async () => {

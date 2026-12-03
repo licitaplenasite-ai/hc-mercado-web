@@ -65,8 +65,10 @@ function aberturaDoEdital(texto) {
   return m ? dataBr(m[2] ? `${m[1]} ${m[2]}:${m[3]}` : m[1]) : null;
 }
 
-async function listar({ cliente }) {
-  const itens = itensDaPagina(await cliente.texto(FONTE.paginaOficial));
+// Página sem o bloco é relida uma vez (falha passageira vista em 01/12/2026); a função vem do senar.js na chamada
+// porque o senar.js importa este arquivo.
+async function listar({ cliente, esperaMs }) {
+  const itens = await require("./senar").paginaComLista(cliente, FONTE.paginaOficial, itensDaPagina, esperaMs);
   if (!itens) throw new Error("SENAR/AM: página de licitações em andamento sem o bloco da lista (a estrutura mudou?)");
   return itens;
 }

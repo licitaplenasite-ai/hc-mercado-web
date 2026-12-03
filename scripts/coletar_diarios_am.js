@@ -22,6 +22,7 @@
 //   GEMINI_API_KEY             opcional; sem ela só as regras extraem (o resto vai para a fila de revisão)
 //   GEMINI_MODELO=gemini-3.8-flash  modelo principal (reserva: gemini-3.7-flash, como em gerar_dossies_gemini.js)
 //   DIARIOS=diario-aam,diario-dom-manaus,diario-doe-am  diários a rodar (padrão: todos)
+//   DIARIOS_PULAR=diario-dom-manaus  diários a pular (o DOM Manaus recusa a conexão de IP dos EUA; ver README das fontes)
 //   DIAS_DIARIO=               janela de leitura em dias (padrão por diário: AAM 3, DOM 7, DOE 7; o DOE publica atrasado)
 //   LIMITE_MINUTOS=12          orçamento de tempo do robô inteiro
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos ao mesmo diário (nunca abaixo de 1000)
@@ -64,13 +65,29 @@ const diasAtras = (n) => new Date(Date.parse(hojeIso()) - n * 86400000).toISOStr
 // ---------- Publicação -> item ----------
 
 // Regras e, se faltou campo essencial, a IA. ia: { apiKey, restantes, uso } (mutável de propósito: orçamento da rodada).
+// ia.restantesUf (opcional, robô dos diários municipais): fatia do orçamento de uma UF, para uma UF cheia de avisos
+// não gastar a cota da rodada toda. Disjuntor: depois de IA_FALHAS_SEGUIDAS chamadas sem resposta de nenhum provedor
+// (cota/sobrecarga), a IA fica parada por IA_PAUSA_MS e as matérias seguem só com as regras (não trava a rodada).
+const IA_FALHAS_SEGUIDAS = 3;
+const IA_PAUSA_MS = 5 * 60000;
+function iaDisponivel(ia, agora = Date.now()) {
+  return Boolean(ia.apiKey) && ia.restantes > 0 && (ia.restantesUf ?? 1) > 0 && !(ia.pausadaAte > agora) && tempoRestanteMs() > 60000;
+}
+
 async function extrair(pub, ia) {
   const regras = ext.extrairPorRegras(pub);
   let campos = { ...regras, extraidoPor: "regras" };
-  if (regras.confianca !== "alta" && ia.apiKey && ia.restantes > 0 && tempoRestanteMs() > 60000) {
+  if (regras.confianca !== "alta" && iaDisponivel(ia)) {
     ia.restantes -= 1;
+    if (ia.restantesUf !== undefined) ia.restantesUf -= 1;
     try {
-      const r = await ext.chamarIa({ texto: pub.texto, publicacao: pub.publicacao, apiKey: ia.apiKey, modelos: MODELOS_IA, fetchImpl: ia.fetchImpl });
+      const r = await ext.chamarIa({ texto: pub.texto, publicacao: pub.publicacao, apiKey: ia.apiKey, modelos: MODELOS_IA, fetchImpl: ia.fetchImpl, ...(ia.reservas ? { reservas: ia.reservas } : {}) });
+      ia.falhasSeguidas = r ? 0 : (ia.falhasSeguidas || 0) + 1;
+      if (!r && ia.falhasSeguidas >= IA_FALHAS_SEGUIDAS) {
+        ia.pausadaAte = Date.now() + IA_PAUSA_MS;
+        ia.falhasSeguidas = 0;
+        console.log(`[diarios] IA sem resposta ${IA_FALHAS_SEGUIDAS} vezes seguidas; parada por ${IA_PAUSA_MS / 60000} min (só regras).`);
+      }
       somarUso(ia.uso, r && r.uso);
       const v = r && ext.validarSaidaIa(r.saida, pub.texto, pub.publicacao);
       if (v && v.ehOportunidade === false && !regras.objeto) return { ...campos, descartadoPelaIa: true };
@@ -379,7 +396,8 @@ async function main() {
   const temChave = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!SIMULAR && !temChave) require("./supabase_dados").chaveServico(); // falha cedo, com a instrução de configuração
   const banco = temChave ? require("./supabase_dados") : null;
-  const pedidos = (process.env.DIARIOS || Object.keys(DIARIOS).join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+  const pular = new Set((process.env.DIARIOS_PULAR || "").split(",").map((s) => s.trim()));
+  const pedidos = (process.env.DIARIOS || Object.keys(DIARIOS).join(",")).split(",").map((s) => s.trim()).filter((s) => s && !pular.has(s));
   const lidos = (!SIMULAR && banco && (await banco.buscarBlob("dados_robo", BLOB_LIDOS))) || {};
   const ia = { apiKey: process.env.GEMINI_API_KEY || "", restantes: MAX_IA, uso: { chamadas: 0, entrada: 0, saida: 0 } };
   console.log(`Diários do AM: ${pedidos.join(", ")}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""} IA: ${ia.apiKey ? `ligada (até ${MAX_IA})` : "desligada (sem GEMINI_API_KEY)"}.`);

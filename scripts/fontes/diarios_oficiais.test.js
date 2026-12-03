@@ -178,8 +178,10 @@ test("Querido Diário: listar busca o Norte primeiro e não relê o mesmo diári
     },
   };
   const relatorio = {};
-  const itens = await qd.listar({ cliente, desdeIso: "2026-11-18", hojeIso: HOJE, relatorio });
-  assert.equal(pedidos.length, 3); // cidades + Norte + país
+  const itens = await qd.listar({ cliente, desdeIso: HOJE, hojeIso: HOJE, relatorio });
+  assert.equal(pedidos.length, 3); // cidades + Norte + país (janela de 1 dia)
+  assert.match(pedidos[1], new RegExp(`published_since=${HOJE}&published_until=${HOJE}`));
+  assert.match(pedidos[1], /^https:\/\/api\.queridodiario\.org\.br\/gazettes\?/);
   assert.match(pedidos[1], /territory_ids=1501402/);
   assert.doesNotMatch(pedidos[1], /1300029/); // nível 0 (sem raspador) fica fora
   assert.doesNotMatch(pedidos[1], /1302603/); // AM tem robô próprio de diário
@@ -187,6 +189,22 @@ test("Querido Diário: listar busca o Norte primeiro e não relê o mesmo diári
   assert.equal(relatorio.atosLidos, 4);
   assert.ok(itens.length >= 4);
   await assert.rejects(qd.listar({ cliente: { json: async () => ({ cities: [] }) }, desdeIso: "x", hojeIso: HOJE }), /sem municípios/);
+});
+
+test("Querido Diário: busca dia a dia e um dia com tempo esgotado não derruba os outros", async () => {
+  assert.deepEqual(qd.diasDaJanela("2026-11-28", "2026-11-30"), ["2026-11-30", "2026-11-29", "2026-11-28"]);
+  const cliente = {
+    async json(url) {
+      if (url.includes("/cities")) return cidades;
+      if (url.includes("published_since=2026-11-29")) throw new Error("The operation was aborted due to timeout");
+      return { total_gazettes: gazettes.gazettes.length, gazettes: gazettes.gazettes };
+    },
+  };
+  const relatorio = {};
+  await qd.listar({ cliente, desdeIso: "2026-11-28", hojeIso: "2026-11-30", relatorio });
+  assert.equal(relatorio.atosLidos, 4);
+  const tudoFalha = { async json(url) { if (url.includes("/cities")) return cidades; throw new Error("HTTP 520"); } };
+  await assert.rejects(qd.listar({ cliente: tudoFalha, desdeIso: "2026-11-29", hojeIso: "2026-11-30" }), /HTTP 520/);
 });
 
 test("Querido Diário pula o AM e o DOU não repete aviso já gravado pelos diários do AM", () => {

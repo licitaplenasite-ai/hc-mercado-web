@@ -1,6 +1,7 @@
 // Adaptador da BLL Compras (Bolsa de Licitações e Leilões), contrato em scripts/fontes/README.md. Portal
-// privado usado por prefeituras, Sistema S, fundações de apoio e associações; aqui entram só os promotores
-// do AM que compram por regulamento próprio (fora da Lei 14.133, logo fora do PNCP).
+// privado usado por prefeituras, Sistema S, fundações de apoio e associações; aqui entram os promotores do Brasil
+// todo que compram por regulamento próprio (fora da Lei 14.133, logo fora do PNCP). Até 02/12/2026 só o AM entrava:
+// a vitrine traz os 100 mais novos do país (03/12: SP 38, PR 23, BA 9, AM 1) e a fonte ficava com 0 abertos.
 //
 // De onde vêm os dados (conferido em 25/11/2026):
 //   1. GET https://bllcompras.com/Process/ProcessSearchPublic?param1=1
@@ -19,11 +20,16 @@ const { textoDoHtml, decodificar, dataBr } = require("./html_texto");
 
 const BASE = "https://bllcompras.com";
 const URL_VITRINE = `${BASE}/Process/ProcessSearchPublic?param1=1`;
-const FONTE = { id: "bll", nome: "BLL Compras — processos do AM fora do PNCP", portal: "BLL Compras", paginaOficial: "https://bll.org.br/" };
-const ORGAO = { nome: "Vários (promotor de cada processo)", uf: "AM" };
-const UFS = new Set(["AM"]);
+const FONTE = { id: "bll", nome: "BLL Compras — processos fora do PNCP (Brasil todo)", portal: "BLL Compras", paginaOficial: "https://bll.org.br/" };
+const ORGAO = { nome: "Vários (promotor de cada processo)" };
+// Ente público (prefeitura, câmara, fundo, consórcio, secretaria) compra pela Lei 14.133 e publica no PNCP, mesmo
+// quando o campo "regulamento" traz só o decreto municipal que a regulamenta. A vitrine não tem CNPJ para comparar
+// com o PNCP, então ente público fica de fora para não duplicar.
+// shortcut: município pequeno ainda fora do PNCP (até 01/04/2027) também fica de fora; ligar quando houver CNPJ.
+const ENTE_PUBLICO = /\b(MUNIC[IÍ]PIO|PREFEITURA|C[AÂ]MARA MUNICIPAL|FUNDO MUNICIPAL|CONS[OÓ]RCIO|SECRETARIA|SERVI[CÇ]O AUT[OÔ]NOMO|SAAE|AUTARQUIA|INSTITUTO DE PREVID[EÊ]NCIA|GOVERNO D|ESTADO D[EOA] )/i;
 const PROMOTOR_COBERTO_EM_OUTRA_FONTE = /FAEPI|INTERIORIZA[CÇ][AÃ]O DO IFAM/i;
-const REGULAMENTO_PNCP = /14\.133/;
+// "14.133/2021", "14133/2021, art. 28", "Lei n° 14.133/21" (vistos na vitrine em 03/12/2026).
+const REGULAMENTO_PNCP = /14\.?133/;
 const SITUACOES_ABERTAS = /RECEP[CÇ][AÃ]O DE PROPOSTAS|PUBLICADO|AGUARDANDO DISPUTA/i;
 
 const slug = (txt) => String(txt).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -89,7 +95,7 @@ function itemDaLinha(l, proc) {
 }
 
 // Linhas fora do alvo voltam com aberto: false (só para a chave); assim "publicadas" mede a vitrine lida
-// e o robô não acusa estrutura mudada numa rodada normal sem processo do AM.
+// e o robô não acusa estrutura mudada numa rodada normal sem processo fora do PNCP.
 const fechado = (l) => ({ idExterno: idDaLinha(l), aberto: false });
 
 async function listar({ cliente, desdeIso, tempoRestanteMs = () => Infinity }) {
@@ -97,7 +103,7 @@ async function listar({ cliente, desdeIso, tempoRestanteMs = () => Infinity }) {
   if (!linhas) throw new Error("BLL: tabela da vitrine pública não encontrada (a estrutura mudou?)");
   const itens = [];
   for (const l of linhas) {
-    const alvo = UFS.has(l.uf) && !PROMOTOR_COBERTO_EM_OUTRA_FONTE.test(l.promotor) && (l.publicacao || "") >= desdeIso;
+    const alvo = /^[A-Z]{2}$/.test(l.uf) && !ENTE_PUBLICO.test(l.promotor) && !PROMOTOR_COBERTO_EM_OUTRA_FONTE.test(l.promotor) && (l.publicacao || "") >= desdeIso;
     if (!alvo) { itens.push(fechado(l)); continue; }
     // Sem tempo: não devolve nada (devolver "fechado" apagaria do banco um processo ainda aberto).
     if (tempoRestanteMs() < 20000) continue;

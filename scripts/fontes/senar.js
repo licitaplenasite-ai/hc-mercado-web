@@ -63,15 +63,29 @@ function itensDaPagina(html, uf) {
   return itens;
 }
 
-// Uma UF com estrutura mudada derruba a fonte (o robô marca vermelho); UF sem processo devolve lista vazia.
-async function listar({ cliente, tempoRestanteMs = () => Infinity }) {
+// O portal às vezes devolve 200 sem o bloco da lista (01/12/2026: AC e AM; 02/12 normal com a mesma estrutura):
+// relê a página uma vez. UF que continuar sem o bloco fica para a próxima rodada; a fonte só falha (vermelho) quando
+// nenhuma UF trouxe o bloco, que aí é estrutura mudada de verdade.
+async function paginaComLista(cliente, url, ler, esperaMs = 5000) {
+  const primeira = ler(await cliente.texto(url));
+  if (primeira) return primeira;
+  await new Promise((r) => setTimeout(r, esperaMs));
+  return ler(await cliente.texto(url));
+}
+
+async function listar({ cliente, tempoRestanteMs = () => Infinity, esperaMs }) {
   const itens = [];
+  const semBloco = [];
+  let lidas = 0;
   for (const uf of UFS) {
     if (tempoRestanteMs() < 20000) break;
-    const doLote = itensDaPagina(await cliente.texto(`${BASE}${uf}`), uf);
-    if (!doLote) throw new Error(`SENAR/${uf}: página de licitações em andamento sem o bloco da lista (a estrutura mudou?)`);
+    const doLote = await paginaComLista(cliente, `${BASE}${uf}`, (html) => itensDaPagina(html, uf), esperaMs);
+    if (!doLote) { semBloco.push(uf); continue; }
+    lidas += 1;
     itens.push(...doLote);
   }
+  if (semBloco.length) console.log(`[senar] Sem o bloco da lista (2 tentativas): ${semBloco.join(", ")}; ficam para a próxima rodada.`);
+  if (!lidas && semBloco.length) throw new Error(`SENAR: nenhuma UF trouxe o bloco da lista (${semBloco.join(", ")}); a estrutura mudou?`);
   return itens;
 }
 
@@ -97,4 +111,4 @@ async function detalhe(item, { cliente, textoDoPdf }) {
 
 const anexos = (item) => item.anexos || [];
 
-module.exports = { FONTE, ORGAO, UFS, listar, detalhe, anexos, itensDaPagina, tituloDoProcesso, sessaoDoEdital };
+module.exports = { FONTE, ORGAO, UFS, listar, paginaComLista, detalhe, anexos, itensDaPagina, tituloDoProcesso, sessaoDoEdital };

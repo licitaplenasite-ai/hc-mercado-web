@@ -47,6 +47,9 @@ jobs:
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Reservas da IA quando o Gemini dá 429/503 em rajada (scripts/fontes/diario_extracao.js, provedoresReserva).
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN }}
           DIARIOS_MUNICIPAIS: ${{ github.event.inputs.diarios }}
           SIMULAR: ${{ github.event.inputs.simular || '0' }}
           LIMITE_MINUTOS: "50"

@@ -46,7 +46,13 @@ jobs:
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Reservas da IA quando o Gemini dá 429/503 em rajada (scripts/fontes/diario_extracao.js, provedoresReserva).
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN }}
           DIARIOS: ${{ github.event.inputs.diarios }}
+          # DOM Manaus: "fetch failed" em toda rodada do runner (EUA) desde 30/11; do Brasil responde 200 (03/12/2026).
+          # Fica pulado até existir runner no Brasil (scripts/fontes/README.md, "Rodar do Brasil").
+          DIARIOS_PULAR: "diario-dom-manaus"
           SIMULAR: ${{ github.event.inputs.simular || '0' }}
           LIMITE_MINUTOS: "15"
           INTERVALO_MS: "1000"

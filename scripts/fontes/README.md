@@ -137,6 +137,10 @@ São Paulo e erro dos nós dos EUA, Europa e Ásia):
 |---|---|---|
 | `caixa_imoveis` | 403 no firewall (Azion + ShieldSquare) já no CSV público | `CAIXA: bloqueado fora do Brasil (...) — HTTP 403 em ...` |
 | `correios` | 302 para outra página no lugar da lista (F5) | `Correios: bloqueado fora do Brasil (...) — HTTP 302 em ...` |
+| `diario-dom-manaus` (coletar_diarios_am.js) | conexão derrubada ("fetch failed") em todas as rodadas do Actions desde 30/11; do Brasil, 200 (03/12/2026) | `[diario-dom-manaus] ERRO: fetch failed` |
+
+O workflow pula as três (`FONTES_PULAR` em coletar-fontes-extras.yml, `DIARIOS_PULAR` em coletar-diarios-am.yml) até
+existir um runner no Brasil; aí basta tirar o nome da lista.
 
 Não há caminho legítimo de contornar isso de fora (não usamos proxy de terceiros nem forjamos IP). Enquanto essas
 duas fontes rodarem no Actions hospedado, a rodada fica vermelha com essa mensagem; o resto grava normalmente.

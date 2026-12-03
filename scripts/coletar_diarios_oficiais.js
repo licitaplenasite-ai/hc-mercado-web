@@ -267,7 +267,8 @@ async function coletarUma(id, hojeIso) {
   if (!adaptador) { console.log(`[${id}] Fonte desconhecida.`); return { coletada: null, status: { ok: false, erro: "fonte desconhecida" }, falhou: true }; }
   const relatorio = { atosLidos: 0 };
   const ctx = {
-    cliente: criarCliente({ intervaloMs: INTERVALO_MS }), hojeIso, relatorio, tempoRestanteMs, maxDiarios: MAX_DIARIOS_QD,
+    // 60 s: a busca do Querido Diário passa de 25 s em dia cheio (03/12/2026).
+    cliente: criarCliente({ intervaloMs: INTERVALO_MS, tempoLimiteMs: 60000 }), hojeIso, relatorio, tempoRestanteMs, maxDiarios: MAX_DIARIOS_QD,
     desdeIso: diaBrasilia(-QD_DIAS), dias: Array.from({ length: DOU_DIAS }, (_, i) => diaBrasilia(-i)).reverse(),
     arquivoLocal: SIMULAR && id === "dou" ? process.env.DOU_ARQUIVO || null : null,
   };

@@ -3,8 +3,10 @@
 // quem roda é scripts/coletar_diarios_oficiais.js.
 //
 // Conferido em 25/11/2026:
-//   - API pública sem chave: https://queridodiario.ok.org.br/api (OpenAPI 0.19.0 em /api/openapi.json).
-//     O endereço antigo api.queridodiario.ok.org.br falha no aperto de mão TLS; não usar.
+//   - API pública sem chave: https://api.queridodiario.org.br (desde dez/2026 queridodiario.ok.org.br/api responde 302
+//     para lá; o endereço antigo api.queridodiario.ok.org.br falha no aperto de mão TLS; não usar).
+//   - 03/12/2026: busca de 8 dias com size=100 levou 61 s (e 100 s com HTTP 520); 1 dia com size=20, ~2,5 s. Por isso a
+//     busca vai dia a dia, em páginas pequenas: o tempo esgotado (25 s) derrubava a fonte inteira.
 //   - GET /cities -> 5.570 municípios; level "0" = sem raspador, "1" = mapeado (sem diário na busca), "3" = com diários.
 //     Norte com diários (level 3): Manaus (último diário 03/12/2025), Boa Vista (21/10/2026), Belém (13/05/2025),
 //     Jaru/RO, Garrafão do Norte/PA, Santana do Araguaia/PA, Macapá, Santana e Tartarugalzinho/AP e ~22 cidades do TO.
@@ -18,13 +20,13 @@ const crypto = require("node:crypto");
 const { limparEspacos } = require("./comum");
 const T = require("./avisos_texto");
 
-const BASE = "https://queridodiario.ok.org.br/api";
+const BASE = "https://api.queridodiario.org.br";
 const NORTE = ["AM", "PA", "RR", "RO", "AC", "AP", "TO"];
 // UF com robô próprio de diário (scripts/coletar_diarios_am.js: AAM, DOM Manaus, DOE-AM): o Querido Diário não
 // repete. No AM ele só tem Manaus, com último diário em 03/12/2025.
 const UFS_COM_DIARIO_PROPRIO = ["AM"];
 const TERMOS = '"aviso de licitação" | pregão | "dispensa eletrônica" | "chamamento público" | "tomada de preços" | "cotação de preços" | concorrência';
-const POR_PAGINA = 100;
+const POR_PAGINA = 20;
 const TRECHO = 1500;
 const TRECHOS_POR_DIARIO = 20;
 
@@ -101,20 +103,27 @@ function itensDoDiario(diario, cidadesUf, hojeIso) {
 
 // ---- Contrato do adaptador ----
 
-function urlBusca(desdeIso, offset, territorios) {
+function urlBusca(dia, offset, territorios) {
   const p = new URLSearchParams({
-    querystring: TERMOS, published_since: desdeIso, excerpt_size: String(TRECHO), number_of_excerpts: String(TRECHOS_POR_DIARIO),
+    querystring: TERMOS, published_since: dia, published_until: dia, excerpt_size: String(TRECHO), number_of_excerpts: String(TRECHOS_POR_DIARIO),
     size: String(POR_PAGINA), offset: String(offset), sort_by: "descending_date", pre_tags: "", post_tags: "",
   });
   for (const id of territorios || []) p.append("territory_ids", id);
   return `${BASE}/gazettes?${p}`;
 }
 
-// Uma busca paginada (Norte ou país todo); diário já lido em outra busca não se repete.
-async function lerBusca(ctx, territorios, vistos, cidadesUf, itens) {
+// Dias de desdeIso até hojeIso, do mais novo para o mais velho (o mais novo é o que o boletim manda).
+function diasDaJanela(desdeIso, hojeIso) {
+  const dias = [];
+  for (let t = Date.parse(hojeIso); t >= Date.parse(desdeIso); t -= 86400000) dias.push(new Date(t).toISOString().slice(0, 10));
+  return dias;
+}
+
+// Uma busca paginada de um dia (Norte ou país todo); diário já lido em outra busca não se repete.
+async function lerBusca(ctx, dia, territorios, vistos, cidadesUf, itens) {
   const { cliente, tempoRestanteMs = () => Infinity, maxDiarios = 1500 } = ctx;
   for (let offset = 0; vistos.size < maxDiarios && tempoRestanteMs() > 60000; offset += POR_PAGINA) {
-    const resp = await cliente.json(urlBusca(ctx.desdeIso, offset, territorios));
+    const resp = await cliente.json(urlBusca(dia, offset, territorios));
     if (!resp || !Array.isArray(resp.gazettes)) throw new Error("Querido Diário: resposta de /gazettes sem lista");
     for (const g of resp.gazettes.filter((d) => !vistos.has(d.txt_url || d.url))) {
       vistos.add(g.txt_url || g.url);
@@ -132,10 +141,24 @@ async function listar(ctx) {
   const norte = cidades.filter((c) => c.level !== "0" && NORTE.includes(c.state_code) && !UFS_COM_DIARIO_PROPRIO.includes(c.state_code)).map((c) => c.territory_id);
   const vistos = new Set();
   const itens = [];
-  // Norte primeiro (prioridade comercial); depois o país todo.
-  for (const territorios of norte.length ? [norte, null] : [null]) await lerBusca(ctx, territorios, vistos, cidadesUf, itens);
+  // Norte primeiro (prioridade comercial); depois o país todo. Um dia que falhar (tempo esgotado, 520) fica para a
+  // próxima rodada sem derrubar os outros; a fonte só falha se nenhum dia respondeu.
+  let falhas = 0;
+  let ultimoErro = null;
+  const buscas = [];
+  for (const territorios of norte.length ? [norte, null] : [null]) for (const dia of diasDaJanela(ctx.desdeIso, ctx.hojeIso || ctx.desdeIso)) buscas.push([dia, territorios]);
+  for (const [dia, territorios] of buscas) {
+    try {
+      await lerBusca(ctx, dia, territorios, vistos, cidadesUf, itens);
+    } catch (e) {
+      falhas += 1;
+      ultimoErro = e;
+      console.log(`[qd] Dia ${dia}${territorios ? " (Norte)" : ""} falhou (${e.message}); fica para a próxima rodada.`);
+    }
+  }
+  if (falhas && falhas === buscas.length) throw ultimoErro;
   if (ctx.relatorio) ctx.relatorio.atosLidos = vistos.size;
   return itens;
 }
 
-module.exports = { FONTE, listar, itensDoDiario, municipioNoTexto, cidadesPorUf, TERMOS, NORTE, UFS_COM_DIARIO_PROPRIO };
+module.exports = { FONTE, listar, diasDaJanela, urlBusca, itensDoDiario, municipioNoTexto, cidadesPorUf, TERMOS, NORTE, UFS_COM_DIARIO_PROPRIO };

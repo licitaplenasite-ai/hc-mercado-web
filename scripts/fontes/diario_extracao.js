@@ -328,7 +328,41 @@ function validarSaidaIa(saida, texto, publicacaoIso) {
 }
 
 // Uma chamada ao Gemini. Modelo do projeto (mesmo de scripts/gerar_dossies_gemini.js); 429/5xx -> próximo modelo.
-async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch }) {
+// Reservas quando o Gemini inteiro falha (429/503 em rajada, visto em 03/12/2026): os mesmos provedores
+// OpenAI-compatíveis do "Pergunte ao edital" (netlify/functions/_ia_provedores.js), menos o Gemini. Provedor sem chave
+// no ambiente fica de fora (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_AI_TOKEN; OPENROUTER_API_KEY + OPENROUTER_MODELOS).
+function provedoresReserva(env = process.env) {
+  const { montarProvedoresCompat } = require("../../netlify/functions/_ia_provedores");
+  return montarProvedoresCompat(env).filter((p) => p.nome !== "gemini");
+}
+
+// "...texto... {json}" -> objeto; sem JSON legível, null.
+function jsonDoTexto(texto) {
+  const t = String(texto || "");
+  const i = t.indexOf("{");
+  const f = t.lastIndexOf("}");
+  if (i < 0 || f <= i) return null;
+  try { return JSON.parse(t.slice(i, f + 1)); } catch { return null; }
+}
+
+async function chamarReservas({ texto, publicacao, reservas, fetchImpl }) {
+  const { chamarCompat } = require("../../netlify/functions/_ia_provedores");
+  const mensagens = [
+    { role: "system", content: `${INSTRUCAO_IA} Responda só com um objeto JSON neste esquema: ${JSON.stringify(ESQUEMA_IA)}` },
+    { role: "user", content: `Data da publicação: ${publicacao || "desconhecida"}
+TEXTO:
+${mascararCpf(String(texto).slice(0, MAX_TEXTO_IA))}` },
+  ];
+  for (const provedor of reservas) {
+    for (const modelo of provedor.modelos) {
+      const resposta = await chamarCompat(provedor, modelo, mensagens, { maxTokens: 1024 }, fetchImpl, 30000);
+      if (resposta) return { saida: jsonDoTexto(resposta), uso: null, modelo: `${provedor.nome}:${modelo}` };
+    }
+  }
+  return null;
+}
+
+async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch, reservas = provedoresReserva() }) {
   const corpo = {
     systemInstruction: { parts: [{ text: INSTRUCAO_IA }] },
     contents: [{ role: "user", parts: [{ text: `Data da publicação: ${publicacao || "desconhecida"}\nTEXTO:\n${mascararCpf(String(texto).slice(0, MAX_TEXTO_IA))}` }] }],
@@ -357,7 +391,8 @@ async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch 
       return { saida: null, uso: dados.usageMetadata || null, modelo };
     }
   }
-  return null;
+  // Gemini todo fora (cota ou sobrecarga): tenta as reservas antes de deixar a matéria só com as regras.
+  return reservas.length ? chamarReservas({ texto, publicacao, reservas, fetchImpl }) : null;
 }
 
 // ---------- Uma matéria com vários avisos ("torna público os seguintes procedimentos", resenha do CSC) ----------
@@ -463,5 +498,5 @@ module.exports = {
   MUNICIPIOS_AM, TIPOS_OPORTUNIDADE, ESQUEMA_IA, ehFomento,
   normalizar, textoDoHtml, decodificarEntidades, corrigirMojibake, municipioNoTexto, classificar, modalidadeNumero, nomeModalidade,
   extrairObjeto, extrairAbertura, extrairValor, extrairLinks, extrairPorRegras, avaliarConfianca,
-  validarSaidaIa, chamarIa, dividirAvisos, segmentarPaginas, chavesDedup, pareceMesmo, grupoDe, familia,
+  validarSaidaIa, chamarIa, provedoresReserva, jsonDoTexto, dividirAvisos, segmentarPaginas, chavesDedup, pareceMesmo, grupoDe, familia,
 };

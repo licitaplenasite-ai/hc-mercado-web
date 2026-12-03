@@ -122,6 +122,8 @@ async function processarUf(uf, diarios, ctx) {
   }
 }
 
+const fatiaIa = (restantes, ufsQueFaltam) => Math.ceil(restantes / Math.max(1, ufsQueFaltam));
+
 // A cada hora a fila começa numa UF diferente: se o tempo acabar, não são sempre as mesmas que ficam de fora.
 function emRodizio(lista, agora = Date.now()) {
   const k = lista.length ? Math.floor(agora / 3600000) % lista.length : 0;
@@ -155,7 +157,10 @@ async function main() {
   const status = {};
   const revisao = [];
   const gravar = [];
-  for (const [uf, diarios] of emRodizio(Object.entries(diariosPorUf(slugs)))) {
+  const fila = emRodizio(Object.entries(diariosPorUf(slugs)));
+  for (const [i, [uf, diarios]] of fila.entries()) {
+    // Fatia da IA para esta UF: o que sobrou dividido pelas UFs que faltam (sobra de uma UF passa para as seguintes).
+    ia.restantesUf = fatiaIa(ia.restantes, fila.length - i);
     if (am.tempoRestanteMs() < MIN_POR_UF_MS) {
       console.log(`::warning::Sem tempo para ${uf} (${Object.keys(diarios).join(", ")}); fica para a próxima rodada.`);
       for (const id of Object.keys(diarios)) status[id] = { ok: true, pulado: "sem tempo" };
@@ -175,4 +180,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários municipais:", e); process.exit(1); });
 }
 
-module.exports = { ASSOCIACOES, diariosPorUf, urlsRetencao, processarUf, emRodizio };
+module.exports = { ASSOCIACOES, diariosPorUf, urlsRetencao, processarUf, emRodizio, fatiaIa };
