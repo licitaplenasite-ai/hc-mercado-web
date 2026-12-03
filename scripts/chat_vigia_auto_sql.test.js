@@ -46,6 +46,8 @@ async function banco() {
   await db.query(`insert into operacao_membros(organizacao_id, usuario_id, papel, empresa_id) values ($1, $3, 'gestor', null), ($1, $4, 'leitura', null), ($2, $5, 'gestor', null)`,
     [id(1), id(2), id(101), id(102), id(103)]);
   await db.query("insert into operacao_processos(id, organizacao_id, empresa_id, objeto) values($1, $2, $3, 'TRE-AM')", [id(20), id(1), id(11)]);
+  await db.exec(sql("avisos_celular.sql"));
+  await db.exec("grant select on public.avisos_celular_preferencias to authenticated"); // como o padrão do Supabase; o arquivo tira a escrita
   await db.exec(sql("chat_vigia_auto_20261203.sql"));
   await db.exec(sql("chat_vigia_auto_20261203.sql"));
   return db;
@@ -112,5 +114,19 @@ test("chat_vigia_tick: sem token não dispara; sessão do CRM em 10 min dispara 
     assert.equal((await db.query("select dado from dados_robo where chave = 'chat_vigia_disparo'")).rows[0].dado.falhas, 0);
     await db.query("update operacao_processos set status = 'perdido' where id = $1", [id(20)]);
     assert.equal((await db.query("select public.chat_vigia_precisa('2026-12-03T18:40:00Z') as p")).rows[0].p, false);
+  } finally { await db.close(); }
+});
+
+test("e-mail do aviso do chat: cada um grava e lê só o seu, validado; gravar direto na tabela é negado", async () => {
+  const db = await banco();
+  try {
+    const definir = (u, e) => como(db, u, () => db.query("select public.definir_email_aviso_chat($1) as r", [e]));
+    assert.equal((await definir(id(101), "  Alertas@Empresa.com.br ")).rows[0].r, "alertas@empresa.com.br");
+    await assert.rejects(definir(id(101), "sem-arroba"), /E-mail inválido/);
+    await definir(id(103), "outra@empresa.com.br");
+    const meu = await como(db, id(101), () => db.query("select usuario_id, email_aviso_chat from avisos_celular_preferencias"));
+    assert.deepEqual(meu.rows, [{ usuario_id: id(101), email_aviso_chat: "alertas@empresa.com.br" }], "só a própria linha");
+    await assert.rejects(como(db, id(101), () => db.query("update avisos_celular_preferencias set email_aviso_chat = 'x@y.com'")), /permission denied/);
+    assert.equal((await definir(id(101), "")).rows[0].r, null, "vazio volta ao e-mail da conta");
   } finally { await db.close(); }
 });

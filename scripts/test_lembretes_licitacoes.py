@@ -165,6 +165,36 @@ def test_vigia_parou_avisa_quem_cadastrou_e_a_equipe():
     assert all("Parei de vigiar" in e[1] and "acabou o tempo" in e[2] and "NÃO chegam" in e[2] for e in enviados)
 
 
+def test_email_do_chat_usa_o_escolhido_e_cai_no_da_conta():
+    with patch.object(lic, "_requisicao_supabase", lambda caminho: [{"email_aviso_chat": " alertas@empresa.com "}]):
+        assert lic.email_do_chat("U1", {"email": "conta@x.com"}) == "alertas@empresa.com"
+    with patch.object(lic, "_requisicao_supabase", lambda caminho: [{"email_aviso_chat": None}]):
+        assert lic.email_do_chat("U1", {"email": "conta@x.com"}) == "conta@x.com"
+    def falha(caminho):
+        raise RuntimeError("coluna ainda não existe")
+    with patch.object(lic, "_requisicao_supabase", falha):
+        assert lic.email_do_chat("U1", {"email": "conta@x.com"}) == "conta@x.com"
+
+
+def test_chat_vai_ao_email_do_aviso_e_o_edital_ao_da_conta_sem_email_no_log():
+    destinos, logs = [], []
+    proc = dict(PROC, orgao="TRE-AM")
+    chat = dict(_mudanca("c1", tipo="chat"), operacao_processos=proc, resumo='Mensagem no chat do pregão: "Convoco"', detalhe={"autor": "Pregoeiro"})
+    with patch.multiple(
+        lic,
+        carregar_mudancas_pendentes=lambda: [dict(_mudanca("m1"), operacao_processos=proc), chat],
+        buscar_cliente=lambda _id: {"email": "conta@x.com", "nome": "A"},
+        email_do_chat=lambda usuario, cliente: "alertas@empresa.com",
+        reservar_mudancas=lambda ids: ids,
+        liberar_mudancas=lambda ids: None,
+        enviar_mensagem=lambda email, nome, assunto, texto, h: destinos.append((email, assunto)),
+        log=logs.append,
+    ):
+        lic.avisar_mudancas_edital(agora=AGORA)
+    assert [d[0] for d in destinos] == ["conta@x.com", "alertas@empresa.com"]
+    assert not any("@" in l or "P1" in l for l in logs), logs
+
+
 # ---- Remetentes do ZeptoMail por tipo; respostas vão ao dono ----
 import io
 import json as _json

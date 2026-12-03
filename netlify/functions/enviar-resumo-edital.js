@@ -78,6 +78,37 @@ function montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao) 
   return ResumoEmail.montarHtml(texto, linkEdital, resumoEstruturado, edital, blocoDecisao(tokenDecisao));
 }
 
+const LIMITE_TESTE_CHAT = 3; // por usuário e por dia: é só para conferir que chega (e que não caiu no spam)
+const TESTE_CHAT = {
+  assunto: "🔔 Teste: aviso do chat do pregoeiro",
+  paragrafos: [
+    "Este é um teste do LicitaPlena.",
+    "Se você recebeu este e-mail, os avisos do chat do pregoeiro vão chegar neste endereço: cada mensagem do pregoeiro dos pregões que você marcou para vigiar.",
+    "Não caiu na caixa de entrada? Marque licitaplena@licitaplena.com.br como contato confiável (ou “Não é spam”) para os próximos avisos chegarem direto.",
+  ],
+};
+
+async function enviarTesteChat(event, usuario, dados) {
+  const destino = normalizarDestinatarios(dados.destino);
+  if (destino.length !== 1 || !emailValido(destino[0])) return resposta(event, 400, { erro: "Informe um e-mail válido para o teste." });
+  const limite = await verificarLimiteDiario(usuario.userId, "teste_email_chat", LIMITE_TESTE_CHAT);
+  if (!limite.ok) return resposta(event, limite.status, { erro: limite.erro });
+  const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
+  if (!token) return resposta(event, 503, { erro: "O serviço de e-mail ainda não foi configurado." });
+  const html = TESTE_CHAT.paragrafos.map((t) => `<p>${t}</p>`).join(""); // texto fixo, sem dado do cliente
+  try {
+    const api = await fetch(ZEPTOMAIL_URL, { method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Zoho-enczapikey ${token}` },
+      body: JSON.stringify({ from: { address: REMETENTE_PADRAO, name: NOME_REMETENTE }, to: [{ email_address: { address: destino[0] } }],
+        reply_to: [{ address: RESPONDER_PARA, name: NOME_REMETENTE }], subject: TESTE_CHAT.assunto, htmlbody: html, textbody: TESTE_CHAT.paragrafos.join("\n\n") }) });
+    if (!api.ok) return resposta(event, 502, { erro: mensagemErroZepto(api.status, await api.text()) });
+    return resposta(event, 200, { ok: true, mensagem: "E-mail de teste enviado. Confira a caixa de entrada e o spam." });
+  } catch (e) {
+    console.error("Falha no e-mail de teste do chat:", e.message);
+    return resposta(event, 502, { erro: "Não foi possível enviar o e-mail de teste agora. Tente de novo em instantes." });
+  }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return resposta(event, 204, {});
   if (event.httpMethod !== "POST") return resposta(event, 405, { erro: "Método não permitido." });
@@ -85,15 +116,17 @@ exports.handler = async (event) => {
   const usuario = await exigirUsuarioAprovado(event);
   if (!usuario.ok) return resposta(event, usuario.status, { erro: usuario.erro });
 
-  const limite = await verificarLimiteDiario(usuario.userId, "enviar_resumo_edital", 20);
-  if (!limite.ok) return resposta(event, limite.status, { erro: limite.erro });
-
   let dados;
   try {
     dados = JSON.parse(event.body || "{}");
   } catch (e) {
     return resposta(event, 400, { erro: "Dados do envio inválidos." });
   }
+  // "Enviar e-mail de teste" do vigia do chat (vigiar-chat-ui.js): texto fixo, 1 destinatário, cota própria.
+  if (dados.tipo === "teste_chat") return enviarTesteChat(event, usuario, dados);
+
+  const limite = await verificarLimiteDiario(usuario.userId, "enviar_resumo_edital", 20);
+  if (!limite.ok) return resposta(event, limite.status, { erro: limite.erro });
 
   // Aceita o formato antigo (`destino`) e o novo (`destinos`). A separação por
   // vírgula ou ponto e vírgula permite colar uma lista vinda do cliente.

@@ -1,6 +1,6 @@
 -- "🔔 Vigiar chat do pregoeiro" com um clique e o vigia ligando sozinho (plano: _historico/plano-ativar-chat-simples-20261203.md).
 -- Idempotente, transação única. Rodar no SQL Editor DEPOIS de operacao_licitacoes.sql, seguranca_operacao.sql,
--- operacao_monitor_edital.sql e chat_portais_esboco.sql. Passo a passo do dono (token e Vault): _historico/ativar-chat-automatico.md.
+-- operacao_monitor_edital.sql, chat_portais_esboco.sql e avisos_celular.sql. Passo a passo do dono (token e Vault): _historico/ativar-chat-automatico.md.
 --
 -- 1) Marca por processo: operacao_processos.chat_vigiar (+ chat_vigiar_desde, carimbado pelo banco). Quem grava é o botão
 --    em processos.html. Permissão: a RLS que já existe em operacao_processos (seguranca_operacao.sql) — escrita só por
@@ -132,6 +132,36 @@ do $$ begin
     execute 'alter publication supabase_realtime add table public.operacao_monitor_mudancas';
   end if;
 end $$;
+
+-- 5) E-mail do aviso do chat (decisão do dono, 03/12: e-mail é o canal principal; WhatsApp parado). Fica na linha de
+--    preferências do aviso no celular (avisos_celular.sql), que o próprio usuário já lê (select só da própria linha).
+--    Grava só por esta função: valida o endereço e só toca a linha de quem chamou. Nulo = usa o e-mail da conta.
+--    Quem envia: scripts/lembretes_licitacoes.py (parte do chat e o aviso "parei de vigiar").
+do $$ begin
+  if to_regclass('public.avisos_celular_preferencias') is null then
+    raise exception 'Aplique antes avisos_celular.sql (preferências do aviso)';
+  end if;
+end $$;
+alter table public.avisos_celular_preferencias add column if not exists email_aviso_chat text;
+alter table public.avisos_celular_preferencias drop constraint if exists avisos_celular_preferencias_email_chat_chk;
+alter table public.avisos_celular_preferencias add constraint avisos_celular_preferencias_email_chat_chk
+  check (email_aviso_chat is null or (length(email_aviso_chat) <= 254 and email_aviso_chat ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'));
+
+create or replace function public.definir_email_aviso_chat(p_email text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := nullif(lower(btrim(coalesce(p_email, ''))), '');
+begin
+  if auth.uid() is null then raise exception 'Entre na sua conta de novo.'; end if;
+  if v_email is not null and (length(v_email) > 254 or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$') then
+    raise exception 'E-mail inválido.';
+  end if;
+  insert into public.avisos_celular_preferencias (usuario_id, email_aviso_chat) values (auth.uid(), v_email)
+    on conflict (usuario_id) do update set email_aviso_chat = excluded.email_aviso_chat, atualizado_em = now();
+  return v_email;
+end $$;
+revoke all on function public.definir_email_aviso_chat(text) from public, anon;
+grant execute on function public.definir_email_aviso_chat(text) to authenticated;
 
 notify pgrst, 'reload schema';
 commit;

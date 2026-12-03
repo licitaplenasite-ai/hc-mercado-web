@@ -1,7 +1,8 @@
-/* global module, localStorage, Notification */
+/* global module, localStorage, Notification, fetch */
 // "🔔 Vigiar chat do pregoeiro" no dossiê de processos.html (plano: _historico/plano-ativar-chat-simples-20261203.md).
 // Um clique grava operacao_processos.chat_vigiar (supabase/chat_vigia_auto_20261203.sql). Daí o banco liga o vigia sozinho
-// uns 10 min antes da sessão (pg_cron), sem ninguém abrir o GitHub. A janela pequena só pergunta o que falta: a data
+// uns 10 min antes da sessão (pg_cron), sem ninguém abrir o GitHub. A janela pede sempre o e-mail do aviso (já preenchido,
+// com "Enviar e-mail de teste") e, só quando faltam, a data
 // da sessão (sem ela o banco não sabe quando ligar) e o link do portal (sem ele o robô não sabe onde ler).
 // Selo: "nuvem" (Compras.gov pelo Serpro, Portal de Compras Públicas, Compras RJ) ou "precisa da extensão" (demais
 // portais, que exigem captcha: só o computador ligado com a extensão lê). Convite ao aviso no celular: 1 vez por aparelho,
@@ -57,26 +58,45 @@
     return e;
   }
 
-  // Janela com só o que falta. Devolve { data_sessao?, url_origem? } ou null (cancelou).
-  function perguntar(doc, falta) {
+  // Mesmo formato aceito pelo banco (definir_email_aviso_chat) e pela rota do e-mail de teste.
+  const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim()) && String(e).trim().length <= 254;
+
+  // Janela: e-mail do aviso SEMPRE (decisão do dono, 03/12: e-mail é o canal principal), mais a data e o link só quando
+  // faltam. enviarTeste(email) manda o e-mail de teste na hora. Devolve { email, data_sessao?, url_origem? } ou null.
+  function perguntar(doc, falta, { email = '', enviarTeste } = {}) {
     return new Promise((resolver) => {
       const d = el(doc, 'dialog', 'lp-vigia-janela');
       const f = el(doc, 'form');
       f.method = 'dialog';
-      f.append(el(doc, 'h2', '', 'Vigiar chat do pregoeiro'), el(doc, 'p', 'nota', 'Só falta isto para o vigia ligar sozinho na hora da sessão.'));
+      f.append(el(doc, 'h2', '', 'Vigiar chat do pregoeiro'));
       const campo = (rotulo, attrs) => { const l = el(doc, 'label', '', rotulo); const i = Object.assign(doc.createElement('input'), attrs); i.required = true; l.append(i); f.append(l); return i; };
+      const mail = campo('E-mail do aviso', { type: 'email', name: 'email_aviso_chat', value: email, autocomplete: 'email', maxLength: 254 });
+      f.append(el(doc, 'p', 'nota', 'Você vai receber aqui cada mensagem do pregoeiro.'));
+      const teste = el(doc, 'button', 'btn', 'Enviar e-mail de teste');
+      teste.type = 'button';
+      const retorno = el(doc, 'p', 'nota');
+      retorno.setAttribute('role', 'status');
+      f.append(teste, retorno);
+      teste.addEventListener('click', async () => {
+        if (!emailValido(mail.value)) { retorno.textContent = 'Confira o e-mail: ele parece incompleto.'; return; }
+        teste.disabled = true;
+        retorno.textContent = 'Enviando…';
+        try { retorno.textContent = await enviarTeste(mail.value.trim()); } catch (e) { retorno.textContent = e.message; }
+        teste.disabled = false;
+      });
       const data = falta.data ? campo('Quando é a sessão? (horário de Brasília)', { type: 'datetime-local', name: 'data_sessao' }) : null;
       const link = falta.link ? campo('Cole o link do pregão no portal', { type: 'url', name: 'url_origem', placeholder: 'https://…' }) : null;
       const acoes = el(doc, 'div', 'acoes-dossie');
-      const cancelar = el(doc, 'button', 'btn', 'Cancelar'); cancelar.type = 'button'; cancelar.value = 'cancelar';
+      const cancelar = el(doc, 'button', 'btn', 'Cancelar'); cancelar.type = 'button';
       const salvar = el(doc, 'button', 'btn primario', 'Salvar'); salvar.type = 'submit';
       acoes.append(cancelar, salvar);
       f.append(acoes);
       d.append(f);
       let resposta = null;
       cancelar.addEventListener('click', () => d.close());
-      f.addEventListener('submit', () => {
-        resposta = {};
+      f.addEventListener('submit', (ev) => {
+        if (!emailValido(mail.value)) { ev.preventDefault(); retorno.textContent = 'Confira o e-mail: ele parece incompleto.'; return; }
+        resposta = { email: mail.value.trim().toLowerCase() };
         // O navegador está no horário de Brasília (como o formulário do processo): new Date lê a hora local.
         if (data) resposta.data_sessao = new Date(data.value).toISOString();
         if (link) resposta.url_origem = link.value.trim();
@@ -85,6 +105,26 @@
       doc.body.append(d);
       d.showModal();
     });
+  }
+
+  // "Enviar e-mail de teste": rota que já manda e-mail do LicitaPlena, em modo próprio (texto fixo, 3 por dia).
+  async function enviarTesteEmail(sb, email) {
+    const t = (await sb.auth.getSession())?.data?.session?.access_token;
+    if (!t) throw new Error('Entre na sua conta de novo para enviar o teste.');
+    const r = await fetch('/api/enviar-resumo-edital', { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo: 'teste_chat', destino: email }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || 'Não foi possível enviar o teste agora.');
+    return j.mensagem || 'E-mail de teste enviado. Confira a caixa de entrada e o spam.';
+  }
+
+  // E-mail já escolhido (preferências do aviso) ou o da conta.
+  async function emailAtual(sb) {
+    try {
+      const r = await sb.from('avisos_celular_preferencias').select('email_aviso_chat').maybeSingle();
+      if (r.data?.email_aviso_chat) return r.data.email_aviso_chat;
+    } catch { /* coluna ainda não criada: usa o da conta */ }
+    try { return (await sb.auth.getUser())?.data?.user?.email || ''; } catch { return ''; }
   }
 
   // Convite ao aviso no celular: só 1 vez por aparelho e só se este aparelho ainda não deu permissão.
@@ -127,30 +167,29 @@
       const ligar = !processo.chat_vigiar;
       const patch = { chat_vigiar: ligar };
       if (ligar) {
-        const falta = faltando(processo, monitor);
-        if (falta.data || falta.link) {
-          const r = await perguntar(doc, falta);
-          if (!r) return;
-          if (r.url_origem) {
-            const seguro = linkSeguro(r.url_origem);
-            if (!seguro) { aviso('Esse link não parece o endereço do pregão no portal (cole o endereço completo, começando com https://).', 'erro'); return; }
-            r.url_origem = seguro;
-          }
-          Object.assign(patch, r);
+        const r = await perguntar(doc, faltando(processo, monitor), { email: await emailAtual(sb), enviarTeste: (e) => enviarTesteEmail(sb, e) });
+        if (!r) return;
+        if (r.url_origem) {
+          const seguro = linkSeguro(r.url_origem);
+          if (!seguro) { aviso('Esse link não parece o endereço do pregão no portal (cole o endereço completo, começando com https://).', 'erro'); return; }
+          patch.url_origem = seguro;
         }
+        if (r.data_sessao) patch.data_sessao = r.data_sessao;
+        const salvo = await sb.rpc('definir_email_aviso_chat', { p_email: r.email });
+        if (salvo.error) { aviso(`Não foi possível guardar o e-mail do aviso: ${salvo.error.message}`, 'erro'); return; }
       }
       const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
       if (error) { aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}: ${error.message}`, 'erro'); return; }
       Object.assign(processo, patch);
       desenhar();
-      aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão.' : 'Vigia desligado para este processo.', 'info');
+      aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão, e cada mensagem do pregoeiro chega no seu e-mail.' : 'Vigia desligado para este processo.', 'info');
       if (ligar) convidarCelular();
       if (typeof recarregar === 'function') void recarregar();
     }
     desenhar();
   }
 
-  const api = { sessaoDe, portalDe, faltando, selo, convidarCelular, montar };
+  const api = { sessaoDe, portalDe, faltando, selo, emailValido, convidarCelular, montar };
   raiz.LicitaVigiarChat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

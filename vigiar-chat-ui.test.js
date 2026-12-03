@@ -50,3 +50,8 @@ test('convidarCelular: só uma vez por aparelho e nunca quando o aparelho já de
   assert.equal(V.convidarCelular({ armazenamento, permissao: 'default', gaveta, confirmar: () => true }), false, 'já convidou');
   assert.equal(aberta, 1);
 });
+
+test('emailValido: o e-mail do aviso é obrigatório e conferido antes de salvar ou testar', () => {
+  assert.equal(V.emailValido(' alertas@empresa.com.br '), true);
+  for (const ruim of ['', 'sem-arroba', 'a@b', 'a b@c.com', `${'x'.repeat(250)}@a.com`]) assert.equal(V.emailValido(ruim), false, ruim);
+});

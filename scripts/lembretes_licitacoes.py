@@ -121,6 +121,18 @@ def buscar_cliente(cliente_id):
     return linhas[0] if linhas else None
 
 
+def email_do_chat(usuario_id, cliente):
+    # E-mail do aviso do chat escolhido no "Vigiar chat" (supabase/chat_vigia_auto_20261203.sql); sem ele, o da conta.
+    # Coluna ainda não criada (SQL não aplicado) ou falha na leitura: segue com o e-mail da conta.
+    try:
+        linhas = _requisicao_supabase("/rest/v1/avisos_celular_preferencias?usuario_id=eq." + urllib.parse.quote(usuario_id)
+                                      + "&select=email_aviso_chat")
+        escolhido = (linhas[0].get("email_aviso_chat") if linhas else None) or ""
+    except Exception:
+        escolhido = ""
+    return escolhido.strip() or (cliente or {}).get("email")
+
+
 def montar_link_pncp(numero_controle_pncp):
     m = re.match(r"^(\d{14})-\d+-(\d+)/(\d{4})$", numero_controle_pncp or "")
     if m:
@@ -422,22 +434,23 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
         if m["id"] not in velhas:
             por_processo.setdefault((m["processo_id"], m.get("tipo") == "chat"), []).append(m)
     enviados = 0
-    for (processo_id, _chat), mudancas in por_processo.items():
+    # Roda também no vigia do chat (repositório público, log aberto): o log nunca leva e-mail, processo nem texto.
+    for (processo_id, chat), mudancas in por_processo.items():
         processo = mudancas[0].get("operacao_processos") or {}
         cliente = buscar_cliente(processo["criado_por"]) if processo.get("criado_por") else None
-        email = (cliente or {}).get("email")
+        email = email_do_chat(processo["criado_por"], cliente) if chat and processo.get("criado_por") else (cliente or {}).get("email")
         if not email:
-            log("AVISO: processo " + processo_id + " sem e-mail de quem cadastrou; a mudança fica só no sistema.")
+            log("AVISO: 1 processo sem e-mail de quem cadastrou; a mudança fica só no sistema.")
             continue
         nome = (cliente or {}).get("empresa") or (cliente or {}).get("nome") or "Cliente"
         if so_registrar:
-            log("[SO REGISTRAR] enviaria " + str(len(mudancas)) + " mudança(s) do processo " + processo_id + " para " + email + ".")
+            log("[SO REGISTRAR] enviaria " + str(len(mudancas)) + " mudança(s) de 1 processo.")
             enviados += 1
             continue
         try:
             ganhas = set(reservar_mudancas([m["id"] for m in mudancas]))
         except Exception as e:
-            log("ERRO ao reservar mudanças do processo " + processo_id + ": " + str(e) + " (nada enviado)")
+            log("ERRO ao reservar mudanças de 1 processo: " + str(e) + " (nada enviado)")
             continue
         mudancas = [m for m in mudancas if m["id"] in ganhas]
         if not mudancas:
@@ -446,13 +459,13 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
         try:
             enviar_mensagem(email, nome, assunto_das_mudancas(processo, mudancas), texto, html_corpo)
             enviados += 1
-            log("Aviso de mudança enviado para " + email + " (processo " + processo_id + ", " + str(len(mudancas)) + " mudança(s)).")
+            log("Aviso de mudança enviado (" + str(len(mudancas)) + " mudança(s)" + (", chat" if chat else "") + ").")
         except Exception as e:
-            log("ERRO ao enviar aviso do processo " + processo_id + ": " + str(e))
+            log("ERRO ao enviar aviso de 1 processo: " + str(e))
             try:
                 liberar_mudancas([m["id"] for m in mudancas])
             except Exception as e2:
-                log("ERRO ao devolver mudanças do processo " + processo_id + " para a fila: " + str(e2))
+                log("ERRO ao devolver mudanças de 1 processo para a fila: " + str(e2))
     return enviados
 
 
@@ -465,8 +478,9 @@ def avisar_vigia_parou(motivo, usuarios, agora=None):
     destinos = {}
     for u in usuarios:
         cliente = buscar_cliente(u) or {}
-        if cliente.get("email"):
-            destinos[cliente["email"].lower()] = cliente.get("empresa") or cliente.get("nome") or "Cliente"
+        email = email_do_chat(u, cliente)
+        if email:
+            destinos[email.lower()] = cliente.get("empresa") or cliente.get("nome") or "Cliente"
     destinos.setdefault(RESPONDER_PARA, "Equipe LicitaPlena")
     aviso = ("A partir de agora, mensagens do pregoeiro NÃO chegam no celular nem no e-mail. "
              "Acompanhe o chat direto no portal ou peça à equipe para ligar o vigia de novo.")
@@ -484,7 +498,7 @@ def avisar_vigia_parou(motivo, usuarios, agora=None):
             enviar_mensagem(email, nome, "\u26A0\uFE0F Parei de vigiar o chat do pregoeiro", texto, html_corpo)
             enviados += 1
         except Exception as e:
-            log("ERRO ao avisar que o vigia parou (" + email + "): " + str(e))
+            log("ERRO ao avisar que o vigia parou (1 endereço): " + str(e))
     log("Aviso de vigia parado enviado a " + str(enviados) + " endereço(s).")
     return enviados
 
