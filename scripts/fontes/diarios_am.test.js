@@ -187,7 +187,7 @@ const fonteAam = aam.FONTE;
 const pubBase = { idExterno: "84E81E30", titulo: "AVISO DE LICITAÇÃO - PREGÃO ELETRÔNICO Nº 046/2026", publicacao: "2026-11-24", linkOficial: "https://www.diariomunicipal.com.br/aam/materia/84E81E30", orgao: { nome: "Município de Silves", municipio: "Silves", uf: "AM", esfera: "M" } };
 const camposBase = { tipo: "aviso", modalidade: "Pregão - Eletrônico", numero: "046", ano: 2026, objeto: "Formação de registro de preços para aquisição de equipamentos de informática e climatização", abertura: "2026-12-09T10:00:00", confianca: "alta", extraidoPor: "regras" };
 const linhaSilves = (extra = {}) => montarLinha(fonteAam, { ...pubBase, ...extra.pub }, { ...camposBase, ...extra.campos });
-const pncpSilves = { chave: "123-1-46/2026", municipio: "Silves", orgao: "MUNICIPIO DE SILVES", esfera: "M", modalidade: "Pregão - Eletrônico", numero: "46", ano: "2026", objeto: "Registro de preços de equipamentos de informática", abertura: "2026-12-09T10:00:00", publicacao: "2026-11-27" };
+const pncpSilves = { chave: "123-1-46/2026", controle: "04477634000190-1-000046/2026", uf: "AM", municipio: "Silves", orgao: "MUNICIPIO DE SILVES", esfera: "M", modalidade: "Pregão - Eletrônico", numero: "46", ano: "2026", objeto: "Registro de preços de equipamentos de informática", abertura: "2026-12-09T10:00:00", publicacao: "2026-11-27" };
 
 test("linha do diário: chave própria, selo do diário, link da publicação e 'visto primeiro no diário'", () => {
   const l = linhaSilves();
@@ -294,4 +294,16 @@ test("rodada: um diário fora do ar não deixa a rodada vermelha; todos fora dei
 test("DOM: página de bloqueio do WAF (HTTP 200) vira erro, não \"nenhuma edição\"", () => {
   const waf = "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected.</body></html>";
   assert.throws(() => dom.lerRss(waf), /não é RSS: Request Rejected/);
+});
+
+test("dedup: linha gravada só sai pelo PNCP se esfera, órgão, modalidade, número e ano conferirem", () => {
+  const gravada = linhaSilves();
+  const roda = (mudanca) => reconciliar({ novas: [], resultados: [], gravadas: [{ chave: gravada.chave, dado: gravada.dado }], pncp: [{ ...pncpSilves, ...mudanca }] }).apagar;
+  assert.deepEqual(roda({}), [gravada.chave]);
+  // Mesmo município + número/ano, mas outro órgão ou outra modalidade: o aviso fica.
+  assert.deepEqual(roda({ orgao: "FUNDO MUNICIPAL DE SAUDE DE SILVES" }), []);
+  assert.deepEqual(roda({ orgao: "SECRETARIA DE ESTADO DE SAUDE", esfera: "E" }), []);
+  assert.deepEqual(roda({ modalidade: "Dispensa" }), []);
+  assert.deepEqual(roda({ modalidade: null }), []);
+  assert.deepEqual(roda({ numero: "46-A" }), []);
 });

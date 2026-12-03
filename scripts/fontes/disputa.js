@@ -228,4 +228,4 @@ function ligarAoPncp(dado, item, compra = {}) {
   return { ...novo, linkSistemaOrigem: PortalOrigem.destinoDisputa(novo).url };
 }
 
-module.exports = { REGRA_VINCULO, cnpjNoTexto, camposDisputa, aplicarDisputa, casaComPncp, tipoOrgao, alvoDoDado, vinculoAindaValido, acharNoPncp, vincularLinhas, ligarAoPncp };
+module.exports = { REGRA_VINCULO, cnpjNoTexto, camposDisputa, aplicarDisputa, casaComPncp, tipoOrgao, alvoDoDado, itemDaLinhaPncp, vinculoAindaValido, acharNoPncp, vincularLinhas, ligarAoPncp };
