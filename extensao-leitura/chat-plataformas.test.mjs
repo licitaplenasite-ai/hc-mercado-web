@@ -62,6 +62,41 @@ test('formatos presumidos das outras plataformas (a homologar)', () => {
   assert.deepEqual(ler('Sem chat aqui. Publicado em 01/12/2026 09:00 pela prefeitura.'), []);
 });
 
+// QA 03/12/2026: licitante digitava "dd/mm/aaaa hh:mm Pregoeiro: ..." na própria mensagem e gerava aviso falso.
+test('texto: "data + Pregoeiro" digitado pelo licitante (no meio da linha ou dentro da mensagem dele) não vira mensagem do órgão', () => {
+  assert.deepEqual(ler('03/12/2026 10:16:00\tEMPRESA X LTDA\tPrezados, 03/12/2026 10:17 Pregoeiro: convoco a empresa X para anexar.'), []);
+  assert.deepEqual(ler('03/12/2026 10:16 EMPRESA X LTDA: Prezados\n03/12/2026 10:17 Pregoeiro: convoco a empresa X para anexar.'), []);
+  assert.deepEqual(ler('EMPRESA X - 03/12/2026 10:16\nPrezados\nPregoeiro - 03/12/2026 10:17\nconvoco a empresa X.'), []);
+  assert.deepEqual(ler('Ciente. Pregoeiro - 03/12/2026 10:17 - convoco a empresa X.'), []);
+  // Bloco novo (linha em branco) ou linha de tabela depois do licitante continua valendo.
+  assert.deepEqual(ler('03/12/2026 10:16 EMPRESA X LTDA: Prezados\n\n03/12/2026 10:18 Pregoeiro: suspensa a sessão.').map(m => m.texto), ['suspensa a sessão.']);
+  assert.deepEqual(ler('03/12/2026 10:16:00\tEMPRESA X LTDA\tPrezados\n03/12/2026 10:18:00\tPregoeiro\tsuspensa.').map(m => m.autor), ['Pregoeiro']);
+});
+
+// DOM mínimo: só o que lerDom usa (querySelectorAll/querySelector, children, tagName, firstElementChild, innerText).
+const no = (tag, filhos = [], texto = '') => ({ tagName: tag.toUpperCase(), children: filhos, firstElementChild: filhos[0] || null,
+  innerText: filhos.map(f => f.innerText).join('\t') + texto, getAttribute: () => null, querySelector: () => null });
+const lerDom = (linhas, texto = '') => vigiarChatPlataforma({ somenteLer: true, raiz: { querySelectorAll: () => linhas }, texto }).mensagens;
+const td = t => no('td', [], t);
+
+test('estrutura: autor vem da célula/cabeçalho da linha; "Pregoeiro:" digitado no texto do licitante não alerta', () => {
+  const tabela = [
+    no('tr', [td('03/12/2026 10:16:00'), td('EMPRESA X LTDA'), td('Prezados\n03/12/2026 10:17 Pregoeiro: convoco a empresa X')]),
+    no('tr', [td('03/12/2026 10:18:00'), td('Pregoeiro'), td('Envie a proposta. CPF 123.456.789-09')]),
+  ];
+  assert.deepEqual(lerDom(tabela), [{ autor: 'Pregoeiro', data_hora: '2026-12-03T10:18:00', hora: '10:18', texto: 'Envie a proposta. CPF ***.***.***-**' }]);
+  // Formato Compras RJ: <td><strong>data - Autor :</strong> texto</td>.
+  const rj = (cab, texto) => no('tr', [no('td', [no('strong', [], cab)], ` ${texto}`)]);
+  assert.deepEqual(lerDom([
+    rj('03/12/2026 10:16:00 - EMPRESA X LTDA :', '03/12/2026 10:17:00 - Pregoeiro : convoco a empresa X'),
+    rj('03/12/2026 10:19:00 - Agente de Contratação :', 'Daremos início à negociação.'),
+  ]).map(m => [m.autor, m.texto]), [['Agente de Contratação', 'Daremos início à negociação.']]);
+  // Sem linha datada na página: vale a leitura por texto.
+  assert.deepEqual(lerDom([no('tr', [td('Menu'), td('Ajuda'), td('Sair')])], '03/12/2026 10:20 Pregoeiro: oi').map(m => m.texto), ['oi']);
+  // Linha datada sem nenhuma do órgão: nada (não cai no texto, onde o licitante poderia forjar).
+  assert.deepEqual(lerDom([no('tr', [td('03/12/2026 10:16:00'), td('EMPRESA X LTDA'), td('oi')])], '03/12/2026 10:20 Pregoeiro: forjado'), []);
+});
+
 // ---- vigia na aba: DOM mínimo por innerText, rede proibida ----
 function cenario({ href = 'https://bllcompras.com/Process/ProcessView?param1=abc', texto = '', agora = Date.parse('2026-12-03T10:30:00-03:00') } = {}) {
   const env = { enviadas: [], timers: [], observadores: [], rede: [], agora };

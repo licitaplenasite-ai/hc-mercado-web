@@ -97,7 +97,7 @@ async function umaUf(uf, diarios, { banco, lidos, ia }) {
   if (!SIMULAR) {
     if (decisao.gravar.length) await banco.upsertEmLotes(TABELA, decisao.gravar, "chave", 100);
     // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link) para medir e melhorar a regra.
-    await salvarSemLink(banco, decisao.gravar);
+    await salvarSemLink(banco, decisao.gravar, "municipais");
     if (decisao.apagar.length) await am.apagarChaves(banco, decisao.apagar);
     try {
       for (const url of urlsRetencao(uf)) await banco.restFetch(url, { method: "DELETE" });

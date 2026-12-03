@@ -48,6 +48,8 @@ import * as m24 from "../../netlify/functions/licitacao-anterior.js";
 import * as m25 from "../../netlify/functions/sancoes-cnpj.js";
 // Pregão gravado pela extensão (dado público lido na aba do usuário): logado; POST grava, GET lê.
 import * as pregaoGravado from "../../netlify/functions/pregao-gravado.js";
+// Chat do pregoeiro nas outras plataformas, lido pela extensão na aba do usuário: logado e aprovado, 3000/dia, papel leitura recusado.
+import * as chatExtensao from "../../netlify/functions/chat-extensao.js";
 // Lote de proposta para a extensão preencher o cadastro (só leitura, logado e aprovado).
 import * as propostaLote from "../../netlify/functions/proposta-lote.js";
 // Diagnóstico da extensão (só estrutura da página do portal, sem valores nem CPF): logado, 20/dia.
@@ -96,6 +98,7 @@ const ROTAS = {
   "licitacao-anterior": m24,
   "sancoes-cnpj": m25,
   "pregao-gravado": pregaoGravado,
+  "chat-extensao": chatExtensao,
   "proposta-lote": propostaLote,
   "extensao-diagnostico": extensaoDiagnostico,
   prospeccao: m26,

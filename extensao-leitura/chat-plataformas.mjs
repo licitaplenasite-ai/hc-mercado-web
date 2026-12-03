@@ -3,8 +3,10 @@
 // clique do usuário na aba que ELE já abriu (logado ou na página pública), só observa o DOM que a própria página
 // atualiza, não faz requisição, não navega, não clica, não lê nem reaproveita token de captcha. Avisa o service worker
 // (acompanhar-worker.mjs) com as mesmas mensagens ('iniciou', 'mensagens', 'parou').
-// Leitura por TEXTO (document.body.innerText), não por seletor: não temos sessão real dessas plataformas, então o
-// leitor procura o padrão que todas mostram ("dd/mm/aaaa hh:mm[:ss]" + papel do órgão + texto). Papel de licitante
+// Leitura pela ESTRUTURA da página primeiro: cada linha (tr/li/role=row) tem o cabeçalho (data + autor) separado do
+// texto, e o autor sai do cabeçalho ou da célula, nunca do que o licitante digitou. Sem linhas datadas, cai no TEXTO
+// (document.body.innerText), aceitando "data + papel" só no início de um bloco e nunca dentro de mensagem de licitante
+// (QA 03/12/2026: licitante digitava "dd/mm/aaaa hh:mm Pregoeiro: ..." e gerava aviso falso). Papel de licitante
 // nunca casa, logo mensagem de licitante nunca alerta. Status de cada plataforma: STATUS abaixo e
 // _historico/chat-outras-plataformas-20261203.md. As funções exportadas que vão para a aba são autocontidas.
 
@@ -53,37 +55,105 @@ export function vigiarChatPlataforma(entrada) {
   const PAPEL = /^(pregoeir[oa]|agente de contrata[cç][aã]o|presidente da comiss[aã]o|comiss[aã]o( de contrata[cç][aã]o| de licita[cç][aã]o)?|equipe de apoio|leiloeir[oa]|autoridade competente|comprador|sistema)\b/i;
   const DATA = /(\d{2})\/(\d{2})\/(\d{4})(?:\s*(?:às|as|-)?\s*)(\d{2}):(\d{2})(?::(\d{2}))?/g;
 
+  const SEP = /^[\s:–—\-|]+|[\s:–—\-|]+$/g;
+  const limpar = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const isoDe = d => `${d[3]}-${d[2]}-${d[1]}T${d[4]}:${d[5]}:${d[6] || '00'}`;
+  // Compras RJ mostra entidade e tag como texto ("Est&#225;", "<span class=lance>"): limpa os dois.
+  const limparCorpo = c => c.replace(/&#(\d{2,5});/g, (_, n) => String.fromCharCode(Number(n))).replace(/<[^>]{0,200}>/g, '').replace(/\s+/g, ' ').trim();
+  const mensagem = (autor, d, corpo) => {
+    const c = limparCorpo(corpo);
+    return c ? { autor: autor.replace(/\s+/g, ' '), data_hora: isoDe(d), hora: `${d[4]}:${d[5]}`, texto: semCpf(c.slice(0, 4000)) } : null;
+  };
+
+  // Estrutura: cabeçalho "data - Autor :" (ou "Autor - data") com uma data só e autor curto. null = não é cabeçalho.
+  const cabecalho = h => {
+    const datas = [...h.matchAll(DATA)];
+    if (datas.length !== 1) return null;
+    const [d] = datas;
+    const antes = h.slice(0, d.index).replace(SEP, '');
+    const depois = h.slice(d.index + d[0].length).replace(SEP, '');
+    const autor = antes && depois ? null : antes || depois;
+    return autor && autor.length <= 60 ? { d, autor } : null;
+  };
+  // Linhas da página -> mensagens do órgão, ou null se não há linha datada (aí vale o texto). Tabela de 3+ células:
+  // célula só com a data, a seguinte é o autor, o resto é o texto. 1-2 células (ou li): o cabeçalho é a 1ª célula ou o
+  // 1º elemento da linha (ex.: <strong> do Compras RJ); o que o licitante digita é texto, não vira elemento.
+  // shortcut: página com outra tabela datada (sem chat) faz o chat em texto solto ser ignorado; ajustar ao homologar.
+  const lerDom = raiz => {
+    const lidas = [];
+    let datadas = 0;
+    for (const linha of raiz.querySelectorAll('tr, li, [role="row"]')) {
+      if (linha.querySelector('tr, li, [role="row"]')) continue; // só a linha mais interna
+      const cels = [...linha.children].filter(c => /^(TD|TH)$/.test(c.tagName) || /cell/.test(c.getAttribute?.('role') || ''));
+      let cab = null, corpo = '';
+      if (cels.length >= 3) {
+        const textos = cels.map(c => limpar(c.innerText));
+        const iData = textos.findIndex(t => { const ds = [...t.matchAll(DATA)]; return ds.length === 1 && ds[0][0] === t; });
+        if (iData < 0) continue;
+        const resto = textos.filter((_, i) => i !== iData);
+        cab = { d: [...textos[iData].matchAll(DATA)][0], autor: resto[0] };
+        corpo = resto.slice(1).join(' ');
+      } else {
+        const caixa = cels.length === 2 ? null : cels[0] || linha;
+        const h = limpar(caixa ? caixa.firstElementChild?.innerText : cels[0].innerText);
+        const todo = caixa ? limpar(caixa.innerText) : `${h} ${limpar(cels[1].innerText)}`;
+        if (!h || !todo.startsWith(h)) continue;
+        cab = cabecalho(h);
+        corpo = todo.slice(h.length);
+      }
+      if (!cab?.autor) continue;
+      datadas++;
+      const papel = PAPEL.exec(cab.autor);
+      const m = papel && mensagem(papel[0], cab.d, corpo.replace(SEP, ''));
+      if (m) lidas.push(m);
+    }
+    return datadas ? lidas : null;
+  };
+
   // Texto da página -> mensagens do órgão. Formatos aceitos (com ":", "-", "–" ou tabulação entre as partes):
   //   "16/10/2026 10:01:46 - Pregoeiro : texto"  |  "16/10/2026 10:01 Pregoeiro texto"  |  "Pregoeiro - 16/10/2026 10:01 - texto"
+  // Cabeçalho só no início da linha ("data ..." ou "Autor - data" ocupando o começo dela). Depois do cabeçalho de um
+  // licitante, até a próxima linha em branco, só linha de tabela ("data<TAB>...") abre mensagem nova.
+  // shortcut: formato sem tabulação nem linha em branco entre mensagens perde a do órgão logo após a de licitante;
+  // a leitura pela estrutura (lerDom) cobre as páginas com linhas; ajustar quando homologar a plataforma.
   const lerTexto = texto => {
     const t = String(texto || '').slice(0, MAX_TEXTO);
-    const datas = [...t.matchAll(DATA)];
-    const lidas = [];
-    datas.forEach((d, i) => {
-      const fim = i + 1 < datas.length ? datas[i + 1].index : t.length;
-      const depois = t.slice(d.index + d[0].length, fim).replace(/^[\s:–—\-|]+/, '');
-      const antes = t.slice(Math.max(i ? datas[i - 1].index + datas[i - 1][0].length : 0, d.index - 80), d.index);
-      const linhaAntes = antes.split(/\n/).at(-1).replace(/[\s:–—\-|]+$/, '').trim();
-      let autor = null, corpo = depois;
-      const m = PAPEL.exec(depois);
-      if (m) { autor = m[0]; corpo = depois.slice(m[0].length); }
-      else {
-        const a = /(?:^|\t|\s{2,})([^\t\n]{3,60})$/.exec(linhaAntes);
-        const pa = a && PAPEL.exec(a[1].trim());
-        if (pa && pa[0].length === a[1].trim().length) autor = pa[0];
+    const aceitos = [];
+    let licitanteAte = -1;
+    for (const d of t.matchAll(DATA)) {
+      const ini = t.lastIndexOf('\n', d.index - 1) + 1;
+      const prefixo = t.slice(ini, d.index);
+      let autor = null;
+      if (/\S/.test(prefixo)) {
+        const a = /^\s*([^\t\n]{3,60}?)[\s:–—\-|]+$/.exec(prefixo);
+        if (!a || /\d{2}\/\d{2}\/\d{4}/.test(a[1])) continue; // data no meio da linha: é texto, não cabeçalho
+        autor = a[1].trim();
       }
+      const tabela = t[d.index + d[0].length] === '\t';
+      if (ini < licitanteAte && !tabela) continue; // dentro da mensagem de um licitante
+      const depois = t.slice(d.index + d[0].length).replace(/^[\s:–—\-|]+/, '');
+      const papel = autor === null ? PAPEL.exec(depois) : PAPEL.exec(autor);
+      const doOrgao = papel && (autor === null || papel[0].length === autor.length);
+      if (!doOrgao) {
+        const branco = /\n[^\S\n]*\n/g;
+        branco.lastIndex = d.index;
+        licitanteAte = branco.exec(t)?.index ?? t.length;
+      }
+      aceitos.push({ d, ini, autor: doOrgao ? papel[0] : null });
+    }
+    const lidas = [];
+    aceitos.forEach(({ d, autor }, i) => {
       if (!autor) return;
-      // Corta o papel do licitante seguinte que vier colado antes da próxima data ("... texto\nEMPRESA X LTDA - ").
-      // Compras RJ mostra entidade e tag como texto ("Est&#225;", "<span class=lance>"): limpa os dois.
-      corpo = corpo.replace(/^[\s:–—\-|]+/, '').split(/\n\s*\n/)[0].replace(/&#(\d{2,5});/g, (_, n) => String.fromCharCode(Number(n)))
-        .replace(/<[^>]{0,200}>/g, '').replace(/\s+/g, ' ').trim();
-      if (!corpo) return;
-      const iso = `${d[3]}-${d[2]}-${d[1]}T${d[4]}:${d[5]}:${d[6] || '00'}`;
-      lidas.push({ autor: autor.replace(/\s+/g, ' '), data_hora: iso, hora: `${d[4]}:${d[5]}`, texto: semCpf(corpo.slice(0, 4000)) });
+      const fim = i + 1 < aceitos.length ? aceitos[i + 1].ini : t.length;
+      let corpo = t.slice(d.index + d[0].length, fim).replace(/^[\s:–—\-|]+/, '');
+      if (corpo.slice(0, autor.length).toLowerCase() === autor.toLowerCase()) corpo = corpo.slice(autor.length);
+      const m = mensagem(autor, d, corpo.replace(/^[\s:–—\-|]+/, '').split(/\n\s*\n/)[0]);
+      if (m) lidas.push(m);
     });
     return lidas;
   };
-  if (entrada?.somenteLer) return { status: 'lido', mensagens: lerTexto(entrada.texto) };
+  const lerPagina = (raiz, texto) => (raiz?.querySelectorAll && lerDom(raiz)) || lerTexto(texto);
+  if (entrada?.somenteLer) return { status: 'lido', mensagens: lerPagina(entrada.raiz, entrada.texto) };
 
   let u;
   try { u = new URL(g.location.href); } catch { return { status: 'pagina_nao_suportada' }; }
@@ -117,7 +187,7 @@ export function vigiarChatPlataforma(entrada) {
   const varrer = () => {
     if (parou) return;
     const novas = [];
-    for (const m of lerTexto(g.document.body?.innerText)) {
+    for (const m of lerPagina(g.document, g.document.body?.innerText)) {
       const k = `${m.data_hora}|${semAcento(m.autor)}|${semAcento(m.texto)}`;
       if (vistas.has(k)) continue;
       vistas.add(k);

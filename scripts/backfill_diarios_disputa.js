@@ -76,7 +76,7 @@ async function umaUf(uf, cliente) {
   console.log(`[${uf}] avisos: ${linhas.length}; com portal: ${comPortal}; forma: ${JSON.stringify(formas)}; eletrônico sem portal: ${semLink}; procurados no PNCP: ${buscas}; ligados: ${ligadas}; a gravar: ${mudaram.length}.`);
   for (const l of mudaram.slice(0, SIMULAR ? 5 : 0)) console.log(`  ${l.chave} | ${l.dado.portal || "-"} | ${l.dado.linkSistemaOrigem} | PNCP ${l.dado.numeroControlePncpVinculado || "-"}`);
   if (!SIMULAR && mudaram.length) await banco.upsertEmLotes(TABELA, mudaram, "chave", 100);
-  if (!SIMULAR) await salvarSemLink(banco, linhas);
+  if (!SIMULAR) await salvarSemLink(banco, linhas, "backfill");
 }
 
 async function main() {

@@ -213,7 +213,7 @@ async function apagarChaves(banco, chaves) {
 async function gravar(banco, { linhas, apagar, vistoPrimeiro }, hojeIso) {
   if (linhas.length) await banco.upsertEmLotes(TABELA, linhas, "chave", 100);
   // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link).
-  await salvarSemLink(banco, linhas);
+  await salvarSemLink(banco, linhas, "oficiais");
   if (apagar.length) await apagarChaves(banco, apagar);
   const corte = new Date(Date.parse(hojeIso) - RETENCAO_DIAS * 86400000).toISOString().slice(0, 10);
   for (const id of Object.keys(ADAPTADORES)) {

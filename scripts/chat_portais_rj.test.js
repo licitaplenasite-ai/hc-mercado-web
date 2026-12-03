@@ -26,6 +26,10 @@ test("lerChatRj: histórico real, entidades decodificadas 2x, lances do Sistema 
   assert.equal(mensagens.filter((m) => m.autor === "Agente de Contratação").length, 6);
   assert.ok(mensagens.some((m) => m.autor === "ALFA DISTRIBUIDORA LTDA")); // licitante é lido; quem descarta é mudancasDoPortal
   assert.equal(lerChatRj("<html>manutenção</html>"), null);
+  // CPF no texto ou na razão social de MEI não chega ao banco.
+  const cpf = lerChatRj('<div id="modalHistorico"><table><tr><td>16/10/2026 10:00:05 - FULANA 970.481.432-15 : CPF 12345678909 ok</td></tr></table>').mensagens[0];
+  assert.equal(cpf.autor, "FULANA ***.***.***-**");
+  assert.equal(cpf.texto, "CPF ***.***.***-** ok");
 });
 
 test("conferirRobots: 404 libera; Disallow do caminho bloqueia", async () => {

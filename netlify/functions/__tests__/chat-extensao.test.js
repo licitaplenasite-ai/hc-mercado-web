@@ -50,4 +50,26 @@ test("processosDoUsuario: só organizações do usuário, empresa restrita respe
   assert.deepEqual(r.map((p) => p.id), ["p1", "p3"]);
   assert.match(consultas[1], /organizacao_id=in\.\(o1,o2\)/);
   assert.deepEqual(await processosDoUsuario("u2", LINK, async () => []), []);
+  // Membro só de leitura não grava nem dispara aviso, mesmo se a consulta devolver a linha dele.
+  const soLeitura = async (c) => c.startsWith("operacao_membros")
+    ? [{ organizacao_id: "o1", empresa_id: null, papel: "leitura" }]
+    : [{ id: "p1", organizacao_id: "o1", empresa_id: "e1", url_origem: LINK }];
+  assert.deepEqual(await processosDoUsuario("u3", LINK, soLeitura), []);
+  assert.match(consultas[0], /papel=neq\.leitura/);
+});
+
+test("rota Cloudflare: /api/chat-extensao chega ao handler do chat-extensao", async () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  let fonte = fs.readFileSync(require.resolve("../../../functions/api/[nome].js"), "utf8");
+  assert.match(fonte, /import \* as chatExtensao from "\.\.\/\.\.\/netlify\/functions\/chat-extensao\.js";/);
+  let chamado = 0;
+  const escopo = { Response, process: { env: {} }, executarHandler: async (h) => h() };
+  for (const m of fonte.matchAll(/import \* as (\w+) from "([^"]+)";/g)) escopo[m[1]] = m[1] === "chatExtensao" ? { handler: () => { chamado++; return new Response("ok"); } } : {};
+  fonte = fonte.replace(/^import .*;$/gm, "").replace("export async function onRequest", "async function onRequest");
+  vm.createContext(escopo);
+  vm.runInContext(fonte, escopo);
+  const r = await escopo.onRequest({ params: { nome: "chat-extensao" }, env: {}, request: new Request("https://x.test/api/chat-extensao") });
+  assert.equal(await r.text(), "ok");
+  assert.equal(chamado, 1);
 });

@@ -96,8 +96,11 @@ test("eletrônico sem portal no aviso: semPortal, texto inteiro e lista de revis
   assert.doesNotMatch(html, /Acessar local da disputa/);
   const salvo = {};
   const banco = { buscarBlob: async () => [{ chave: "velha" }, { chave: "fonte:a" }], salvarBlob: async (t, k, v) => { salvo[k] = v; } };
-  assert.equal(await d.salvarSemLink(banco, [{ chave: "fonte:a", dado }, { chave: "fonte:b", dado: { semPortal: false } }]), 1);
-  assert.deepEqual(salvo.diarios_sem_link.map((i) => i.chave), ["fonte:a", "velha"]);
+  assert.equal(await d.salvarSemLink(banco, [{ chave: "fonte:a", dado }, { chave: "fonte:b", dado: { semPortal: false } }], "am"), 1);
+  assert.deepEqual(salvo.diarios_sem_link_am.map((i) => i.chave), ["fonte:a", "velha"]);
+  // Falha no banco não derruba o robô (o estado de "já lidos" é salvo depois desta chamada).
+  const quebrado = { buscarBlob: async () => { throw new Error("HTTP 500"); }, salvarBlob: async () => {} };
+  assert.equal(await d.salvarSemLink(quebrado, [{ chave: "fonte:a", dado }], "am"), 0);
   // Ligado ao PNCP, o link vem de lá: não é "sem portal".
   assert.equal(d.aplicarDisputa({ ...dado, vinculoRegra: d.REGRA_VINCULO, numeroControlePncpVinculado: "04477634000190-1-000040/2026" }, texto).semPortal, false);
 });

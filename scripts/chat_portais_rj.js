@@ -16,6 +16,8 @@
 //      node scripts/chat_portais_rj.js <link>          só lê e imprime (não grava nada)
 // Pré-requisito no banco: supabase/chat_portais_esboco.sql (fonte "portal").
 const { mudancasDoPortal, podeLerPeloRobots, criarLeitor, vigiar, avisarQueParou, executarAvisos } = require("./chat_portais");
+// CPF nunca entra no banco (LGPD): mesma regra das funções (razão social de MEI e texto do chat podem trazer CPF).
+const { semCpf } = require("../netlify/functions/_cpf");
 
 const RJ = "https://www.compras.rj.gov.br";
 const STATUS_FORA = "perdido,arquivado,contratado";
@@ -51,9 +53,9 @@ function lerChatRj(html) {
   for (const [, celula] of bloco.matchAll(/<td>([\s\S]*?)<\/td>/g)) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2}) - (.+?) :\s*([\s\S]*)$/.exec(texto(celula));
     if (!m || !m[8]) continue;
-    const autor = /^equipe de apoio$/i.test(m[7]) ? "Comissão (Equipe de Apoio)" : m[7].slice(0, 40);
+    const autor = /^equipe de apoio$/i.test(m[7]) ? "Comissão (Equipe de Apoio)" : semCpf(m[7]).slice(0, 40);
     if (/^sistema$/i.test(autor) && /^lance registrado/i.test(m[8])) continue;
-    mensagens.push({ autor, data_hora: `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:${m[6]}`, texto: m[8].slice(0, 4000) });
+    mensagens.push({ autor, data_hora: `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:${m[6]}`, texto: semCpf(m[8]).slice(0, 4000) });
   }
   return { mensagens };
 }

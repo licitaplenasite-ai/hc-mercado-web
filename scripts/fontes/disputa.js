@@ -191,7 +191,7 @@ function aplicarDisputa(dado, texto) {
   return { ...novo, linkSistemaOrigem: PortalOrigem.destinoDisputa(novo).url };
 }
 
-// Lista de revisão dados_robo/diarios_sem_link: eletrônicos sem portal no aviso, para medir e melhorar a regra.
+// Lista de revisão dados_robo/diarios_sem_link_<robo>: eletrônicos sem portal no aviso, para medir e melhorar a regra.
 const BLOB_SEM_LINK = "diarios_sem_link";
 const MAX_SEM_LINK = 500;
 function itensSemLink(linhas) {
@@ -200,13 +200,21 @@ function itensSemLink(linhas) {
     publicacao: l.dado.publicacao, link: l.dado.link, trecho: String(l.dado.textoDiario || "").slice(0, 600),
   }));
 }
-async function salvarSemLink(banco, linhas) {
+// Uma chave por robô (diarios_sem_link_<robo>): robôs rodando juntos não sobrescrevem a lista um do outro.
+// Falha aqui é só a lista de revisão: avisa e segue, para não impedir o robô de salvar o estado de "já lidos".
+async function salvarSemLink(banco, linhas, robo) {
   const novos = itensSemLink(linhas);
   if (!novos.length) return 0;
-  const vistos = new Set(novos.map((i) => i.chave));
-  const antes = (await banco.buscarBlob("dados_robo", BLOB_SEM_LINK)) || [];
-  await banco.salvarBlob("dados_robo", BLOB_SEM_LINK, [...novos, ...antes.filter((i) => !vistos.has(i.chave))].slice(0, MAX_SEM_LINK));
-  return novos.length;
+  const chave = `${BLOB_SEM_LINK}_${robo || "geral"}`;
+  try {
+    const vistos = new Set(novos.map((i) => i.chave));
+    const antes = (await banco.buscarBlob("dados_robo", chave)) || [];
+    await banco.salvarBlob("dados_robo", chave, [...novos, ...antes.filter((i) => !vistos.has(i.chave))].slice(0, MAX_SEM_LINK));
+    return novos.length;
+  } catch (e) {
+    console.warn(`Lista de revisão ${chave} não gravada: ${e.message}`);
+    return 0;
+  }
 }
 
 // ---------- Ligação com o PNCP ----------

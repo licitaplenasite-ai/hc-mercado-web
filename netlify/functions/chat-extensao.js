@@ -6,7 +6,7 @@
 //   POST {plataforma, link, mensagens:[{autor, data_hora, texto}]} -> {ok, processos, novas}
 // Por que não /api/pregao-gravado: aquela base é a compartilhada do Compras.gov (id de 17 dígitos); esta mensagem é
 // do processo do cliente e fica só na organização dele (RLS de operacao_monitor_mudancas).
-// Registro da rota: functions/api/[nome].js ("chat-extensao") — ainda não feito (aguarda aprovação).
+// Rota registrada em functions/api/[nome].js ("chat-extensao").
 const crypto = require("node:crypto");
 const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario } = require("./_auth");
 const { semCpf } = require("./_cpf");
@@ -79,10 +79,11 @@ async function rest(caminho, opcoes = {}) {
 }
 
 // Processos do usuário com esse link: só nas organizações em que ele é membro (e na empresa dele, se o papel for
-// restrito a uma empresa). shortcut: casa o link exato (origem+caminho+busca); link com parâmetro de sessão diferente
+// restrito a uma empresa). Papel "leitura" não grava nem dispara aviso: o filtro vai na consulta e é repetido aqui. shortcut: casa o link exato (origem+caminho+busca); link com parâmetro de sessão diferente
 // não casa — se acontecer nas plataformas, normalizar por plataforma.
 async function processosDoUsuario(userId, link, ler = rest) {
-  const membros = await ler(`operacao_membros?usuario_id=eq.${encodeURIComponent(userId)}&select=organizacao_id,empresa_id`);
+  const membros = (await ler(`operacao_membros?usuario_id=eq.${encodeURIComponent(userId)}&papel=neq.leitura&select=organizacao_id,empresa_id,papel`))
+    .filter((m) => m.papel !== "leitura");
   if (!membros.length) return [];
   const orgs = [...new Set(membros.map((m) => m.organizacao_id))];
   const prefixo = link.split("?")[0];

@@ -355,7 +355,7 @@ function imprimirSimulacao(decisao, revisao) {
 async function gravar(banco, { decisao, lidos, revisao, status }) {
   if (decisao.gravar.length) await banco.upsertEmLotes(TABELA, decisao.gravar, "chave", 100);
   // Eletrônico sem portal no aviso: lista de revisão (dados_robo/diarios_sem_link) para medir e melhorar a regra.
-  await salvarSemLink(banco, decisao.gravar);
+  await salvarSemLink(banco, decisao.gravar, "am");
   if (decisao.apagar.length) await apagarChaves(banco, decisao.apagar);
   // Retenção: aviso com abertura vencida há 3 dias ou publicação velha sai (só linhas de diário).
   const prefixo = encodeURIComponent(`${PREFIXO_DIARIOS}*`);
