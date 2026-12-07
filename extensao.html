@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Extensão do navegador — LicitaPlena</title>
-<meta name="description" content="Instale a extensão do LicitaPlena no Chrome ou Edge: lê o pregão no Compras.gov, ajuda a preencher a proposta e vigia o chat do pregoeiro.">
+<meta name="description" content="Passo a passo para instalar a extensão do LicitaPlena no Chrome ou Edge: ler o pregão, vigiar o chat do pregoeiro, preencher a proposta e dar lance com 1 clique.">
 <link rel="canonical" href="https://licitaplena.com.br/extensao">
   <link rel="icon" type="image/png" href="favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,123 +12,539 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="agentes-rotulo.css">
   <!-- Tema: mesma chave do painel (licitaplena_tema); claro é o padrão. Tema adicionado em 20/11/2026: aguarda aprovação. -->
-  <script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
+  <script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}document.documentElement.dataset.theme=t==="escuro"?"dark":"light";
+  // Chrome ou Edge: escolhido pelo navegador de quem abre; os botões do topo trocam. Sem script, os dois textos aparecem.
+  var n=null;try{n=localStorage.getItem("licitaplena_ext_nav");}catch(e){}document.documentElement.dataset.nav=n||(/Edg\//.test(navigator.userAgent)?"edge":"chrome");})();</script>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="paginas-soltas.css"><link rel="stylesheet" href="interno-premium.css">
+  <!-- Página reescrita em 03/12/2026 (dono: passo a passo para leigo, com print, Chrome e Edge, segurança): aguarda aprovação. -->
   <style>
     [data-theme="dark"]{color-scheme:dark}[data-theme="light"]{color-scheme:light}
     *{box-sizing:border-box}
-    body{margin:0;background:var(--surface-page,#f6f8fc);color:var(--text-primary,#172033);font:16px/1.55 Inter,Arial,sans-serif;padding:24px 16px}
-    main{max-width:720px;margin:0 auto;background:var(--surface-default,#fff);border:1px solid var(--border-default,#e3e8f0);border-radius:12px;padding:24px}
-    h1{font-size:1.5rem;margin:0 0 8px}h2{font-size:1.1rem;margin:24px 0 8px}p{margin:0 0 12px}
-    p.apoio{color:var(--text-secondary,#58657a)}
-    ol{padding-left:22px}li{margin-bottom:8px}
-    code{background:var(--surface-sunken,#f1f4fa);padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
-    a{color:var(--action-text,#2255e0)}a:focus-visible{outline:2px solid var(--focus-ring,#3772f8);outline-offset:2px}
-    .aviso{background:var(--attention-bg,#fff4e0);border:1px solid var(--attention-border,#f0cf95);color:var(--attention-text,#8a4b00);border-radius:8px;padding:10px 12px}
-    .btn-baixar{display:inline-block;margin:4px 0 16px;padding:10px 18px;border-radius:var(--radius-control,8px);background:var(--action-strong,#2255e0);color:var(--action-on,#fff);font-weight:600;text-decoration:none}
-    .btn-baixar:hover{background:var(--action-strong-hover,#1a44b8)}
-    .info{background:var(--info-bg,#eaf1fe);border:1px solid var(--info-border,#b9ccf5);color:var(--info-text,#1f4fb8);border-radius:8px;padding:10px 12px}
-    /* Voltar ao sistema: só para quem está logado (24/11, dono: a página abria sem menu e ele dependia da seta do navegador). */
-    .ext-voltar{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 0 16px;padding:8px 16px;border:1px solid var(--border-strong,var(--border-default,#c9d2e0));border-radius:var(--radius-control,8px);background:var(--surface-default,#fff);color:var(--action-text,#2255e0);font-weight:600;text-decoration:none}
-    .ext-voltar:hover{background:var(--action-tint,#eaf1fe)}
-    .ext-voltar[hidden],[hidden]{display:none}
+    html{scroll-behavior:smooth;scroll-padding-top:72px}
+    @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+    body{margin:0;background:var(--surface-page,#f6f8fc);color:var(--text-primary,#172033);font:16px/1.6 Inter,Arial,sans-serif}
+    [hidden]{display:none!important}
+    [data-nav="chrome"] .so-edge,[data-nav="edge"] .so-chrome{display:none!important}
+    a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--destaque,#22d3ee);outline-offset:2px;border-radius:6px}
+    code{background:var(--surface-sunken,#f1f4fa);padding:1px 6px;border-radius:4px;overflow-wrap:anywhere;font-size:.92em}
+    p{margin:0 0 12px}
+
+    /* Topo marinho com a logo (mesma assinatura do popup da extensão) */
+    .ext-topo{position:relative;background:var(--fundo-escuro,#0a1b4f);background-image:var(--degrade-escuro,none);color:#fff;border-bottom:3px solid var(--destaque,#22d3ee)}
+    .ext-topo .faixa{max-width:1120px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .ext-marca{display:inline-flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:18px}
+    .ext-marca .placa{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#fff}
+    .ext-marca small{display:block;font-weight:500;font-size:12px;color:#a9bbec;line-height:1.2}
+    .ext-topo .acoes{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+    .ext-topo .acoes a{color:#fff;text-decoration:none;font-weight:600;font-size:14px;min-height:40px;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid rgba(255,255,255,.28);border-radius:999px}
+    .ext-topo .acoes a:hover{background:rgba(255,255,255,.08)}
+    .ext-topo .acoes a.cheio{background:var(--destaque,#22d3ee);color:var(--destaque-texto,#0a1b4f);border-color:transparent}
+
+    /* Abertura: a pergunta "como eu instalo e uso?" vem primeiro */
+    .abertura{background:var(--fundo-escuro,#0a1b4f);background-image:var(--degrade-escuro,none);color:#dbe6ff}
+    .abertura .faixa{max-width:1120px;margin:0 auto;padding:28px 16px 32px;display:grid;gap:24px}
+    .abertura h1{color:#fff;margin:0 0 10px;font-size:clamp(28px,5vw,42px)}
+    .abertura h1 em{font-style:normal;color:var(--destaque-sobre-escuro,#22d3ee)}
+    .abertura .lead{font-size:17px;max-width:62ch;color:#dbe6ff}
+    .selo-versao{display:inline-block;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:4px 12px;margin-bottom:14px}
+    .selo-versao b{color:var(--destaque-sobre-escuro,#22d3ee)}
+    .btn-baixar{display:inline-flex;align-items:center;gap:8px;min-height:48px;margin:6px 0 10px;padding:12px 22px;text-decoration:none;font-size:16px}
+    .abertura .miudo{font-size:13px;color:#a9bbec;margin:0}
+    .escolha{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:16px}
+    .escolha p{margin:0 0 10px;color:#fff;font-weight:600}
+    .escolha .botoes{display:flex;gap:8px;flex-wrap:wrap}
+    .escolha button{flex:1 1 120px;min-height:48px;border-radius:12px;border:1px solid rgba(255,255,255,.28);background:transparent;color:#fff;font:600 15px Inter,Arial,sans-serif;cursor:pointer}
+    .escolha button[aria-pressed="true"]{background:#fff;color:var(--marca-titulo,#0a1b4f);border-color:#fff;box-shadow:inset 0 -3px 0 var(--destaque,#22d3ee)}
+    .escolha ol{margin:12px 0 0;padding-left:20px;font-size:14px;color:#dbe6ff}
+    .escolha li{margin-bottom:4px}
+    @media (min-width:900px){.abertura .faixa{grid-template-columns:1.5fr 1fr;align-items:center;padding:40px 16px 44px}}
+
+    /* Corpo: índice à esquerda no computador; faixa rolável no alto no celular */
+    .corpo{max-width:1120px;margin:0 auto;padding:0 16px 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+    .indice{position:sticky;top:0;z-index:5;margin:0 -16px;padding:8px 16px;background:var(--surface-page,#f6f8fc);border-bottom:1px solid var(--border-default,#e3e8f0)}
+    .indice ol{list-style:none;margin:0;padding:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}
+    .indice a{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:40px;padding:6px 12px;border-radius:999px;text-decoration:none;color:var(--text-secondary,#58657a);font-weight:600;font-size:14px}
+    .indice a:hover,.indice a.atual{background:var(--marca-claro,#e3edff);color:var(--marca-titulo,#0a1b4f)}
+    .indice .num{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--marca-claro-2,#f2f7ff);border:1px solid var(--border-default,#e3e8f0);font-size:12px}
+    .indice-titulo{display:none}
+    @media (min-width:900px){
+      .corpo{grid-template-columns:230px minmax(0,1fr);padding-top:32px;align-items:start}
+      .indice{top:16px;margin:0;padding:12px;border:1px solid var(--border-default,#e3e8f0);border-radius:16px;background:var(--surface-default,#fff)}
+      .indice-titulo{display:block;margin:0 0 8px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-secondary,#58657a);font-weight:700}
+      .indice ol{flex-direction:column;overflow:visible}
+      .indice a{white-space:normal;width:100%}
+    }
+    .conteudo{min-width:0;padding-top:16px}
+
+    .bloco{background:var(--surface-default,#fff);border:1px solid var(--border-default,#e3e8f0);border-radius:18px;padding:22px 18px;margin-bottom:20px;box-shadow:var(--sombra-cartao,none)}
+    @media (min-width:700px){.bloco{padding:28px 30px}}
+    .bloco>h2{margin:0 0 6px;font-size:clamp(22px,3vw,28px);line-height:1.2}
+    .bloco>.apoio{color:var(--text-secondary,#58657a);margin-bottom:18px}
+    .rotulo-parte{display:block;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--marca-texto,#1f4fd8);margin-bottom:4px}
+
+    /* Passos numerados com ilustração */
+    .passos{list-style:none;margin:0;padding:0;counter-reset:passo}
+    .passo{counter-increment:passo;position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 0 22px 52px;margin:0}
+    .passo::before{content:counter(passo);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--marca-titulo,#0a1b4f);color:#fff;box-shadow:0 0 0 4px var(--marca-claro,#e3edff)}
+    .passo:not(:last-child)::after{content:"";position:absolute;left:17px;top:42px;bottom:4px;width:2px;background:var(--border-default,#e3e8f0)}
+    .passo h3{margin:4px 0 0;font-size:18px;color:var(--marca-titulo,#0a1b4f)}
+    .passo p{margin:0}
+    .passos.curtos .passo{padding-bottom:16px}
+    @media (min-width:1000px){.passo.com-figura{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);column-gap:24px}.passo.com-figura>figure{grid-row:1/span 3;grid-column:2}}
+
+    figure{margin:0}
+    figcaption{font-size:12px;color:var(--text-secondary,#58657a);margin-top:6px}
+    .print{display:block;max-width:100%;height:auto;border:1px solid var(--border-default,#e3e8f0);border-radius:12px;box-shadow:0 10px 24px -16px rgba(10,27,79,.45)}
+    .print.popup{width:300px}
+
+    /* Ilustrações desenhadas (não são print): telas simplificadas do navegador e do Windows */
+    .ilus{border:1px solid var(--border-default,#e3e8f0);border-radius:12px;background:var(--marca-claro-2,#f2f7ff);padding:14px;font-size:14px;color:var(--text-primary,#172033);overflow:hidden}
+    .ilus .janela{background:var(--surface-default,#fff);border:1px solid var(--border-default,#e3e8f0);border-radius:10px;overflow:hidden}
+    .ilus .barra{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface-sunken,#f1f4fa);border-bottom:1px solid var(--border-default,#e3e8f0)}
+    .ilus .bolinhas{display:flex;gap:4px}.ilus .bolinhas i{width:8px;height:8px;border-radius:50%;background:#c9d2e0}
+    .ilus .endereco{flex:1;min-width:0;background:var(--surface-default,#fff);border:2px solid var(--marca-medio,#1f4fd8);border-radius:999px;padding:4px 12px;font-family:Consolas,monospace;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ilus .linha{display:flex;align-items:center;gap:10px;padding:10px 12px}
+    .ilus .arquivo{display:inline-flex;align-items:center;gap:8px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+    .ilus .ico{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:7px;background:var(--marca-claro,#e3edff);color:var(--marca-titulo,#0a1b4f);font-size:12px;font-weight:700;flex:none}
+    .ilus .ico.pasta{background:#ffd76a;color:#5b4300}
+    .ilus .menu{margin:6px 12px 12px auto;width:min(220px,100%);border:1px solid var(--border-default,#e3e8f0);border-radius:8px;background:var(--surface-default,#fff);box-shadow:0 8px 20px -10px rgba(0,0,0,.35)}
+    .ilus .menu span{display:block;padding:7px 12px;color:var(--text-secondary,#58657a)}
+    .ilus .menu span.marcado{background:var(--marca-claro,#e3edff);color:var(--marca-titulo,#0a1b4f);font-weight:700;box-shadow:inset 3px 0 0 var(--destaque,#22d3ee)}
+    .ilus .seta{text-align:center;color:var(--marca-texto,#1f4fd8);font-weight:700;margin:6px 0}
+    .ilus .alvo{outline:3px solid var(--destaque,#22d3ee);outline-offset:2px;border-radius:8px}
+    .ilus .icones{margin-left:auto;display:flex;gap:6px}
+    .ilus .icones span{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 6px;border-radius:8px;border:1px solid var(--border-default,#e3e8f0);background:var(--surface-default,#fff);font-size:13px}
+    .ilus .lista-ext{padding:8px 12px 12px}
+    .ilus .lista-ext div{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px}
+    .ilus .dialogo{max-width:360px;margin:0 auto;background:var(--surface-default,#fff);border:1px solid var(--border-default,#e3e8f0);border-radius:12px;padding:14px 16px;box-shadow:0 12px 28px -14px rgba(0,0,0,.4)}
+    .ilus .dialogo b{display:block;margin-bottom:6px}
+    .ilus .dialogo .bts{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+    .ilus .dialogo .bts span{padding:6px 14px;border-radius:999px;border:1px solid var(--border-default,#e3e8f0);font-weight:600}
+    .ilus .dialogo .bts span.alvo{background:var(--marca-medio,#1f4fd8);color:#fff;border-color:transparent}
+
+    /* "Deu errado?" */
+    details.socorro{border:1px solid var(--attention-border,#f0cf95);background:var(--attention-bg,#fff4e0);border-radius:10px;padding:0 14px}
+    details.socorro summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;color:var(--attention-text,#8a4b00)}
+    details.socorro summary::before{content:"!";display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--attention-text,#8a4b00);color:var(--attention-bg,#fff4e0);font-size:12px;flex:none}
+    details.socorro ul{margin:0 0 12px;padding-left:20px}
+    details.socorro li{margin-bottom:6px}
+
+    .nota{border-radius:10px;padding:12px 14px;margin:0 0 12px;border:1px solid var(--info-border,#b9ccf5);background:var(--info-bg,#eaf1fe);color:var(--info-text,#1f4fb8)}
+    .nota.atencao{border-color:var(--attention-border,#f0cf95);background:var(--attention-bg,#fff4e0);color:var(--attention-text,#8a4b00)}
+
+    /* Situação de cada recurso: cor + texto */
+    .situacao{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;border-radius:999px;padding:3px 10px;border:1px solid}
+    .situacao::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+    .situacao.ok{color:var(--success-text,#0f6b3a);background:var(--success-bg,#e7f7ee);border-color:var(--success-border,#a6dfbd)}
+    .situacao.teste{color:var(--attention-text,#8a4b00);background:var(--attention-bg,#fff4e0);border-color:var(--attention-border,#f0cf95)}
+
+    /* Recursos */
+    .recursos{display:grid;gap:14px;margin-bottom:8px}
+    @media (min-width:700px){.recursos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .recurso{border:1px solid var(--border-default,#e3e8f0);border-radius:14px;padding:16px;background:var(--marca-claro-2,#f2f7ff)}
+    .recurso h3{margin:0 0 6px;font-size:17px;color:var(--marca-titulo,#0a1b4f)}
+    .recurso p{margin:0 0 10px;font-size:15px}
+    .recurso a{font-weight:600}
+    .uso{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+    @media (min-width:1000px){.uso{grid-template-columns:minmax(0,1fr) 300px;align-items:start}}
+
+    /* Faz / não faz */
+    .lado{display:grid;gap:14px}
+    @media (min-width:760px){.lado{grid-template-columns:1fr 1fr}}
+    .lado ul{list-style:none;margin:0;padding:0}
+    .lista-sim,.lista-nao{padding:16px;border-radius:14px;border:1px solid}
+    .lista-sim{border-color:var(--success-border,#a6dfbd);background:var(--success-bg,#e7f7ee)}
+    .lista-nao{border-color:var(--error-border,#f2b8b5);background:var(--error-bg,#fdecec)}
+    .lista-sim h3,.lista-nao h3{margin:0 0 10px;font-size:17px}
+    .lista-sim h3{color:var(--success-text,#0f6b3a)}.lista-nao h3{color:var(--error-text,#a3261e)}
+    .lista-sim li,.lista-nao li{position:relative;padding-left:28px;margin:0 0 9px;color:var(--text-primary,#172033)}
+    .lista-sim li::before,.lista-nao li::before{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}
+    .lista-sim li::before{content:"✓";background:var(--success-text,#0f6b3a)}
+    .lista-nao li::before{content:"✕";background:var(--error-text,#a3261e)}
+
+    .ext-voltar{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 16px;border-radius:999px;text-decoration:none;font-weight:600}
+    .rodape{max-width:1120px;margin:0 auto;padding:0 16px 40px;text-align:center;color:var(--text-secondary,#58657a)}
   </style>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="paginas-soltas.css"><link rel="stylesheet" href="interno-premium.css">
 </head>
 <body>
-<main>
-  <a id="ext-voltar" class="ext-voltar" data-voltar hidden><span aria-hidden="true">←</span> Voltar ao LicitaPlena</a>
-  <h1>Extensão do LicitaPlena para o navegador</h1>
-  <p class="apoio">A extensão trabalha no seu navegador, com você no comando: lê os pregões anteriores (participantes, marcas e motivos de recusa), preenche a proposta no Compras.gov, acompanha o chat do pregoeiro e ajuda no lance com 1 clique.</p>
-  <p class="aviso"><strong>Versão de desenvolvedor (0.5.2).</strong> A versão da Chrome Web Store vem depois. Por enquanto a extensão é instalada manualmente, como abaixo.</p>
+<header class="ext-topo">
+  <div class="faixa">
+    <a class="ext-marca" href="/"><span class="placa"><img src="logo-icone.svg" alt="" width="26" height="26"></span><span>LicitaPlena<small>Extensão do navegador</small></span></a>
+    <div class="acoes">
+      <a id="ext-voltar" class="ext-voltar" data-voltar hidden><span aria-hidden="true">←</span> Voltar ao LicitaPlena</a>
+      <a class="so-publico" href="/login">Entrar</a>
+    </div>
+  </div>
+</header>
 
-  <h2>Instalar (uma vez, uns 3 minutos)</h2>
-  <!-- Botão de download adicionado em 19/11/2026: aguarda aprovação. -->
-  <a class="btn-baixar" href="extensao/licitaplena-extensao-0.5.2.zip" download>Baixar a extensão (versão 0.5.2)</a>
-  <ol>
-    <li>Clique em <strong>Baixar a extensão</strong>, acima. O arquivo <code>licitaplena-extensao-0.5.2.zip</code> vai para a pasta <strong>Downloads</strong>; mova para a pasta <strong>Documentos</strong>.</li>
-    <li>Clique com o botão direito no arquivo e escolha <strong>Extrair tudo…</strong> → <strong>Extrair</strong>. Vai aparecer uma pasta com o mesmo nome. Não apague essa pasta depois: o navegador usa ela.</li>
-    <li>No Chrome, digite <code>chrome://extensions</code> na barra de endereço e aperte Enter. No Edge, digite <code>edge://extensions</code>.</li>
-    <li>Ligue a chave <strong>Modo do desenvolvedor</strong> (no Chrome fica no canto superior direito; no Edge, na barra da esquerda, embaixo).</li>
-    <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta que você extraiu no passo 2 (a que tem o arquivo <code>manifest.json</code> dentro).</li>
-    <li>A extensão aparece na lista, ligada, como na imagem abaixo. Clique no ícone de quebra-cabeça do navegador e no alfinete ao lado de <em>LicitaPlena</em> para deixar o ícone sempre à vista.</li>
-  </ol>
-  <!-- Imagem real do Edge com a extensão carregada (gerada no teste de 20/11/2026): aguarda aprovação. -->
-  <p><img src="extensao-instalada.png" alt="Tela de extensões do Edge mostrando LicitaPlena carregada e ligada" width="640" style="max-width:100%;height:auto;border:1px solid var(--border-default,#e3e8f0);border-radius:8px"></p>
-  <p class="info"><strong>Atualizar para uma versão nova:</strong> extraia o .zip novo por cima da mesma pasta e clique em <strong>Recarregar</strong> no cartão da extensão. <strong>Deu erro ao carregar?</strong> Confira se escolheu a pasta de dentro (a que tem <code>manifest.json</code>), não o arquivo .zip.</p>
+<section class="abertura" aria-labelledby="titulo">
+  <div class="faixa">
+    <div>
+      <span class="selo-versao">Versão atual <b>0.5.2</b> · para Chrome e Edge no computador</span>
+      <h1 id="titulo">Instale a extensão em <em>3 minutos</em> e acompanhe o pregão sem perder nada</h1>
+      <p class="lead">A extensão trabalha dentro do seu navegador, com você no comando: grava o pregão que está na tela, avisa quando o pregoeiro escreve no chat, preenche a proposta e sugere o próximo lance. Ela nunca dá lance sozinha e nunca pede sua senha.</p>
+      <!-- Botão de download adicionado em 19/11/2026: aguarda aprovação. O .zip é gerado na publicação a partir de extensao-leitura/ (scripts/montar_publico.js). -->
+      <a class="btn-baixar" href="extensao/licitaplena-extensao-0.5.2.zip" download>Baixar a extensão (versão 0.5.2)</a>
+      <p class="miudo">Arquivo .zip de uns 70 KB. Funciona no computador (Windows ou Mac). No celular não há extensão: use o LicitaPlena normalmente e receba os avisos por lá.</p>
+    </div>
+    <div class="escolha">
+      <p id="escolha-titulo">Qual navegador você usa?</p>
+      <div class="botoes" role="group" aria-labelledby="escolha-titulo">
+        <button type="button" data-escolher="chrome" aria-pressed="false">Google Chrome</button>
+        <button type="button" data-escolher="edge" aria-pressed="false">Microsoft Edge</button>
+      </div>
+      <ol>
+        <li>Baixar e extrair o arquivo</li>
+        <li>Abrir a página de extensões do navegador</li>
+        <li>Ligar o modo do desenvolvedor e carregar a pasta</li>
+        <li>Fixar o ícone e usar</li>
+      </ol>
+    </div>
+  </div>
+</section>
 
-  <h2>Usar em um pregão anterior</h2>
-  <ol>
-    <li>No LicitaPlena, abra <strong>Inteligência de Mercado</strong> e a aba <strong>Licitação anterior</strong> (ou o cartão <strong>Licitação anterior</strong> dentro do processo) e clique no botão para abrir a página do pregão no governo.</li>
-    <li>Resolva o captcha na página do governo. Você mesmo resolve; o LicitaPlena nunca faz isso por você.</li>
-    <li>Clique no ícone da extensão e em <strong>Ler esta página e gravar</strong>. O Chrome pede, uma vez, autorização para falar com o LicitaPlena: aceite.</li>
-    <li>Volte ao LicitaPlena (aberto e logado em outra aba) e clique <strong>Atualizar</strong>.</li>
-  </ol>
+<div class="corpo">
+  <nav class="indice" aria-label="Nesta página">
+    <p class="indice-titulo">Nesta página</p>
+    <ol>
+      <li><a href="#instalar"><span class="num">1</span>Instalar</a></li>
+      <li><a href="#entrar"><span class="num">2</span>Entrar e permitir</a></li>
+      <li><a href="#usar"><span class="num">3</span>Usar no pregão</a></li>
+      <li><a href="#seguranca"><span class="num">4</span>É seguro?</a></li>
+      <li><a href="#atualizar"><span class="num">5</span>Atualizar</a></li>
+      <li><a href="#problemas"><span class="num">6</span>Deu problema</a></li>
+    </ol>
+  </nav>
 
-  <p class="info">A extensão só lê o que a página já mostrou. Ela não clica, não navega, não envia propostas e não resolve captcha. Lance, só no modo "Lance com 1 clique" e com o seu clique. Se algo não estiver aberto na tela, ela lista o que você precisa abrir.</p>
-  <h2>Preencher proposta</h2>
-  <p>Para não digitar item por item no cadastro de propostas do Compras.gov, a extensão preenche os campos por você a partir do seu lote no LicitaPlena ou de uma planilha CSV.</p>
-  <ol>
-    <li>Abra o Compras.gov, entre na página <strong>Cadastrar propostas</strong> da compra e aceite você mesmo o termo e as declarações Sim/Não.</li>
-    <li>Clique no ícone da extensão, em <strong>Preencher proposta</strong>, e use <strong>Buscar lote no LicitaPlena</strong> (com o LicitaPlena logado em outra aba) ou escolha a planilha CSV.</li>
-    <li>Clique em <strong>Preencher esta página</strong>. A extensão preenche quantidade, valor, marca e modelo dos itens visíveis.</li>
-    <li>Confira cada item e clique <strong>Salvar</strong> em cada um. Depois vá para a próxima página (o portal pede o captcha, que é seu) e repita o passo 3.</li>
-  </ol>
-  <p class="info">A extensão nunca clica em Salvar, nunca aceita termo ou declarações e nunca resolve captcha. Itens com valor abaixo do seu mínimo, acima do estimado do portal ou com texto maior que o limite do campo ficam em branco e aparecem na lista para você decidir. A extensão lembra o que já preencheu: se o portal cair, reabra a página e clique de novo.</p>
+  <main class="conteudo">
+    <!-- ============ 1. INSTALAR ============ -->
+    <section class="bloco" id="instalar" aria-labelledby="instalar-t">
+      <span class="rotulo-parte">Parte 1 · uma vez só</span>
+      <h2 id="instalar-t">Instalar no <span class="so-chrome">Chrome</span><span class="so-edge">Edge</span></h2>
+      <p class="apoio">Ainda não estamos na loja de extensões, por isso a instalação é feita “à mão”. São 6 passos e você só faz uma vez.</p>
+      <ol class="passos">
+        <li class="passo com-figura">
+          <h3>Baixe o arquivo</h3>
+          <p>Clique em <strong>Baixar a extensão</strong>, no alto desta página. O arquivo <code>licitaplena-extensao-0.5.2.zip</code> vai para a pasta <strong>Downloads</strong>. Arraste para a pasta <strong>Documentos</strong>: ele vai ficar lá de vez.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="janela"><div class="barra"><span class="bolinhas"><i></i><i></i><i></i></span><strong>Documentos</strong></div>
+                <div class="linha"><span class="arquivo alvo"><span class="ico">ZIP</span>licitaplena-extensao-0.5.2.zip</span></div></div>
+            </div>
+            <figcaption>Ilustração: o arquivo baixado, já na pasta Documentos.</figcaption>
+          </figure>
+        </li>
+        <li class="passo com-figura">
+          <h3>Extraia a pasta</h3>
+          <p>Clique com o botão direito no arquivo e escolha <strong>Extrair tudo…</strong> e depois <strong>Extrair</strong>. Aparece uma pasta com o mesmo nome. <strong>Não apague essa pasta</strong>: o navegador usa ela todos os dias.</p>
+          <p class="nota">No Mac, basta dar dois cliques no .zip: a pasta aparece ao lado.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="janela">
+                <div class="linha"><span class="arquivo"><span class="ico">ZIP</span>licitaplena-extensao-0.5.2.zip</span></div>
+                <div class="menu"><span>Abrir</span><span class="marcado">Extrair tudo…</span><span>Compartilhar</span></div>
+              </div>
+              <p class="seta">↓ vira uma pasta</p>
+              <div class="janela"><div class="linha"><span class="arquivo"><span class="ico pasta">▤</span>licitaplena-extensao-0.5.2</span></div></div>
+            </div>
+            <figcaption>Ilustração: menu do botão direito no Windows.</figcaption>
+          </figure>
+        </li>
+        <li class="passo com-figura">
+          <h3>Abra a página de extensões</h3>
+          <p>Abra uma aba nova, digite na barra de endereço <code class="so-chrome">chrome://extensions</code><code class="so-edge">edge://extensions</code> e aperte <kbd>Enter</kbd>.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="janela"><div class="barra"><span class="bolinhas"><i></i><i></i><i></i></span><span class="endereco"><span class="so-chrome">chrome://extensions</span><span class="so-edge">edge://extensions</span></span></div>
+                <div class="linha"><strong>Extensões</strong></div></div>
+            </div>
+            <figcaption>Ilustração: barra de endereço do navegador.</figcaption>
+          </figure>
+        </li>
+        <li class="passo com-figura">
+          <h3>Ligue o “Modo do desenvolvedor”</h3>
+          <p class="so-chrome">A chave fica no <strong>canto superior direito</strong>. Ao ligar, aparecem três botões logo abaixo.</p>
+          <p class="so-edge">A chave fica na <strong>barra da esquerda, embaixo</strong>. Ao ligar, aparecem botões no alto da lista.</p>
+          <p>O nome assusta, mas é só a opção que deixa instalar uma extensão que ainda não está na loja.</p>
+          <figure class="so-chrome">
+            <img class="print" src="img/extensao/chrome-modo-desenvolvedor.webp" width="1280" height="230" alt="Tela Extensões do Chrome com a chave Modo do desenvolvedor ligada no canto superior direito e os botões Carregar sem compactação, Compactar extensão e Atualizar" loading="lazy">
+            <figcaption>Print real do Chrome (03/12/2026) com o modo ligado.</figcaption>
+          </figure>
+          <figure class="so-edge">
+            <img class="print" src="img/extensao/edge-modo-desenvolvedor.webp" width="1280" height="720" alt="Tela Extensões do Edge com a chave Modo do desenvolvedor ligada no canto inferior esquerdo, os botões Carregar sem pacote, Empacotar extensão e Atualizar, e o cartão LicitaPlena versão 0.5.2 ligado" loading="lazy">
+            <figcaption>Print real do Edge (03/12/2026): modo ligado e a extensão já carregada.</figcaption>
+          </figure>
+        </li>
+        <li class="passo com-figura">
+          <h3>Carregue a pasta</h3>
+          <p>Clique em <strong class="so-chrome">Carregar sem compactação</strong><strong class="so-edge">Carregar sem pacote</strong>, entre em <strong>Documentos</strong>, clique <strong>uma vez</strong> na pasta <code>licitaplena-extensao-0.5.2</code> e depois em <strong>Selecionar pasta</strong>.</p>
+          <p>Escolha a <strong>pasta</strong>, não o arquivo .zip. Dentro dela tem um arquivo chamado <code>manifest.json</code>.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="janela"><div class="barra"><strong>Selecionar a pasta da extensão</strong></div>
+                <div class="linha"><span class="arquivo"><span class="ico">ZIP</span>licitaplena-extensao-0.5.2.zip</span></div>
+                <div class="linha alvo"><span class="arquivo"><span class="ico pasta">▤</span>licitaplena-extensao-0.5.2</span></div>
+                <div class="linha" style="justify-content:flex-end"><span class="icones"><span>Cancelar</span><span style="background:var(--marca-medio,#1f4fd8);color:#fff;border-color:transparent">Selecionar pasta</span></span></div></div>
+            </div>
+            <figcaption>Ilustração: janela de escolher pasta. A pasta é a certa; o .zip, não.</figcaption>
+          </figure>
+        </li>
+        <li class="passo com-figura">
+          <h3>Confira e fixe o ícone</h3>
+          <p>A extensão aparece na lista como <strong>LicitaPlena — leitura de contexto</strong>, ligada, com a versão <strong>0.5.2</strong> ao lado do nome.</p>
+          <p class="so-chrome">Agora clique no <strong>quebra-cabeça</strong> ao lado da barra de endereço e no <strong>alfinete</strong> ao lado de LicitaPlena. O ícone azul fica sempre à vista.</p>
+          <p class="so-edge">Agora clique no <strong>quebra-cabeça</strong> ao lado da barra de endereço e no <strong>olho</strong> ao lado de LicitaPlena (“Mostrar na barra de ferramentas”). O ícone azul fica sempre à vista.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="janela"><div class="barra"><span class="endereco" style="border-color:var(--border-default,#e3e8f0)">cnetmobile.estaleiro.serpro.gov.br</span><span class="icones"><span class="alvo">🧩</span></span></div>
+                <div class="lista-ext"><div class="alvo"><span class="ico" style="background:#0a1b4f;color:#fff">LP</span><strong>LicitaPlena</strong><span style="margin-left:auto"><span class="so-chrome">📌 fixar</span><span class="so-edge">👁 mostrar</span></span></div></div></div>
+            </div>
+            <figcaption>Ilustração: menu de extensões do navegador.</figcaption>
+          </figure>
+        </li>
+      </ol>
+      <details class="socorro">
+        <summary>Deu errado na instalação?</summary>
+        <ul>
+          <li><strong>“Manifesto ausente ou ilegível”</strong>: você escolheu o .zip ou a pasta de fora. Escolha a pasta que tem <code>manifest.json</code> dentro.</li>
+          <li><strong>Não acho o botão <span class="so-chrome">Carregar sem compactação</span><span class="so-edge">Carregar sem pacote</span></strong>: o Modo do desenvolvedor ainda está desligado (passo 4).</li>
+          <li><strong>A empresa bloqueia extensões</strong> (computador gerenciado pela TI): aparece um aviso de “bloqueado pelo administrador”. Peça à TI para liberar ou use outro computador.</li>
+          <li><strong>Ao abrir o navegador apareceu aviso sobre extensões do modo desenvolvedor</strong>: feche o aviso no X. Não clique em desativar.</li>
+          <li><strong>A extensão sumiu da lista</strong>: a pasta foi apagada ou mudou de lugar. Repita os passos 2 e 5.</li>
+        </ul>
+      </details>
+    </section>
 
-  <h2><span class="rotulo-agente">Vigia do pregão</span> Acompanhar chat do pregão</h2>
-  <p>Avisa quando o pregoeiro escrever no pregão que você já tem aberto no Compras.gov.</p>
-  <ol>
-    <li>Abra o pregão no Compras.gov (sala do fornecedor logado ou "Acompanhar contratação") e deixe o chat visível. Também funciona, em fase de teste, na BLL, BNC, Licitações-e, Licitanet, Licitar Digital, BBMNET, Compras RJ, Compras MG, BEC SP, e-Compras AM e Petronect: abra a sala ou as mensagens da sessão, com você logado se o portal exigir.</li>
-    <li>Clique no ícone da extensão, em <strong>Acompanhar chat</strong>, informe o CNPJ da sua empresa (para destacar quando ela for citada) e clique <strong>Acompanhar este pregão</strong>.</li>
-    <li>Quando o pregoeiro escrever, aparece uma notificação com o trecho e a hora, e o ícone mostra um número. Mensagens que citam sua empresa, convocação, anexo, prazo, recusa, desclassificação, inabilitação, diligência, habilitação, suspensão ou aceite vêm destacadas. O som é opcional; as importantes também dão um bipe na própria aba do pregão (funciona mesmo com o som de notificação do Windows desligado, depois que você clicou na página).</li>
-  </ol>
-  <p class="info"><strong>Limites.</strong> Precisa da aba aberta e do computador ligado (sem a aba, nada é avisado). Se a página recarregar, a extensão volta a acompanhar sozinha. Se o portal deslogar, cair, a aba sair da página ou não der para voltar, ela avisa "parei de acompanhar". Ela só lê o que a própria página mostra: não faz requisições ao portal, não recarrega, não navega e não resolve captcha. Gravar as mensagens no LicitaPlena é opcional e só funciona na página pública "Acompanhar contratação". Ainda não foi testada na sala de disputa real. Nas outras plataformas, "gravar no LicitaPlena" manda as mensagens do pregoeiro para o processo do CRM que tem o link daquela página colado, e o aviso chega no celular e no e-mail; ela ainda está sendo homologada em sessão real em cada uma.</p>
+    <!-- ============ 2. ENTRAR ============ -->
+    <section class="bloco" id="entrar" aria-labelledby="entrar-t">
+      <span class="rotulo-parte">Parte 2 · antes de cada uso</span>
+      <h2 id="entrar-t">Entrar e dar permissão</h2>
+      <p class="apoio">A extensão não tem login próprio. Ela trabalha junto com duas abas que <strong>você</strong> abre e onde <strong>você</strong> entra.</p>
+      <ol class="passos curtos">
+        <li class="passo">
+          <h3>Deixe o LicitaPlena aberto e logado numa aba</h3>
+          <p>Entre no LicitaPlena normalmente, com seu e-mail e senha, e deixe a aba aberta. É por ela que a extensão grava o pregão e busca seus itens e pisos. Sem essa aba, a extensão avisa “abra o LicitaPlena”.</p>
+        </li>
+        <li class="passo">
+          <h3>Entre você mesmo no portal do governo</h3>
+          <p>Abra o Compras.gov (ou a outra plataforma do pregão) em outra aba e entre com o seu gov.br, como sempre. Captcha também é com você. A extensão usa a página que já está aberta e nunca vê sua senha.</p>
+        </li>
+        <li class="passo com-figura">
+          <h3>Na primeira vez, clique em “Permitir”</h3>
+          <p>No primeiro clique de cada recurso, o navegador pergunta se a extensão pode acessar o LicitaPlena ou o portal do pregão. Clique em <strong>Permitir</strong>. Isso só é pedido uma vez por site.</p>
+          <figure>
+            <div class="ilus" aria-hidden="true">
+              <div class="dialogo"><b>“LicitaPlena” solicita permissões adicionais</b>Ler e alterar seus dados em licitaplena.com.br
+                <div class="bts"><span>Negar</span><span class="alvo">Permitir</span></div></div>
+            </div>
+            <figcaption>Ilustração: pedido de permissão do navegador. O texto exato muda um pouco entre Chrome e Edge.</figcaption>
+          </figure>
+        </li>
+      </ol>
+      <details class="socorro">
+        <summary>Cliquei em “Negar” sem querer</summary>
+        <ul>
+          <li>Clique de novo no botão da extensão: o navegador pergunta outra vez.</li>
+          <li>Se não perguntar, abra <code class="so-chrome">chrome://extensions</code><code class="so-edge">edge://extensions</code>, clique em <strong>Detalhes</strong> no cartão do LicitaPlena e libere o site em <strong>Acesso ao site</strong>.</li>
+        </ul>
+      </details>
+    </section>
 
-  <h2>Lance com 1 clique (sala de disputa)</h2>
-  <!-- Seção adicionada em 20/11/2026 (etapas 1 e 2 do lance): aguarda aprovação. -->
-  <p>Durante a disputa, a extensão calcula o próximo lance com o <strong>piso</strong> (valor mínimo) que você cadastrou no item do LicitaPlena e pergunta "Dar lance de R$ X?". <strong>Ela só envia quando você clica em "Sim, dar lance"</strong>, um lance por clique.</p>
-  <ol>
-    <li>Cadastre no LicitaPlena o valor mínimo (piso) de cada item do processo.</li>
-    <li>Entre você mesmo na sala de disputa do Compras.gov. Deixe o LicitaPlena aberto e logado em outra aba.</li>
-    <li>Na extensão, em <strong>Lance com 1 clique</strong>, clique <strong>Buscar meus pisos no LicitaPlena</strong>. Para cada item, informe o valor de cada redução, a diferença mínima do edital (se houver) e o máximo de lances.</li>
-    <li>Leia o resumo, marque <strong>Confirmo</strong> e clique <strong>Salvar e ligar</strong>. Com a janela da extensão aberta, aparece o próximo lance; clique <strong>Sim, dar lance</strong> para enviar.</li>
-  </ol>
-  <p>Se o pregão tiver o campo <strong>"valor final mínimo"</strong> do robô do próprio Compras.gov (IN SEGES 73/2022, art. 19), o botão <strong>Preencher "valor final mínimo"</strong> coloca o seu piso nesse campo. Confira e clique você mesmo em Salvar no portal.</p>
-  <p class="info"><strong>Travas.</strong> Nunca abaixo do piso. Pelo menos 20 s entre seus lances e nunca abaixo da diferença mínima do edital. Para tudo e avisa se aparecer captcha, mensagem nova do pregoeiro, suspensão, desempate/ME-EPP, fase fechada (o lance fechado é sempre seu) ou sessão expirada. O botão vermelho <strong>PARAR lances</strong> fica no topo da janela. Depois de cada lance aparece o aviso: lance errado pode ser excluído uma vez, em até 15 s, no botão do portal (IN 73, art. 21, §3º). Cada lance sugerido, enviado ou recusado fica registrado no seu navegador.</p>
-  <p class="aviso">Se a sua conta tiver mais de uma empresa (CNPJ) no mesmo pregão, o lance pela extensão fica bloqueado: duas empresas da mesma conta disputando o mesmo pregão pode ser conluio. A extensão nunca pede senha gov.br, código ou certificado, não resolve captcha e não dá lance sozinha. O lance é seu: leia o edital, que pode proibir ferramentas de lance. <strong>Ainda não foi testada numa sala de disputa real.</strong></p>
+    <!-- ============ 3. USAR ============ -->
+    <section class="bloco" id="usar" aria-labelledby="usar-t">
+      <span class="rotulo-parte">Parte 3 · no dia a dia</span>
+      <h2 id="usar-t">Usar no pregão</h2>
+      <p class="apoio">Clique no ícone azul do LicitaPlena, ao lado da barra de endereço. Abre uma janelinha com atalhos no alto: <strong>Conferir, Gravar, Proposta, Chat e Lance</strong>. Cada recurso funciona na aba que estiver aberta na frente.</p>
 
-  <h2>Quando a extensão não reconhece a página: enviar diagnóstico</h2>
-  <p>O portal do governo muda de vez em quando. Se a extensão disser que não reconhece a página (ou que não achou o chat, os itens ou os campos), aparece no fim da janela da extensão o botão <strong>Enviar diagnóstico</strong>.</p>
-  <ol>
-    <li>Deixe a página do portal aberta e carregada, do jeito que estava.</li>
-    <li>Deixe o LicitaPlena aberto e logado em outra aba.</li>
-    <li>Clique em <strong>Enviar diagnóstico</strong>. A equipe recebe só o "esqueleto" da página (nomes de campos, seções e botões) para ajustar a extensão.</li>
-  </ol>
-  <p class="info">O diagnóstico <strong>não leva</strong> o que você digitou, valores, CPF, nomes de pessoas, nem o texto do chat. Só funciona em páginas do Compras.gov e do ComprasNet, e o servidor do LicitaPlena apaga de novo qualquer coisa parecida com CPF antes de guardar.</p>
+      <div class="recursos">
+        <div class="recurso"><h3>Ler o pregão</h3><p>Grava participantes, marcas, valores e o chat de um pregão que já aconteceu.</p><span class="situacao ok">Pronto</span> <a href="#ler">Ver passo a passo</a></div>
+        <div class="recurso"><h3>Vigiar o chat do pregoeiro</h3><p>Avisa no computador quando o pregoeiro escreve, com destaque para o que é urgente.</p><span class="situacao teste">Em teste na sala de disputa</span> <a href="#chat">Ver passo a passo</a></div>
+        <div class="recurso"><h3>Preencher a proposta</h3><p>Preenche quantidade, valor, marca e modelo no cadastro de propostas do Compras.gov.</p><span class="situacao teste">Em teste</span> <a href="#proposta">Ver passo a passo</a></div>
+        <div class="recurso"><h3>Lance com 1 clique</h3><p>Mostra o próximo lance respeitando o seu piso. Só envia quando você clica “Sim”.</p><span class="situacao teste">Em teste</span> <a href="#lance">Ver passo a passo</a></div>
+      </div>
+      <p class="nota atencao"><strong>“Em teste”</strong> quer dizer que o recurso foi conferido em páginas de exemplo do Compras.gov, mas ainda não foi usado numa sessão real. Use, confira o que ele fez e, se algo sair diferente, clique em <strong>Enviar diagnóstico</strong> (veja <a href="#problemas">Deu problema</a>).</p>
+    </section>
 
-  <h2>Roteiro do primeiro teste real (com a equipe)</h2>
-  <p>Faça num pregão em que você já vai participar. Reserve 30 minutos antes da sessão. A cada passo, se o resultado for diferente do esperado, clique <strong>Enviar diagnóstico</strong> (quando aparecer) e anote a hora.</p>
-  <ol>
-    <li><strong>Preparar:</strong> LicitaPlena aberto e logado numa aba; o processo do pregão cadastrado com os itens, valores, marca e modelo. Extensão fixada no navegador.</li>
-    <li><strong>Cadastro da proposta:</strong> no Compras.gov, abra <em>Cadastrar propostas</em> da compra e aceite <em>você mesmo</em> o termo e as declarações Sim/Não. Na extensão: <strong>Buscar lote no LicitaPlena</strong> → <strong>Preencher esta página</strong>.<br><em>Esperado:</em> os itens da página ficam com quantidade, valor, marca e modelo preenchidos; a extensão lista o que não preencheu e por quê. <strong>Confira cada item e clique Salvar você mesmo.</strong> Vá para a próxima página (o captcha é seu) e repita.</li>
-    <li><strong>Sessão de disputa:</strong> abra a sala do pregão com o chat visível. Na extensão, em <em>Acompanhar chat</em>, informe o CNPJ da empresa e clique <strong>Acompanhar este pregão</strong>. Aceite a permissão do portal que o navegador pedir.<br><em>Esperado:</em> "Acompanhando esta aba (N mensagens já na tela…)". Se aparecer <strong>0 mensagens</strong> com o chat cheio, envie o diagnóstico: é a primeira vez que a extensão vê a sala de disputa de verdade.</li>
-    <li><strong>Quando o pregoeiro escrever:</strong> <em>esperado</em> notificação com trecho e hora e um número no ícone; convocação, anexo, diligência, suspensão, aceite, recusa, habilitação ou o CNPJ da empresa vêm como <strong>IMPORTANTE</strong> e ficam na tela até você clicar.</li>
-    <li><strong>Se o portal pedir para recarregar:</strong> recarregue normalmente. <em>Esperado:</em> o ícone mostra "…" e volta para "ON" sozinho. Se o chat fechou com a recarga, vem o aviso "não vejo o chat": abra o chat de novo.</li>
-    <li><strong>Depois da sessão:</strong> na página pública "Acompanhar contratação" do pregão, abra os itens e fornecedores e clique <strong>Ler esta página e gravar</strong>. <em>Esperado:</em> "Gravado no LicitaPlena (N propostas…)".</li>
-  </ol>
-  <p class="aviso">Em nenhum passo a extensão clica em Salvar, aceita termo ou declarações, resolve captcha, envia lance sem o seu clique em "Sim, dar lance" ou troca de página sozinha.</p>
+    <section class="bloco" id="ler" aria-labelledby="ler-t">
+      <span class="rotulo-parte">Recurso · <span class="situacao ok">Pronto</span></span>
+      <h2 id="ler-t">Ler o pregão e gravar no LicitaPlena</h2>
+      <p class="apoio">Para estudar um pregão anterior: quem participou, marcas aceitas e recusadas, valores e o que o pregoeiro escreveu.</p>
+      <div class="uso">
+        <ol class="passos curtos">
+          <li class="passo"><h3>Abra a página do pregão</h3><p>No LicitaPlena, em <strong>Inteligência de Mercado → Licitação anterior</strong> (ou no cartão <strong>Licitação anterior</strong> do processo), clique para abrir a página do pregão no governo.</p></li>
+          <li class="passo"><h3>Resolva o captcha, se aparecer</h3><p>É você quem resolve. Abra também os itens e fornecedores que quer gravar (por exemplo “Chat e Proposta” de cada um).</p></li>
+          <li class="passo"><h3>Clique em “Ler esta página e gravar”</h3><p>No ícone da extensão, seção <strong>Gravar pregão no LicitaPlena</strong>. Se faltar algo aberto na tela, ela lista o que abrir; abra e clique de novo, que ela junta com o que já gravou.</p></li>
+          <li class="passo"><h3>Volte ao LicitaPlena e clique em “Atualizar”</h3><p>Os dados aparecem no cartão do pregão.</p></li>
+        </ol>
+        <figure><img class="print popup" src="img/extensao/popup-gravar.webp" width="340" height="339" alt="Janela da extensão, seção Gravar pregão no LicitaPlena, com o botão Ler esta página e gravar" loading="lazy"><figcaption>Print real da janela da extensão 0.5.2.</figcaption></figure>
+      </div>
+      <details class="socorro"><summary>Não gravou?</summary><ul>
+        <li><strong>“Abra o LicitaPlena”</strong>: falta a aba do LicitaPlena aberta e logada.</li>
+        <li><strong>“Espere carregar”</strong>: a página do governo ainda estava montando. Espere uns segundos e clique de novo.</li>
+        <li><strong>Página não reconhecida</strong>: funciona na página pública “Acompanhar contratação” do Compras.gov e na ata do ComprasNet antigo. Em outra página, clique em <strong>Enviar diagnóstico</strong>.</li>
+      </ul></details>
+    </section>
 
+    <section class="bloco" id="chat" aria-labelledby="chat-t">
+      <span class="rotulo-parte"><span class="rotulo-agente">Vigia do pregão</span> · <span class="situacao teste">Em teste na sala de disputa</span></span>
+      <h2 id="chat-t">Vigiar o chat do pregoeiro</h2>
+      <p class="apoio">Você pode trabalhar em outra coisa: quando o pregoeiro escrever, aparece um aviso no canto da tela.</p>
+      <div class="uso">
+        <ol class="passos curtos">
+          <li class="passo"><h3>Abra o pregão com o chat visível</h3><p>No Compras.gov, na sala do fornecedor ou em “Acompanhar contratação”. Também em teste na BLL, BNC, Licitações-e, Licitanet, Licitar Digital, BBMNET, Compras RJ, Compras MG, BEC SP, e-Compras AM e Petronect.</p></li>
+          <li class="passo"><h3>Informe o CNPJ da sua empresa</h3><p>Na seção <strong>Acompanhar chat</strong>. Serve para destacar quando o pregoeiro citar a sua empresa. O nome é opcional.</p></li>
+          <li class="passo"><h3>Clique em “Acompanhar este pregão”</h3><p>Aceite a permissão do portal se o navegador pedir. Aparece “Acompanhando esta aba” e o ícone mostra <strong>ON</strong>.</p></li>
+          <li class="passo"><h3>Quando o pregoeiro escrever</h3><p>Chega um aviso com o trecho e a hora, e um número no ícone. Convocação, anexo, prazo, recusa, desclassificação, inabilitação, diligência, suspensão, aceite ou o CNPJ da sua empresa chegam como <strong>IMPORTANTE</strong> e ficam na tela até você clicar.</p></li>
+        </ol>
+        <figure><img class="print popup" src="img/extensao/popup-chat.webp" width="340" height="634" alt="Janela da extensão, seção Acompanhar chat, com os campos CNPJ e nome da empresa, opções de som e gravar, e o botão Acompanhar este pregão" loading="lazy"><figcaption>Print real da janela da extensão 0.5.2 (campos vazios).</figcaption></figure>
+      </div>
+      <p class="nota atencao"><strong>Importante:</strong> deixe a aba do pregão aberta e o computador ligado, sem entrar em suspensão. Se a página recarregar, a extensão volta a vigiar sozinha. Se o portal deslogar ou a aba sair do pregão, ela avisa “parei de acompanhar”. A caixa <strong>Também gravar no LicitaPlena</strong> manda as mensagens para o processo, e o aviso chega também no e-mail.</p>
+      <details class="socorro"><summary>Não chegou aviso?</summary><ul>
+        <li><strong>“0 mensagens” com o chat cheio</strong>: a extensão não reconheceu esse chat. Clique em <strong>Enviar diagnóstico</strong>.</li>
+        <li><strong>Sem som</strong>: confira o “Não perturbe” do Windows. O bipe da própria aba só toca depois que você clicou na página do pregão uma vez.</li>
+        <li><strong>Aviso “não vejo o chat”</strong>: o chat fechou depois de recarregar. Abra o chat de novo.</li>
+      </ul></details>
+    </section>
+
+    <section class="bloco" id="proposta" aria-labelledby="proposta-t">
+      <span class="rotulo-parte">Recurso · <span class="situacao teste">Em teste</span></span>
+      <h2 id="proposta-t">Preencher a proposta no Compras.gov</h2>
+      <p class="apoio">Para não digitar item por item. Você confere e salva cada um.</p>
+      <div class="uso">
+        <ol class="passos curtos">
+          <li class="passo"><h3>Abra “Cadastrar propostas”</h3><p>No Compras.gov, logado. Aceite <strong>você mesmo</strong> o termo e as declarações Sim/Não.</p></li>
+          <li class="passo"><h3>Busque o lote</h3><p>Na seção <strong>Preencher proposta</strong>, clique em <strong>Buscar lote no LicitaPlena</strong> (precisa do processo cadastrado, com itens, valores, marca e modelo) ou escolha uma planilha CSV.</p></li>
+          <li class="passo"><h3>Clique em “Preencher esta página”</h3><p>Ela preenche os itens da página e lista o que deixou em branco e por quê (valor abaixo do seu mínimo, acima do estimado ou texto maior que o campo).</p></li>
+          <li class="passo"><h3>Confira e clique em Salvar em cada item</h3><p>Depois passe para a próxima página do portal (o captcha é seu) e repita o passo 3. Se o portal cair, reabra e clique de novo: ela lembra o que já preencheu.</p></li>
+        </ol>
+        <figure><img class="print popup" src="img/extensao/popup-proposta.webp" width="340" height="452" alt="Janela da extensão, seção Preencher proposta, com os botões Buscar lote no LicitaPlena e Preencher esta página" loading="lazy"><figcaption>Print real da janela da extensão 0.5.2.</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="bloco" id="lance" aria-labelledby="lance-t">
+      <span class="rotulo-parte">Recurso · <span class="situacao teste">Em teste</span></span>
+      <h2 id="lance-t">Lance com 1 clique</h2>
+      <p class="apoio">A extensão calcula o próximo lance com o <strong>piso</strong> (valor mínimo) que você cadastrou e pergunta “Dar lance de R$ X?”. <strong>Ela só envia quando você clica em “Sim, dar lance”</strong>, um lance por clique.</p>
+      <div class="uso">
+        <ol class="passos curtos">
+          <li class="passo"><h3>Cadastre o piso de cada item</h3><p>No processo do LicitaPlena, o valor mínimo de cada item.</p></li>
+          <li class="passo"><h3>Entre na sala de disputa</h3><p>Você mesmo, no Compras.gov. Deixe o LicitaPlena aberto em outra aba.</p></li>
+          <li class="passo"><h3>Busque os pisos e configure</h3><p>Em <strong>Lance com 1 clique</strong>, clique em <strong>Buscar meus pisos no LicitaPlena</strong>. Para cada item, informe o valor de cada redução, a diferença mínima do edital e o máximo de lances.</p></li>
+          <li class="passo"><h3>Confirme e ligue</h3><p>Leia o resumo, marque <strong>Confirmo</strong> e clique em <strong>Salvar e ligar</strong>. Com a janela da extensão aberta, aparece o próximo lance; clique em <strong>Sim, dar lance</strong> para enviar.</p></li>
+        </ol>
+        <figure><img class="print popup" src="img/extensao/popup-lance.webp" width="340" height="568" alt="Janela da extensão, seção Lance com 1 clique, com os botões Buscar meus pisos no LicitaPlena, Salvar e ligar e Preencher valor final mínimo" loading="lazy"><figcaption>Print real da janela da extensão 0.5.2.</figcaption></figure>
+      </div>
+      <p class="nota"><strong>Travas:</strong> nunca abaixo do piso; pelo menos 20 segundos entre seus lances; para tudo se aparecer captcha, mensagem nova do pregoeiro, suspensão, desempate ME/EPP, fase fechada ou sessão expirada. O botão vermelho <strong>PARAR lances</strong> fica sempre no topo da janela, e fechar a janela também para. Lance errado pode ser excluído uma vez, em até 15 segundos, no botão do próprio portal.</p>
+      <p class="nota">Se o pregão tiver o campo <strong>“valor final mínimo”</strong> do robô do Compras.gov, o botão <strong>Preencher “valor final mínimo”</strong> coloca o seu piso nele. Confira e clique você em Salvar no portal.</p>
+      <p class="nota atencao">Se a sua conta tiver <strong>duas empresas no mesmo pregão</strong>, o lance pela extensão fica bloqueado: isso pode ser visto como conluio. Leia o edital: alguns proíbem ferramentas de lance.</p>
+    </section>
+
+    <!-- ============ 4. SEGURANÇA ============ -->
+    <section class="bloco" id="seguranca" aria-labelledby="seg-t">
+      <span class="rotulo-parte">Parte 4 · segurança</span>
+      <h2 id="seg-t">O que a extensão faz e o que ela não faz</h2>
+      <p class="apoio">Conferido no código da versão 0.5.2.</p>
+      <div class="lado">
+        <div class="lista-sim">
+          <h3>Faz</h3><ul>
+          <li>Lê só a aba em que você clicou no ícone.</li>
+          <li>Pede permissão de cada site na primeira vez, e só quando você usa o recurso.</li>
+          <li>Grava no LicitaPlena pela aba onde você já está logado. A janela da extensão não tem acesso à internet.</li>
+          <li>Guarda no seu navegador o CNPJ e o nome para o chat, o lote da proposta e a configuração e o registro dos lances. O lote e os lances se apagam sozinhos em 30 dias.</li>
+          <li>Esconde CPF que apareça na página antes de gravar.</li>
+        </ul></div>
+        <div class="lista-nao">
+          <h3>Não faz</h3><ul>
+          <li>Não pede nem guarda senha do gov.br, código ou certificado digital.</li>
+          <li>Não dá lance sozinho: cada lance precisa do seu clique em “Sim, dar lance”.</li>
+          <li>Não resolve captcha.</li>
+          <li>Não clica em Salvar, não aceita termo nem declarações e não envia proposta.</li>
+          <li>Não navega, não troca de página e não recarrega o portal.</li>
+          <li>Não funciona com a aba fechada ou o computador desligado.</li>
+        </ul></div>
+      </div>
+      <p class="nota" style="margin-top:14px">O <strong>diagnóstico</strong> só é enviado quando você clica. Ele leva o “esqueleto” da página (nomes de campos, seções e botões) e <strong>não leva</strong> o que você digitou, valores, CPF, nomes de pessoas nem o texto do chat.</p>
+    </section>
+
+    <!-- ============ 5. ATUALIZAR ============ -->
+    <section class="bloco" id="atualizar" aria-labelledby="atu-t">
+      <span class="rotulo-parte">Parte 5 · quando sair versão nova</span>
+      <h2 id="atu-t">Ver a versão e atualizar</h2>
+      <p class="apoio">A versão atual é a <strong>0.5.2</strong>. A extensão instalada “à mão” não se atualiza sozinha. Para ver a sua: abra <code class="so-chrome">chrome://extensions</code><code class="so-edge">edge://extensions</code> com o Modo do desenvolvedor ligado; o número fica ao lado do nome. Se for menor que 0.5.2, atualize.</p>
+      <ol class="passos curtos">
+        <li class="passo"><h3>Baixe a versão nova</h3><p>No botão <strong>Baixar a extensão</strong> desta página, e extraia como no passo 2 da instalação.</p></li>
+        <li class="passo"><h3>Remova a antiga</h3><p>No cartão do LicitaPlena, clique em <strong>Remover</strong> e confirme. Depois apague a pasta antiga.</p></li>
+        <li class="passo"><h3>Carregue a pasta nova</h3><p>Clique em <strong class="so-chrome">Carregar sem compactação</strong><strong class="so-edge">Carregar sem pacote</strong> e escolha a pasta nova. Na primeira vez, digite o CNPJ no chat de novo e clique em <strong>Permitir</strong> quando pedir.</p></li>
+      </ol>
+      <p class="nota">Quer manter o CNPJ e as permissões? Na hora de extrair, troque o destino para a <strong>pasta antiga</strong> e confirme <strong>Substituir</strong>. Depois clique em <strong>Recarregar</strong> (a seta redonda) no cartão do LicitaPlena.</p>
+    </section>
+
+    <!-- ============ 6. PROBLEMAS ============ -->
+    <section class="bloco" id="problemas" aria-labelledby="prob-t">
+      <span class="rotulo-parte">Parte 6 · ajuda</span>
+      <h2 id="prob-t">Deu problema? Envie o diagnóstico</h2>
+      <p class="apoio">O portal do governo muda de vez em quando. Se a extensão disser que não reconhece a página, aparece no fim da janela o botão <strong>Enviar diagnóstico</strong>.</p>
+      <ol class="passos curtos">
+        <li class="passo"><h3>Deixe a página do portal como estava</h3><p>Aberta e carregada, sem fechar.</p></li>
+        <li class="passo"><h3>Deixe o LicitaPlena logado em outra aba</h3><p>O diagnóstico vai por ela.</p></li>
+        <li class="passo"><h3>Clique em “Enviar diagnóstico”</h3><p>A equipe ajusta a extensão. Anote a hora e conte pelo <a href="/contato">contato</a> o que estava fazendo.</p></li>
+      </ol>
+      <details class="socorro"><summary>Outros problemas comuns</summary><ul>
+        <li><strong>Cliquei no ícone e nada aconteceu</strong>: a janela abre presa ao ícone. Clique de novo; se não abrir, em <span class="so-chrome">chrome://extensions</span><span class="so-edge">edge://extensions</span> confira se a chave do LicitaPlena está ligada.</li>
+        <li><strong>A janela fechou no meio do lance</strong>: o lance com 1 clique para quando a janela fecha. É de propósito. Abra de novo e ligue.</li>
+        <li><strong>Diagnóstico só funciona</strong> em páginas do Compras.gov e do ComprasNet.</li>
+      </ul></details>
+      <details class="socorro"><summary>Roteiro do primeiro teste real (com a equipe)</summary><ul>
+        <li>Faça num pregão em que você já vai participar e reserve 30 minutos antes da sessão.</li>
+        <li><strong>Proposta:</strong> Buscar lote → Preencher esta página. Esperado: itens preenchidos e a lista do que ficou em branco. Confira e salve cada item você mesmo.</li>
+        <li><strong>Chat:</strong> na sala, Acompanhar este pregão. Esperado: “Acompanhando esta aba (N mensagens…)”. Se der 0 com o chat cheio, envie o diagnóstico.</li>
+        <li><strong>Recarregar:</strong> o ícone mostra “…” e volta para “ON” sozinho.</li>
+        <li><strong>Depois da sessão:</strong> na página pública, Ler esta página e gravar. Esperado: “Gravado no LicitaPlena”.</li>
+        <li>A cada passo diferente do esperado: Enviar diagnóstico e anote a hora.</li>
+      </ul></details>
+    </section>
+  </main>
+</div>
+
+<footer class="rodape">
   <p id="ext-rodape-publico"><a href="/login">Entrar no LicitaPlena</a> · <a href="/cadastro">Testar grátis por 14 dias</a></p>
   <p id="ext-rodape-logado" hidden>Extensão instalada? <a data-voltar>Voltar ao LicitaPlena</a> e continue de onde parou.</p>
-</main>
+</footer>
 <script>
+// Chrome ou Edge: troca os textos e lembra a escolha.
+(function () {
+  var raiz = document.documentElement;
+  var botoes = document.querySelectorAll("[data-escolher]");
+  function marcar() { botoes.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.escolher === raiz.dataset.nav)); }); }
+  botoes.forEach(function (b) {
+    b.addEventListener("click", function () {
+      raiz.dataset.nav = b.dataset.escolher;
+      try { localStorage.setItem("licitaplena_ext_nav", b.dataset.escolher); } catch (e) {}
+      marcar();
+    });
+  });
+  marcar();
+  // Índice: marca a parte que está na tela.
+  if (!("IntersectionObserver" in window)) return;
+  var links = {};
+  document.querySelectorAll(".indice a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+  var obs = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (!e.isIntersecting || !links[e.target.id]) return;
+      Object.keys(links).forEach(function (k) { links[k].classList.toggle("atual", k === e.target.id); links[k].removeAttribute("aria-current"); });
+      links[e.target.id].setAttribute("aria-current", "true");
+    });
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  Object.keys(links).forEach(function (id) { var s = document.getElementById(id); if (s) obs.observe(s); });
+})();
 // Logado = existe o token do Supabase no navegador (mesma regra do trava-sessao.js). Só troca o que aparece; não lê dado nenhum.
 (function () {
   var logado = false;
   try { for (var i = 0; i < localStorage.length; i++) { if (/^sb-.+-auth-token$/.test(localStorage.key(i) || "")) { logado = true; break; } } } catch (e) {}
   if (!logado) return;
   document.getElementById("ext-voltar").hidden = false;
+  document.querySelectorAll(".so-publico").forEach(function (el) { el.hidden = true; });
   document.getElementById("ext-rodape-publico").hidden = true;
   document.getElementById("ext-rodape-logado").hidden = false;
   // Aberta pelo menu do sistema (guia nova, sem histórico): fecha a guia e o usuário cai no sistema que ficou aberto.
