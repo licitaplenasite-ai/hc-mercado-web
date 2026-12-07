@@ -109,7 +109,8 @@ async function responderComFallback(mensagens, opcoes, { env = process.env, fetc
     return false;
   };
   const desistir = () => ({ ok: false, erro: erroGroq || ERRO_TODOS_FALHARAM, invalida: invalidas > 0 });
-  const tempoDaTentativa = () => Math.min(TIMEOUT_CHAMADA_MS, prazo - agora());
+  // opcoes.timeoutTentativaMs: só para resposta longa (peça do Jurídico); o padrão de 12 s continua para o resto.
+  const tempoDaTentativa = () => Math.min(opcoes.timeoutTentativaMs || TIMEOUT_CHAMADA_MS, prazo - agora());
   const compat = montarProvedoresCompat(env);
   const ordem = opcoes.economico
     ? [...compat.filter((p) => p.nome !== "gemini"), "groq", ...compat.filter((p) => p.nome === "gemini")]

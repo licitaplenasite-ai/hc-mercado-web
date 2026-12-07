@@ -26,7 +26,9 @@ const texto = (v) => (typeof v === "string" ? v.replace(/[{}]/g, " ").trim().sli
 // shortcut: confere só o primeiro número de cada citação ("arts. 157 e 158" confere o 157); suficiente para barrar artigo inventado.
 function citacoesValidas(t) {
   if (/ac[óo]rd[ãa]o|s[úu]mula|jurisprud/i.test(t)) return false;
-  return [...t.matchAll(/\barts?\.\s*(\d+)/gi)].every((m) => ARTIGOS_PERMITIDOS.has(Number(m[1])));
+  const citados = [...t.matchAll(/\barts?\.\s*(\d+)/gi)];
+  // Mais de 12 citações num campo é modelo em laço ("art. 165, I; art. 165, II; ..." visto em 07/12), não fundamento.
+  return citados.length <= 12 && citados.every((m) => ARTIGOS_PERMITIDOS.has(Number(m[1])));
 }
 function lerRascunho(bruto) {
   let d;
@@ -57,11 +59,11 @@ exports.handler = async (event, deps = {}) => {
   const pedido = `Peça: ${modelo.titulo}. Situação: ${TIPOS[corpo.tipo].situacao}\nCampos desta peça: ${modelo.campos.join(", ")}.\nContexto do processo (JSON):\n${JSON.stringify(corpo.contexto)}`;
   const mensagens = [{ role: "system", content: INSTRUCOES }, { role: "user", content: pedido }];
   const r = await (deps.responder || responderComFallback)(mensagens,
-    { maxTokens: 2500, timeoutMs: 20000, json: true, economico: limite.economico === true, // reasoning_effort baixo: sem ele o Gemini passava dos 12 s por tentativa e a peça saía sem o rascunho (502 em 07/12).
-      corpoExtra: { response_format: { type: "json_object" }, reasoning_effort: "low" }, validar: (t) => Boolean(lerRascunho(t)) },
+    { maxTokens: 2500, timeoutMs: 20000, json: true, economico: limite.economico === true, // timeoutTentativaMs: a peça é texto longo; com os 12 s padrão o Gemini expirava e respondia a reserva mais fraca (07/12).
+      timeoutTentativaMs: 25000, corpoExtra: { response_format: { type: "json_object" } }, validar: (t) => Boolean(lerRascunho(t)) },
     { env, fetchFn: deps.fetchFn || fetch });
   const rascunho = r.ok ? lerRascunho(r.texto) : null;
   if (!rascunho) return resposta(502, { erro: "A IA não conseguiu redigir agora. A peça foi montada só com os dados do processo." });
-  return resposta(200, { rascunho });
+  return resposta(200, { rascunho, provedor: r.provedor || null });
 };
 exports.lerRascunho = lerRascunho;

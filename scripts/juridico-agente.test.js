@@ -78,6 +78,7 @@ test('rascunho da IA: recusa artigo fora da lista, acórdão e súmula; aceita o
   assert.equal(lerRascunho('{"fundamentos":"Conforme o art. 999."}'), null);
   assert.equal(lerRascunho('{"fundamentos":"Acórdão 1234/2024-Plenário."}'), null);
   assert.equal(lerRascunho('{"fundamentos":"Súmula 263 do TCU."}'), null);
+  assert.equal(lerRascunho(JSON.stringify({ fatos: 'Fato.', fundamentos: 'art. 165, I; '.repeat(13) })), null);
   assert.equal(lerRascunho('não é json'), null);
   assert.equal(lerRascunho('{"pedido":"só pedido"}'), null);
 });
