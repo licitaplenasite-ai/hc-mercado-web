@@ -141,6 +141,8 @@ test('extensao.html baixa o pacote da versão atual do manifesto', () => {
   const { version } = JSON.parse(fs.readFileSync('extensao-leitura/manifest.json', 'utf8'));
   const html = fs.readFileSync('extensao.html', 'utf8');
   assert.ok(html.includes(`<a class="btn-baixar" href="extensao/licitaplena-extensao-${version}.zip" download>Baixar a extensão (versão ${version})</a>`));
+  // A página cita a versão em vários lugares (selo, passos, prints): todos têm de bater com o manifesto.
+  assert.deepEqual([...new Set(html.match(/\b\d+\.\d+\.\d+\b/g))], [version]);
   assert.doesNotMatch(html, /Receba da equipe/);
   assert.match(fs.readFileSync('_headers', 'utf8'), /\/extensao\/\*\r?\n {2}Content-Type: application\/zip\r?\n {2}Content-Disposition: attachment/);
 });
