@@ -90,7 +90,7 @@ async function consumirUsoPlano(opcoes) {
 }
 
 // Rotas de IA: falham fechado (sem contagem válida não chamam a IA) e nunca devolvem a contagem à tela.
-const FUNCOES_IA = new Set(["ia-edital", "monte-busca-ia", "fornecedor-ia", "chat-ia", "contador-ia", "planilha-ia"]);
+const FUNCOES_IA = new Set(["ia-edital", "monte-busca-ia", "fornecedor-ia", "chat-ia", "contador-ia", "planilha-ia", "juridico-peca"]);
 // Limite diário de uso por usuário e por função (ex: 30 resumos de edital/dia). Guardado no
 // Supabase via consumir_uso_plano (planos_e_recursos.sql), com incrementar_uso de reserva. A
 // IA só prossegue com contagem válida. Os demais consumidores mantêm o comportamento
@@ -262,7 +262,7 @@ const LIMITE_POR_MINUTO_CONTA = {
   "ia-edital": 3, "chat-ia": 4, "fornecedor-ia": 3, "monte-busca-ia": 3,
   "analise-cnpj": 5, "analise-cnpj-buscar": 10, "analise-cnpj-cadastro": 5,
   "licitacao-anterior": 5, "licitacao-anterior-orgaos": 10, "sancoes": 20, "despesas-fornecedor": 10,
-  "pagometro": 10, "orgao-pncp": 20, "orgao-pncp-buscar": 30, "conferir-cbs-ibs": 10, "contador-ia": 6, "contador-calculo": 20, "planilha-ia": 8,
+  "pagometro": 10, "orgao-pncp": 20, "orgao-pncp-buscar": 30, "conferir-cbs-ibs": 10, "contador-ia": 6, "contador-calculo": 20, "planilha-ia": 8, "juridico-peca": 3,
 };
 // Proxies do PNCP/Compras.gov: a busca do painel abre 1 página por UF e por termo ao mesmo tempo (27 UFs x 5 termos
 // = 135 pedidos num clique), por isso o teto é bem maior que o das rotas de IA.

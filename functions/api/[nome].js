@@ -82,9 +82,12 @@ import * as acelerarEsteira from "../../netlify/functions/acelerar-esteira.js";
 import * as orgaoPncp from "../../netlify/functions/orgao-pncp.js";
 // Diagnóstico de Mercado (diagnostico.html): só o dono (admin owner com 2 fatores); ~16 subrequisições ou 1 chamada à IA.
 import * as diagnosticoMercado from "../../netlify/functions/diagnostico-mercado.js";
+// Agente de peças do Jurídico: logado e aprovado, 20/dia e 3/min; 1 chamada à IA (só o rascunho; nada é gravado).
+import * as juridicoPeca from "../../netlify/functions/juridico-peca.js";
 
 const ROTAS = {
   "diagnostico-mercado": diagnosticoMercado,
+  "juridico-peca": juridicoPeca,
   "orgao-pncp": orgaoPncp,
   "acelerar-esteira": acelerarEsteira,
   "vinculo-compra-portal": vinculoCompraPortal,

@@ -1,5 +1,6 @@
 /* global module, URLSearchParams */
-// Tela "Jurídico & Dúvidas" (painel.html #juridico-central): busca em tudo, modelos de peças, calculadora de prazos, artigos,
+// Tela "Jurídico & Dúvidas" (painel.html #juridico-central): busca em tudo, agente que monta a peça (juridico-agente.js),
+// modelos de peças, calculadora de prazos, artigos,
 // perguntas e respostas e banco de peças reais. Conteúdo em juridico-base.js (perguntas e modelos), juridico-artigos.js e
 // juridico-prazos.js. Nada aqui protocola ou envia: o Word sai por /api/gerar-checklist (mesma exportação da minuta da
 // Central de Defesa) e o PDF pela impressão do navegador. Sem pop-up: aviso fixo no topo e link simples para a HC.
@@ -148,8 +149,11 @@
       word.disabled = pdf.disabled = !pronto;
       word.title = pdf.title = pronto ? '' : 'Preencha os campos marcados com [PREENCHER] e confirme a revisão.';
     };
+    // Último dia do prazo pela data digitada na peça (abertura ou intimação), quando o campo "último dia" está vazio.
+    const prazoDosCampos = (dados) => raiz.JuridicoAgente?.prazoDaPeca(seletor.value, dados.data_intimacao || dados.data_abertura) || null;
     const gerar = () => {
       const dados = Object.fromEntries(Object.entries(entradas).map(([k, e]) => [k, e.value]));
+      if (entradas.prazo_final && !dados.prazo_final) dados.prazo_final = prazoDosCampos(dados)?.texto || '';
       texto.value = base.preencherModelo(atual(), dados).texto;
       revisado.checked = false; atualizar();
     };
@@ -159,7 +163,8 @@
       prazo.replaceChildren(h(doc, 'p', {}, h(doc, 'strong', { texto: 'Prazo: ' }), m.prazo), h(doc, 'p', { classe: 'jur-base' }, 'Base: ', ...m.bases.flatMap((x, i) => [i ? ' · ' : '', linkOficial(doc, x)])));
       const evento = { esclarecimento: ['abertura', 'abertura'], impugnacao: ['abertura', 'abertura'], recurso: ['ata', 'ata'] }[m.codigo];
       const dia = evento && processoAtual?.[evento[1]];
-      const linha = dia && prazos?.calcular(evento[0], dia)?.find((p) => p.codigo === m.codigo);
+      const linha = (dia && prazos?.calcular(evento[0], dia)?.find((p) => p.codigo === m.codigo))
+        || prazoDosCampos(Object.fromEntries(Object.entries(entradas).map(([k, e]) => [k, e.value])));
       if (linha) prazo.append(h(doc, 'p', { classe: 'jur-calculado' }, h(doc, 'strong', { texto: 'Pelo calendário deste processo: ' }), `último dia em ${linha.texto}. Confira feriado local e protocole antes, se puder.`));
       faltar.replaceChildren(h(doc, 'summary', { texto: 'O que não pode faltar' }), h(doc, 'ul', {}, ...m.naoPodeFaltar.map((t) => h(doc, 'li', { texto: t }))));
     };
@@ -223,15 +228,96 @@
     }).catch(() => { /* Sem processos: o preenchimento à mão continua. */ });
     // Usado pela busca, pelos artigos, pela calculadora e pelo link do Funil / "Mudou algo no edital?".
     return {
-      abrir: async ({ modelo, processoId } = {}) => {
+      // dados: campos já montados pelo agente (aba "Montar peça"); sobrepõem o que veio do processo e da empresa.
+      abrir: async ({ modelo, processoId, dados } = {}) => {
         if (modelo && base.obterModelo(modelo)) { seletor.value = modelo; trocar(); }
         if (processoId && UUID.test(processoId)) {
           await carregados;
           if (processos.some((p) => p.id === processoId)) { processo.value = processoId; processo.onchange(); }
         }
+        if (dados) {
+          for (const [k, v] of Object.entries(dados)) if (entradas[k] && v) entradas[k].value = v;
+          desenharPrazo(); gerar();
+          aviso.textContent = raiz.JuridicoAgente?.AVISO || '';
+        }
         seletor.focus();
       },
     };
+  }
+
+  // ---------- Montar peça (agente) ----------
+  // Escolhe processo da empresa ativa e tipo; lê o que já está guardado (ctx.lerDadosProcesso), pede o rascunho à IA se a
+  // pessoa quiser (ctx.redigirPeca) e entrega a peça pré-montada na aba "Modelos de peças" para revisar e baixar.
+  function renderizarAgente(doc, alvo, base, ctx, ir) {
+    const A = raiz.JuridicoAgente;
+    if (!A) return;
+    const processo = h(doc, 'select', { id: 'jur-ag-processo' }, h(doc, 'option', { value: '', texto: 'Carregando processos…' }));
+    const tipo = h(doc, 'select', { id: 'jur-ag-tipo' }, ...Object.keys(A.TIPOS).map((k) => h(doc, 'option', { value: k, texto: base.obterModelo(k).titulo })));
+    const rotuloData = h(doc, 'label', { for: 'jur-ag-data' });
+    const data = h(doc, 'input', { type: 'date', id: 'jur-ag-data' });
+    const campoData = h(doc, 'div', { classe: 'jur-campo' }, rotuloData, data);
+    const situacao = h(doc, 'div', { classe: 'jur-item jur-ag-situacao', 'aria-live': 'polite' });
+    const usarIA = h(doc, 'input', { type: 'checkbox', id: 'jur-ag-ia', checked: true });
+    const montar = h(doc, 'button', { type: 'button', classe: 'jur-botao jur-primario', texto: 'Montar a peça' });
+    const status = h(doc, 'p', { classe: 'jur-aviso', role: 'status' });
+    const lido = h(doc, 'div', { classe: 'jur-lista' });
+    let processos = [];
+    const atual = () => processos.find((p) => p.id === processo.value) || null;
+    const desenhar = () => {
+      const t = A.TIPOS[tipo.value];
+      campoData.hidden = !t.evento;
+      rotuloData.textContent = t.rotuloData || '';
+      const p = atual();
+      if (t.dataProcesso && p?.[t.dataProcesso]) data.value = A.diaIso(p[t.dataProcesso]) || '';
+      else if (!t.evento || !t.dataProcesso) data.value = data.dataset.manual === tipo.value ? data.value : '';
+      const prazo = A.prazoDaPeca(tipo.value, data.value);
+      situacao.replaceChildren(h(doc, 'p', { texto: t.situacao }),
+        h(doc, 'p', { classe: 'jur-calculado' }, h(doc, 'strong', { texto: 'Prazo: ' }),
+          prazo ? `último dia em ${prazo.texto} (${prazo.regra}). Confira feriado local e protocole antes, se puder.` : (t.evento ? 'informe a data acima para calcular.' : base.obterModelo(tipo.value).prazo)));
+    };
+    tipo.onchange = desenhar; processo.onchange = desenhar;
+    data.oninput = () => { data.dataset.manual = tipo.value; desenhar(); };
+    montar.onclick = async () => {
+      const p = atual();
+      if (!p) { status.textContent = 'Escolha o processo.'; return; }
+      montar.disabled = true; lido.replaceChildren(); status.textContent = 'Lendo os dados guardados do processo…';
+      try {
+        const d = await ctx.lerDadosProcesso(p.id);
+        const contexto = A.montarContexto(d);
+        lido.append(h(doc, 'details', { classe: 'jur-item' }, h(doc, 'summary', { texto: 'O que o agente leu deste processo' }),
+          h(doc, 'ul', {}, h(doc, 'li', { texto: `Itens perdidos, desclassificados ou inabilitados: ${contexto.perdas.length}` }),
+            h(doc, 'li', { texto: `Mensagens do chat e avisos do portal: ${contexto.registros.length}` }),
+            h(doc, 'li', { texto: contexto.resumoEdital ? 'Resumo do edital: sim' : 'Resumo do edital: não há resumo guardado' }),
+            h(doc, 'li', { texto: d.perfil?.endereco ? 'Endereço e representante: do cadastro da empresa' : 'Endereço e representante: confirme no cadastro da empresa ou preencha na peça' }))));
+        let rascunho = null;
+        if (usarIA.checked) {
+          status.textContent = 'A IA está redigindo fatos e fundamentos…';
+          try { rascunho = await ctx.redigirPeca({ tipo: tipo.value, contexto }); }
+          catch (e) { status.textContent = `${e.message || 'A IA não respondeu.'} Montando só com os dados do processo.`; }
+        }
+        const peca = A.montarPeca({ tipo: tipo.value, processo: d.processo, empresa: d.empresa, perfil: d.perfil, contexto, rascunho,
+          dataEvento: A.TIPOS[tipo.value].evento ? data.value : null, hoje: new Date().toLocaleDateString('pt-BR') });
+        status.textContent = `Peça pré-montada${rascunho ? ' com rascunho da IA' : ''}. ${peca.faltando.length ? `Faltam ${peca.faltando.length} campo(s) para você completar. ` : ''}Revise antes de baixar.`;
+        await ir('modelos', { modelo: peca.modelo, processoId: p.id, dados: peca.dados });
+      } catch (e) { status.textContent = e.message || 'Não foi possível montar a peça agora.'; }
+      finally { montar.disabled = false; }
+    };
+    alvo.append(
+      h(doc, 'p', { classe: 'jur-ajuda', texto: 'Escolha o processo e a peça. O agente usa o que já está guardado (resultado dos itens, chat do pregoeiro, avisos do portal e resumo do edital), calcula o prazo e entrega a peça pré-montada para você revisar e baixar em Word ou PDF. Ele nunca protocola nada.' }),
+      h(doc, 'div', { classe: 'jur-linha' },
+        h(doc, 'div', { classe: 'jur-campo jur-campo-largo' }, h(doc, 'label', { for: 'jur-ag-processo', texto: 'Processo (da empresa ativa)' }), processo),
+        h(doc, 'div', { classe: 'jur-campo' }, h(doc, 'label', { for: 'jur-ag-tipo', texto: 'Peça' }), tipo), campoData),
+      situacao,
+      h(doc, 'div', { classe: 'jur-revisao' }, usarIA, h(doc, 'label', { for: 'jur-ag-ia', texto: 'Usar a IA para redigir fatos e fundamentos (conta no uso justo da IA)' })),
+      h(doc, 'div', { classe: 'jur-acoes' }, montar), status, lido, h(doc, 'p', { classe: 'jur-pendente', texto: A.AVISO }));
+    desenhar();
+    Promise.resolve(ctx.listarProcessos?.()).then((lista) => {
+      processos = A.processosDaEmpresa(lista, ctx.empresaAtivaId?.());
+      processo.replaceChildren(...(processos.length
+        ? processos.map((p) => h(doc, 'option', { value: p.id, texto: [p.numero, p.orgao, p.objeto].filter(Boolean).join(' · ').slice(0, 120) }))
+        : [h(doc, 'option', { value: '', texto: 'Nenhum processo desta empresa no Funil' })]));
+      desenhar();
+    }).catch(() => processo.replaceChildren(h(doc, 'option', { value: '', texto: 'Não foi possível carregar os processos' })));
   }
 
   // ---------- Calculadora de prazos ----------
@@ -383,7 +469,7 @@
   function renderizar(host, ctx) {
     const doc = host.ownerDocument, base = raiz.JuridicoBase;
     if (!base) return null;
-    const abas = [['busca', 'Buscar em tudo', renderizarBusca], ['modelos', 'Modelos de peças', renderizarModelos], ['prazos', 'Calculadora de prazos', renderizarPrazos],
+    const abas = [['busca', 'Buscar em tudo', renderizarBusca], ['agente', 'Montar peça (agente)', renderizarAgente], ['modelos', 'Modelos de peças', renderizarModelos], ['prazos', 'Calculadora de prazos', renderizarPrazos],
       ['artigos', 'Artigos', renderizarArtigos], ['perguntas', 'Perguntas e respostas', renderizarPerguntas], ['banco', 'Peças reais', renderizarBanco]];
     const barra = h(doc, 'div', { classe: 'jur-abas', role: 'tablist', 'aria-label': 'Jurídico' });
     const estado = {};

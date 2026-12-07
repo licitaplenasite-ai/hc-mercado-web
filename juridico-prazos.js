@@ -105,7 +105,7 @@
       rotulo: 'Intimação da decisão que aplicou a sanção',
       ajuda: 'Advertência, multa e impedimento: recurso. Inidoneidade: só pedido de reconsideração.',
       prazos: [
-        { codigo: 'recurso-sancao', titulo: 'Último dia para recorrer (advertência, multa ou impedimento)', dias: 15, base: base('art. 166'), regra: '15 dias úteis da intimação' },
+        { codigo: 'recurso-sancao', titulo: 'Último dia para recorrer (advertência, multa ou impedimento)', dias: 15, modelo: 'recurso_sancao', base: base('art. 166'), regra: '15 dias úteis da intimação' },
         { codigo: 'reconsideracao-inidoneidade', titulo: 'Último dia para pedir reconsideração (inidoneidade)', dias: 15, base: base('art. 167'), regra: '15 dias úteis da intimação' },
       ],
     },

@@ -2426,6 +2426,7 @@
     <script src="juridico-base.js"></script>
     <script src="juridico-artigos.js"></script>
     <script src="juridico-prazos.js"></script>
+    <script src="juridico-agente.js"></script>
     <script src="juridico-ui.js"></script>
     </div>
     <h2>Envie sua dúvida</h2>
@@ -2699,6 +2700,33 @@
     const diaBrasilia = (v) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : new Date(t).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }); };
     window.__juridico = JuridicoUI.renderizar(document.getElementById("juridico-central"), {
       empresa: () => window.__clienteAtual,
+      empresaAtivaId: () => { try { return localStorage.getItem("licitaplena_empresa_operacional_id"); } catch (e) { return null; } },
+      // Agente de peças: tudo com a sessão do usuário (RLS por empresa). Tabela ainda não criada no banco = lista vazia.
+      lerDadosProcesso: async (id) => {
+        const sb = window.__sbClient;
+        let ativa = null;
+        try { ativa = localStorage.getItem("licitaplena_empresa_operacional_id"); } catch (e) { /* sem armazenamento */ }
+        const { data: p, error } = await sb.from("operacao_processos").select("id,empresa_id,numero,orgao,objeto,modalidade,data_sessao,data_resultado,motivo_perda,origem_externa_id").eq("id", id).maybeSingle();
+        if (error || !p) throw new Error("Processo não encontrado.");
+        if (ativa && p.empresa_id !== ativa) throw new Error("Este processo não é da empresa ativa.");
+        const linhas = async (q) => { const r = await q; return r.error ? [] : (r.data || []); };
+        const [empresas, perfis, itens, mudancas, dossies] = await Promise.all([
+          linhas(sb.from("operacao_empresas").select("id,razao_social,cnpj").eq("id", p.empresa_id).limit(1)),
+          linhas(sb.from("operacao_identificacao_empresa").select("dados_confirmados,invalidado_em").eq("empresa_id", p.empresa_id).limit(1)),
+          linhas(sb.from("operacao_itens_resultado").select("identificador,situacao,motivo").eq("processo_id", id).limit(100)),
+          linhas(sb.from("operacao_monitor_mudancas").select("tipo,resumo,ocorrido_em,detectado_em").eq("processo_id", id).order("detectado_em", { ascending: false }).limit(60)),
+          p.origem_externa_id ? linhas(sb.from("dossies_editais").select("resumo:dossie->>resposta").eq("numero_controle_pncp", p.origem_externa_id).limit(1)) : [],
+        ]);
+        const perfil = perfis[0] && !perfis[0].invalidado_em ? perfis[0].dados_confirmados : null;
+        return { processo: { ...p, abertura: diaBrasilia(p.data_sessao), ata: p.data_resultado || null }, empresa: empresas[0] || null, perfil, itens, mudancas, resumo: dossies[0]?.resumo || "" };
+      },
+      redigirPeca: async ({ tipo, contexto }) => {
+        const token = await obterTokenSessao();
+        const resp = await fetch("/api/juridico-peca", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ tipo, contexto }) });
+        const corpo = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(corpo.erro || "A IA não respondeu.");
+        return corpo.rascunho || null;
+      },
       listarProcessos: async () => {
         // Só os processos da empresa ativa (dono, 03/12: com um CNPJ escolhido, nenhuma tela mistura outra empresa).
         let ativa = null;
@@ -2707,8 +2735,8 @@
           const q = window.__sbClient.from("operacao_processos").select(colunas);
           return (ativa ? q.eq("empresa_id", ativa) : q).order("data_sessao", { ascending: false, nullsFirst: false }).limit(50);
         };
-        let { data, error } = await consultar("id,numero,orgao,objeto,data_sessao,data_resultado");
-        if (error) ({ data, error } = await consultar("id,numero,orgao,objeto,data_sessao")); // banco sem data_resultado
+        let { data, error } = await consultar("id,empresa_id,numero,orgao,objeto,data_sessao,data_resultado");
+        if (error) ({ data, error } = await consultar("id,empresa_id,numero,orgao,objeto,data_sessao")); // banco sem data_resultado
         if (error) throw error;
         return (data || []).map((p) => ({ ...p, abertura: diaBrasilia(p.data_sessao), ata: p.data_resultado || null }));
       },

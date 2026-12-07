@@ -27,6 +27,7 @@
 .jur-linha > .jur-campo { flex: 1 1 220px; }
 .jur-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--space-12); }
 .jur-campo { display: grid; gap: var(--space-4); min-width: 0; }
+.jur-campo[hidden] { display: none; }
 .jur-campo-largo { grid-column: 1 / -1; }
 .jur-linha > .jur-campo-largo { flex-basis: 100%; }
 .jur-revisao { display: flex; gap: var(--space-8); align-items: flex-start; }
