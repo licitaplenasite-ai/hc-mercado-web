@@ -157,6 +157,8 @@ create index if not exists orgaos_catalogo_uf_tipo_idx on public.orgaos_catalogo
 create index if not exists orgaos_catalogo_uf_municipio_idx on public.orgaos_catalogo (uf, municipio_norm) where ativo and nome is not null;
 -- "Mais licitações abertas agora" no Brasil todo: só os poucos milhares com aberta.
 create index if not exists orgaos_catalogo_abertas_idx on public.orgaos_catalogo (abertas desc) where abertas > 0 and ativo and nome is not null;
+-- Raiz do CNPJ: listar_orgaos "só abertas" busca só os órgãos das raízes com aberta (desempenho_orgaos_20261207.sql).
+create index if not exists orgaos_catalogo_raiz_idx on public.orgaos_catalogo (left(cnpj, 8)) where ativo and nome is not null;
 -- Fila do robô das unidades (orgaos_sem_local): etapa 1 (nunca consultados, pela prioridade) e etapa 2 (reconsulta, do mais
 -- antigo). Parciais: só os órgãos sem UF; encolhem conforme o robô avança.
 create index if not exists orgaos_catalogo_fila_nova_idx on public.orgaos_catalogo (local_prioridade, cnpj)
@@ -329,6 +331,8 @@ begin
 end $$;
 revoke all on function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) from public, anon;
 grant execute on function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) to authenticated, service_role;
+-- Plano feito com os valores de cada chamada: os filtros opcionais ("v_ufs is null or ...") só somem do plano assim (07/12).
+alter function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) set plan_cache_mode = force_custom_plan;
 
 -- ---------- Órgãos do mesmo ente (ficha de prefeitura, câmara ou governo do estado) ----------
 -- Prefeitura de Manaus não publica contratos: quem publica são SEMSA, SEMINF, ManausPrev..., cada uma com CNPJ próprio. O

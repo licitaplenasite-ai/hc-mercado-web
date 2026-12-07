@@ -43,6 +43,8 @@ async function banco() {
   await db.query("select public.carregar_cadastro_orgaos($1::jsonb)", [JSON.stringify(CADASTRO.map(({ natureza, ...o }) => o))]);
   await db.exec(ler("orgaos_navegacao.sql"));
   await db.exec(ler("orgaos_navegacao.sql"));
+  await db.exec(ler("desempenho_orgaos_20261207.sql"));
+  await db.exec(ler("desempenho_orgaos_20261207.sql"));
   await db.query("select public.carregar_cadastro_orgaos($1::jsonb)", [JSON.stringify(CADASTRO)]);
   // Manaus tem dados coletados (UF e cidade dos dados); Rio Branco tem licitação aberta (filial) e contrato (matriz).
   await db.exec(`

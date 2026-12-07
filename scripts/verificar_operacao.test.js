@@ -112,6 +112,8 @@ test("agenda mantém compromissos vencidos visíveis", async () => {
   const contexto = {
     estado: { empresaId: "empresa", empresas: [] }, sb: { from: () => query }, $: () => alvo,
     esc: valor => String(valor),
+    // tela guardada (estado-tela.js): a agenda só redesenha se mudou e a carga boa vai para o guardado
+    soCampos: linhas => linhas, CAMPOS_AGENDA: [], fotoAgenda: null, guardarFoto: () => {},
   };
   vm.runInNewContext(`${html.slice(inicio, fim)}\nthis.carregarAgenda = carregarAgenda;`, contexto);
   await contexto.carregarAgenda();

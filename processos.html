@@ -267,7 +267,10 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     finally{consultasItens.delete(processo.id);if($("modal-dossie").dataset.processoId===processo.id)renderizarItensOficiais(processo);}
   }
   sb.auth.onAuthStateChange((_evento,sessao)=>{const usuario=sessao?.user?.id||null;if(usuarioSessao!==undefined&&usuario!==usuarioSessao){++geracaoCarregamento;processoPendente=null;prazoPendente=null;fechar("modal-dossie");}usuarioSessao=usuario;});
-  async function autenticar(){const {data:{session}}=await sb.auth.getSession();usuarioSessao=session?.user?.id||null;if(!session){location.replace("login.html?voltar=/processos");return false;}const {data:cliente}=await sb.from("clientes").select("status").eq("id",session.user.id).maybeSingle();if(!cliente||cliente.status!=="aprovado"){await sb.auth.signOut();location.replace("login.html?voltar=/processos");return false;}return true;}
+  // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba; com a marca deste
+  // usuário valendo, a tela não repete a mesma consulta (bootstrap_operacao também recusa cadastro não aprovado).
+  const aprovadoNestaAba=id=>{try{const m=JSON.parse(sessionStorage.getItem("lp_trava_aprovado")||"null");return !!m&&m.usuario===id&&Date.now()<m.ate;}catch(_){return false;}};
+  async function autenticar(){const {data:{session}}=await sb.auth.getSession();usuarioSessao=session?.user?.id||null;if(!session){location.replace("login.html?voltar=/processos");return false;}if(aprovadoNestaAba(session.user.id))return true;const {data:cliente}=await sb.from("clientes").select("status").eq("id",session.user.id).maybeSingle();if(!cliente||cliente.status!=="aprovado"){await sb.auth.signOut();location.replace("login.html?voltar=/processos");return false;}return true;}
   // Volta à tela (03/12, dono: "abre na hora com o último dado"): a última carga completa desta conta e empresa
   // (estado-tela.js) desenha na hora; a consulta de sempre roda atrás e só redesenha se algo mudou. Link com empresa,
   // processo ou prazo não usa o salvo: ele precisa do caminho normal para escolher a empresa certa.
@@ -311,19 +314,19 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     if(!ids.length){estado.processos=p.data||[];estado.documentos=d.data||[];estado.detalhesCarregados=true;renderizar();guardarFoto();abrirOrigemPendente();return;}
     // Etapas 7 e 8 da esteira: tabelas opcionais (SQL ainda não aplicado ou falha de leitura = sem sugestão/quadro, nunca erro).
     const opcional=async(tabela,filtro)=>{const r=await consultarPorProcessos(tabela,ids,"processo_id",true,filtro);return r.error?[]:r.data;};
-    const [pr,e,itens,ocorrencias,contratos,anexos]=await Promise.all([
+    const [pr,e,itens,ocorrencias,contratos,anexos,contratosPublicos,execucaoEventos,esteiraResultado]=await Promise.all([
       consultarPorProcessos("operacao_prazos_processo",ids,"vencimento"),
       consultarPorProcessos("operacao_empenhos",ids,"emitido_em",false),
       consultarPorProcessos("operacao_itens_resultado",ids,"identificador"),
       consultarPorProcessos("operacao_ocorrencias",ids,"ocorrido_em",false),
       consultarPorProcessos("operacao_contratos",ids,"criado_em",false),
       consultarPorProcessos("operacao_anexos_processo",ids,"criado_em",false),
+      opcional("operacao_contratos_publicos"),opcional("operacao_execucao_eventos"),opcional("operacao_esteira_tarefas",q=>q.eq("etapa","resultado")),
     ]);
     if(estado.empresaId!==empresaId||geracao!==geracaoCarregamento||usuario!==usuarioSessao)return;
     falha=[pr,e,itens,ocorrencias,contratos,anexos].find(x=>x.error);
     if(falha){if(doSalvo){aviso("Não foi possível atualizar o acompanhamento agora. Mostrando a última leitura.","erro");return;}estado.erroDetalhes=true;renderizar();if($("modal-dossie").classList.contains("aberto"))abrirDossie($("modal-dossie").dataset.processoId);aviso("Não foi possível carregar o acompanhamento: "+falha.error.message,"erro");return;}
-    [estado.contratosPublicos,estado.execucaoEventos,estado.esteiraResultado]=await Promise.all([opcional("operacao_contratos_publicos"),opcional("operacao_execucao_eventos"),opcional("operacao_esteira_tarefas",q=>q.eq("etapa","resultado"))]);
-    if(estado.empresaId!==empresaId||geracao!==geracaoCarregamento||usuario!==usuarioSessao)return;
+    estado.contratosPublicos=contratosPublicos;estado.execucaoEventos=execucaoEventos;estado.esteiraResultado=esteiraResultado;
     estado.processos=p.data||[];estado.documentos=d.data||[];
     estado.prazos=pr.data||[];estado.empenhos=e.data||[];
     estado.itens=itens.data||[];estado.ocorrencias=ocorrencias.data||[];estado.contratos=contratos.data||[];estado.anexos=anexos.data||[];

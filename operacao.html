@@ -238,8 +238,8 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     if (semEmpresa && !estado.convidouCadastro) { estado.convidouCadastro = true; document.querySelector('.aba[data-aba="identificacao"]').click(); }
   }
   // Plano da conta (meu_plano, supabase/planos_e_recursos.sql); sem o SQL aplicado, volta ao limite antigo.
-  async function carregarLimiteCnpjs() {
-    const plano = await sb.rpc("meu_plano");
+  async function carregarLimiteCnpjs(pronto) {
+    const plano = await (pronto || sb.rpc("meu_plano"));
     if (!plano.error && plano.data) {
       estado.plano = plano.data;
       estado.limiteCnpjs = plano.data.max_cnpjs === null ? null : Number(plano.data.max_cnpjs);
@@ -249,6 +249,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
       estado.limiteCnpjs = error ? undefined : data === null ? null : Number(data);
     }
     atualizarCotaEmpresas();
+    guardarFoto();
   }
   function mostrarPlano() {
     const p = estado.plano, el = $("plano-conta");
@@ -266,29 +267,68 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.replace("login.html?voltar=/operacao"); return false; }
     usuarioIdentificacao = session.user.id;
+    // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba; com a marca deste
+    // usuário valendo, a tela não repete a mesma consulta (bootstrap_operacao também recusa cadastro não aprovado).
+    try { const m = JSON.parse(sessionStorage.getItem("lp_trava_aprovado") || "null"); if (m && m.usuario === session.user.id && Date.now() < m.ate) return true; } catch (_) {}
     const { data: cliente } = await sb.from("clientes").select("status").eq("id", session.user.id).maybeSingle();
     if (!cliente || cliente.status !== "aprovado") { await sb.auth.signOut(); location.replace("login.html?voltar=/operacao"); return false; }
     return true;
   }
+  // Volta à tela (dono, 03/12 e 07/12: "abre na hora com o que eu vi da última vez"): a última carga desta conta e empresa
+  // (estado-tela.js) desenha na hora; as consultas de sempre rodam atrás e só redesenham o que mudou. Guarda só o que as
+  // listas mostram; observações, identificação, perfil (banco, CPF) e arquivos nunca ficam no navegador.
+  const CAMPOS_SALVOS = ["orgId", "empresaId", "empresas", "limiteCnpjs", "plano", "acessoEmpresaId", "acessoPapel", "agenda"];
+  const CAMPOS_DOC = ["id", "tipo", "titulo", "emissao", "vencimento", "orgao_emissor", "responsavel", "arquivo_nome", "arquivo_caminho"];
+  const CAMPOS_AGENDA = ["id", "titulo", "vencimento", "categoria", "responsavel", "empresa_id", "processo_id"];
+  const soCampos = (linhas, campos) => linhas.map(l => Object.fromEntries(campos.map(k => [k, l[k] ?? null])));
+  function guardarFoto() {
+    // Só guarda quando documentos e agenda já são desta empresa e vieram do banco.
+    if (estado.docsDe !== estado.empresaId || estado.agendaDe !== estado.empresaId) return;
+    window.EstadoTela?.guardarDados("operacao", { ...Object.fromEntries(CAMPOS_SALVOS.map(k => [k, estado[k]])), documentos: soCampos(estado.documentos, CAMPOS_DOC) });
+  }
+  function mostrarSalvo() {
+    // Link com empresa precisa do caminho normal para escolher a empresa certa.
+    if (new URLSearchParams(location.search).has("empresa")) return;
+    const d = window.EstadoTela?.lerDados("operacao")?.dado;
+    if (!d?.empresaId || !Array.isArray(d.empresas) || !Array.isArray(d.documentos) || !Array.isArray(d.agenda)) return;
+    Object.assign(estado, d); estado.agendaDe = d.empresaId;
+    aplicarAcesso(); desenharEmpresas(); $("empresa-atual").value = d.empresaId;
+    if (estado.plano) mostrarPlano();
+    atualizarCotaEmpresas(); atualizarBotaoEditarEmpresa();
+    desenharDocumentos(); renderizarAgenda();
+    // A linha guardada não tem todos os campos (observações): editar ou excluir só depois da conferência no banco.
+    $("lista-documentos").querySelectorAll(".btn-editar,.btn-excluir").forEach(b => { b.disabled = true; });
+  }
+  // Papel leitura: o banco recusa qualquer gravação (seguranca_operacao.sql); a tela esconde os botões que só dariam erro.
+  function aplicarAcesso() {
+    const leitura = estado.acessoPapel === "leitura";
+    document.body.classList.toggle("somente-leitura", leitura); $("aviso-leitura").hidden = !leitura;
+    if (estado.acessoEmpresaId) $("btn-nova-empresa").style.display = "none";
+  }
+  const consultarEmpresas = () => sb.from("operacao_empresas").select("id,razao_social,cnpj,responsavel").eq("organizacao_id", estado.orgId).eq("ativo", true).order("razao_social");
   async function iniciar() {
+    mostrarSalvo();
     if (!await autenticar()) return;
     const { data: orgId, error } = await sb.rpc("bootstrap_operacao");
     if (error) { aviso("Não foi possível abrir Minhas empresas e documentos agora. Recarregue a página em instantes; se continuar, fale com o suporte.", "erro"); return; }
     estado.orgId = orgId;
+    // Empresas e plano não dependem do acesso: saem junto com ele (antes eram três esperas em fila). O .then dispara o pedido.
+    const empresasProntas = consultarEmpresas().then(r => r), planoPronto = sb.rpc("meu_plano").then(r => r);
     const { data: acesso, error: erroAcesso } = await sb.rpc("meu_acesso_operacao");
     if (erroAcesso) { aviso("Não foi possível verificar seu acesso à empresa. Tente novamente.", "erro"); return; }
     estado.acessoEmpresaId = acesso?.empresa_id || null; estado.acessoPapel = acesso?.papel || null;
-    // Papel leitura: o banco recusa qualquer gravação (seguranca_operacao.sql); a tela esconde os botões que só dariam erro.
-    if (estado.acessoPapel === "leitura") { document.body.classList.add("somente-leitura"); $("aviso-leitura").hidden = false; }
-    if (estado.acessoEmpresaId) $("btn-nova-empresa").style.display = "none";
-    await carregarEmpresas();
-    if (!estado.acessoEmpresaId) await carregarLimiteCnpjs();
+    aplicarAcesso();
+    await carregarEmpresas(empresasProntas);
+    if (!estado.acessoEmpresaId) await carregarLimiteCnpjs(planoPronto);
   }
-  async function carregarEmpresas() {
-    const { data, error } = await sb.from("operacao_empresas").select("id,razao_social,cnpj,responsavel").eq("organizacao_id", estado.orgId).eq("ativo", true).order("razao_social");
+  function desenharEmpresas() {
+    $("empresa-atual").innerHTML = estado.empresas.map(e => `<option value="${e.id}">${esc(e.razao_social)}${e.cnpj ? ` · ${esc(String(e.cnpj).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5"))}` : ""}</option>`).join("");
+  }
+  async function carregarEmpresas(pronta) {
+    const { data, error } = await (pronta || consultarEmpresas());
     if (error) { aviso("Não foi possível carregar as empresas agora. Recarregue a página em instantes.", "erro"); return; }
     estado.empresas = data || []; const select = $("empresa-atual");
-    select.innerHTML = estado.empresas.map(e => `<option value="${e.id}">${esc(e.razao_social)}${e.cnpj ? ` · ${esc(String(e.cnpj).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5"))}` : ""}</option>`).join("");
+    desenharEmpresas();
     atualizarCotaEmpresas();
     let preferida = ""; try { preferida = localStorage.getItem("licitaplena_empresa_operacional_id") || ""; } catch (_) {}
     const empresaLink = contextoInicial ? OperacaoIdentificacao.empresaDoLink(location.search, estado.empresas) : undefined;
@@ -308,9 +348,15 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     // Trocou de empresa durante a leitura: a resposta antiga não entra (Editar/Excluir agiriam em documento da outra empresa).
     if (estado.empresaId !== empresaId) return false;
     if (error) { aviso("Não foi possível carregar os documentos agora. Clique em Atualizar em instantes.", "erro"); return false; }
-    estado.documentos = data || []; estado.pdfOrdem = estado.pdfOrdem.filter(id => estado.documentos.some(d => d.id === id && d.arquivo_caminho)); renderizarDocumentos(); renderizarSecoesSicaf(); atualizarPdfUnico([]); renderizarMetricas(); renderizarChecklist();
+    estado.documentos = data || []; estado.docsDe = empresaId; estado.pdfOrdem = estado.pdfOrdem.filter(id => estado.documentos.some(d => d.id === id && d.arquivo_caminho));
+    // Conferência ao fundo sem mudança na lista não mexe na tela: só libera Editar/Excluir, travados enquanto a lista era a guardada.
+    if (JSON.stringify(soCampos(estado.documentos, CAMPOS_DOC)) !== fotoDocs) desenharDocumentos();
+    else $("lista-documentos").querySelectorAll("button:disabled").forEach(b => { b.disabled = false; });
+    guardarFoto();
     return true;
   }
+  let fotoDocs = null, fotoAgenda = null;
+  function desenharDocumentos() { fotoDocs = JSON.stringify(soCampos(estado.documentos, CAMPOS_DOC)); renderizarDocumentos(); renderizarSecoesSicaf(); atualizarPdfUnico([]); renderizarMetricas(); renderizarChecklist(); }
   function renderizarDocumentos() {
     const alvo = $("lista-documentos"); if (!estado.documentos.length) { alvo.innerHTML = `<tr><td colspan="7" class="vazio">Nenhum documento cadastrado para esta empresa. Clique em &quot;+ Adicionar certidão ou documento&quot;.</td></tr>`; return; }
     alvo.innerHTML = estado.documentos.map(d => { const [classe, texto] = statusDoc(d); const ordem = estado.pdfOrdem.indexOf(d.id) + 1; return `<tr><td><label class="pdf-marca"><input type="checkbox" data-id="${esc(d.id)}" ${ordem ? "checked" : ""} ${d.arquivo_caminho ? "" : "disabled"} aria-label="Incluir ${esc(d.tipo)} no PDF único"><span class="pdf-ordem">${ordem || ""}</span></label></td><td><strong>${esc(d.tipo)}</strong>${d.titulo ? `<br><span class="nota">${esc(d.titulo)}</span>` : ""}</td><td>${isoData(d.emissao)}<br><span class="nota">Vence: ${isoData(d.vencimento)}</span></td><td>${esc(d.orgao_emissor || "—")}<br><span class="nota">${esc(d.responsavel || "Sem responsável")}</span></td><td><span class="tag ${classe}">${texto}</span></td><td>${d.arquivo_caminho ? `<button class="link btn-arquivo" data-caminho="${esc(d.arquivo_caminho)}">Abrir arquivo</button>` : "<span class=\"nota\">Sem arquivo</span>"}</td><td><button class="btn btn-editar" data-id="${d.id}">Editar</button> <button class="btn perigo btn-excluir" data-id="${d.id}">Excluir</button></td></tr>`; }).join("");
@@ -372,15 +418,23 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   function renderizarMetricas() { const docs = estado.documentos; const status = docs.map(statusDoc); const validos = status.filter(s => s[0] === "valido").length, proximos = status.filter(s => s[0] === "proximo").length, vencidos = status.filter(s => s[0] === "vencido").length; const essenciais = TIPOS_ESSENCIAIS.filter(t => docs.some(d => OperacaoSecoesSicaf.mesmoTipo(d.tipo, t) && statusDoc(d)[0] === "valido")); const pct = TIPOS_ESSENCIAIS.length ? Math.round(essenciais.length / TIPOS_ESSENCIAIS.length * 100) : 0; $("m-validos").textContent = validos; $("m-proximos").textContent = proximos; $("m-vencidos").textContent = vencidos; $("m-prontidao").textContent = `${pct}%`; }
   function renderizarChecklist() { const alvo = $("checklist"); alvo.innerHTML = TIPOS_ESSENCIAIS.map(t => { const d = docDaSecao(t); const [c, txt] = d ? statusDoc(d) : ["pendente", "Pendente"]; return `<p style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--borda);padding:9px 0;margin:0"><span>${esc(t)}</span><span class="tag ${c}">${txt}</span></p>`; }).join(""); }
   async function carregarAgenda() {
-    // Mesmos rótulos do seletor de categoria do formulário: o banco guarda o código ("impugnacao").
-    const CATEGORIAS_AGENDA = { sessao: "Sessão", esclarecimento: "Esclarecimento", impugnacao: "Impugnação", proposta: "Proposta", diligencia: "Diligência", recurso: "Recurso", entrega: "Entrega", vigencia: "Vigência", reajuste: "Reajuste", repactuacao: "Repactuação", renovacao: "Renovação", outro: "Outro" };
-    const agora = new Date();
     const empresaId = estado.empresaId;
     const { data, error } = await sb.from("operacao_agenda").select("*").eq("empresa_id", empresaId).is("concluido_em", null).order("vencimento").limit(100);
     if (estado.empresaId !== empresaId) return; // resposta atrasada da empresa anterior
+    // Falha com a agenda guardada desta mesma empresa na tela: fica a guardada.
+    if (error) { if (estado.agendaDe !== empresaId) { fotoAgenda = null; $("lista-agenda").innerHTML = `<p class="nota">Não foi possível carregar a agenda agora. Clique em Atualizar em instantes.</p>`; } return; }
+    estado.agenda = soCampos(data || [], CAMPOS_AGENDA); estado.agendaDe = empresaId;
+    renderizarAgenda(); guardarFoto();
+  }
+  function renderizarAgenda() {
+    const data = estado.agenda, foto = JSON.stringify(data);
+    if (foto === fotoAgenda) return; // conferência ao fundo sem mudança não mexe na tela
+    fotoAgenda = foto;
+    // Mesmos rótulos do seletor de categoria do formulário: o banco guarda o código ("impugnacao").
+    const CATEGORIAS_AGENDA = { sessao: "Sessão", esclarecimento: "Esclarecimento", impugnacao: "Impugnação", proposta: "Proposta", diligencia: "Diligência", recurso: "Recurso", entrega: "Entrega", vigencia: "Vigência", reajuste: "Reajuste", repactuacao: "Repactuação", renovacao: "Renovação", outro: "Outro" };
+    const agora = new Date();
     const alvo = $("lista-agenda");
-    if (error) { alvo.innerHTML = `<p class="nota">Não foi possível carregar a agenda agora. Clique em Atualizar em instantes.</p>`; return; }
-    if (!data?.length) { alvo.innerHTML = `<div class="vazio">Nenhum compromisso pendente cadastrado.</div>`; return; }
+    if (!data.length) { alvo.innerHTML = `<div class="vazio">Nenhum compromisso pendente cadastrado.</div>`; return; }
     const atrasados = data.filter(e => new Date(e.vencimento) < agora);
     const proximos = data.filter(e => new Date(e.vencimento) >= agora);
     const eventos = [...atrasados.slice(-6), ...proximos.slice(0, 6)];
@@ -546,7 +600,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   function exportar() { const linhas = [["Tipo","Título","Emissão","Vencimento","Órgão emissor","Responsável","Status","Observações"]]; estado.documentos.forEach(d => linhas.push([d.tipo,d.titulo || "",d.emissao || "",d.vencimento || "",d.orgao_emissor || "",d.responsavel || "",statusDoc(d)[1],d.observacoes || ""])); const csv = "\ufeff" + linhas.map(l => l.map(v => `"${String(v).replace(/\"/g, '\"\"')}"`).join(";")).join("\r\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"})); a.download = "documentos-licitaplena.csv"; a.click(); URL.revokeObjectURL(a.href); }
   $("empresa-atual").addEventListener("change", async e => { if (!podeDescartar()) { e.target.value = estado.empresaId; return; } estado.empresaId = e.target.value; await carregarDados(); }); $("btn-nova-empresa").onclick = $("btn-cadastrar-empresa").onclick = () => abrirModal("modal-empresa"); $("btn-novo-documento").onclick = $("btn-novo-documento-2").onclick = () => novoDocumento(); $("btn-novo-evento").onclick = () => abrirModal("modal-evento"); $("btn-atualizar").onclick = () => { if (podeDescartar()) carregarDados(); }; $("btn-pdf-unico").onclick = baixarPdfUnico; $("lista-documentos").addEventListener("change", e => { const id = e.target.closest(".pdf-marca input")?.dataset.id; if (!id) return; estado.pdfOrdem = estado.pdfOrdem.filter(x => x !== id); if (e.target.checked) estado.pdfOrdem.push(id); renderizarDocumentos(); atualizarPdfUnico(); }); $("btn-exportar").onclick = exportar; $("form-documento").addEventListener("submit", salvarDocumento); $("form-empresa").addEventListener("submit", salvarEmpresa); $("form-editar-empresa").addEventListener("submit", salvarEdicaoEmpresa); $("btn-editar-empresa").onclick = abrirEditarEmpresa; vigiarCnpj($("nova-empresa-cnpj"), $("nova-empresa-cnpj-msg"), false); vigiarCnpj($("editar-empresa-cnpj"), $("editar-empresa-cnpj-msg"), true); $("form-evento").addEventListener("submit", salvarEvento); $("doc-tipo").addEventListener("change", e => { $("campo-tipo-personalizado").style.display = e.target.value === "personalizado" ? "block" : "none"; });
   document.querySelectorAll("[data-fechar]").forEach(b => b.onclick = () => fecharModal(b.dataset.fechar)); document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => { if (e.target === m) fecharModal(m.id); })); document.querySelectorAll(".aba").forEach(b => b.onclick = () => { document.querySelectorAll(".aba").forEach(x => x.classList.remove("ativa")); document.querySelectorAll(".painel").forEach(x => x.classList.remove("ativo")); b.classList.add("ativa"); $("aba-" + b.dataset.aba).classList.add("ativo"); });
-  $("lista-documentos").addEventListener("click", async e => { const abrir = e.target.closest(".btn-arquivo"), excluir = e.target.closest(".btn-excluir"), editar = e.target.closest(".btn-editar"); if (editar) return novoDocumento(estado.documentos.find(x => x.id === editar.dataset.id)); if (abrir) return abrirArquivo(abrir.dataset.caminho); if (excluir && confirm("Excluir este documento? O arquivo privado associado continuará armazenado para evitar exclusão acidental.")) { const { error } = await sb.from("operacao_documentos").delete().eq("id", excluir.dataset.id); if (error) aviso("Não foi possível excluir: " + motivo(error), "erro"); else carregarDocumentos(); } });
+  $("lista-documentos").addEventListener("click", async e => { const abrir = e.target.closest(".btn-arquivo"), excluir = e.target.closest(".btn-excluir"), editar = e.target.closest(".btn-editar"); if ((editar || excluir) && estado.docsDe !== estado.empresaId) return; /* lista guardada não tem observações: só edita/exclui depois da conferência no banco */ if (editar) return novoDocumento(estado.documentos.find(x => x.id === editar.dataset.id)); if (abrir) return abrirArquivo(abrir.dataset.caminho); if (excluir && confirm("Excluir este documento? O arquivo privado associado continuará armazenado para evitar exclusão acidental.")) { const { error } = await sb.from("operacao_documentos").delete().eq("id", excluir.dataset.id); if (error) aviso("Não foi possível excluir: " + motivo(error), "erro"); else carregarDocumentos(); } });
   $("secoes-sicaf").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-sicaf-auto")) return atualizarSicafAutomatico(b);
     if (b.dataset.emitir) return emitirNoSite(SECOES_SICAF[b.dataset.emitir]);

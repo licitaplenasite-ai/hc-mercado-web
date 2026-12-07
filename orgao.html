@@ -118,7 +118,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 </main>
 </div>
 <script src="ficha-orgao.js?v=20261124c"></script>
-<script src="orgaos-navegacao.js?v=20261124a"></script>
+<script src="orgaos-navegacao.js?v=20261207a"></script>
 <script>
 (() => {
   'use strict';
@@ -172,9 +172,9 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       estado.orgId = base.dado.orgId; estado.podeEscrever = base.dado.podeEscrever; estado.empresas = new Map(base.dado.empresas);
       aberta = abrir();
     }
-    const usuario = await autenticar();
+    // Cadastro e organização saem juntos (antes em fila): bootstrap_operacao confere sozinha sessão e cadastro aprovado.
+    const [usuario, { data: orgId, error }] = await Promise.all([autenticar(), sb.rpc('bootstrap_operacao')]);
     if (!usuario) return;
-    const { data: orgId, error } = await sb.rpc('bootstrap_operacao');
     if (error) { if (!aberta) aviso('Não foi possível abrir a ficha agora. Recarregue a página em instantes; se continuar, fale com o suporte.', 'erro'); return; }
     const mudouOrg = estado.orgId !== orgId;
     estado.orgId = orgId;

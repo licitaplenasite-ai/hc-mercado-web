@@ -258,7 +258,9 @@
       const alvo = el('hoje-meu-dia'), M = global.LicitaMeuDia;
       if (!alvo || !M || !sessao) return false;
       M.renderizar({ doc, alvo, dados: { ...sessao, contextos: autorizados }, empresas: empresasAutorizadas(), filtro: filtroMeuDia,
-        aoFiltrar: (v) => { mudarVista(v); el('meu-dia-empresa')?.focus(); } });
+        // A empresa ativa faz parte da chave do salvo: guarda o catálogo também na empresa escolhida agora, para a
+        // próxima abertura do Hoje nela já vir desenhada.
+        aoFiltrar: (v) => { mudarVista(v); if (v && sessao) ET?.guardarDados('hoje:catalogo', semToken(sessao)); el('meu-dia-empresa')?.focus(); } });
       return true;
     }
     function renderizarAlertas() {
@@ -372,6 +374,18 @@
         novo.setAttribute('aria-label', 'Cadastrar novo processo em ' + e.rotulo);
         novo.dataset.novoEmpresa = e.empresaId;
         bloco.append(novo);
+        return bloco;
+      }));
+    }
+
+    // Primeira abertura (nada salvo para esta conta e empresa): a estrutura do Hoje aparece na hora, no lugar de uma
+    // tela vazia com "carregando". Só caixas cinzas, sem dado nenhum; qualquer desfecho da consulta as troca ou apaga.
+    function desenharEsqueleto() {
+      el('hoje-lista').replaceChildren(...[0, 1].map(() => {
+        const bloco = doc.createElement('article');
+        bloco.className = 'app-cartao hoje-empresa hoje-esqueleto';
+        bloco.setAttribute('aria-hidden', 'true');
+        bloco.append(doc.createElement('span'), doc.createElement('span'), doc.createElement('span'));
         return bloco;
       }));
     }
@@ -714,6 +728,7 @@
         mostrarCatalogo(salvo.dado);
       } else {
         limparSessaoVisivel();
+        desenharEsqueleto();
         setBusy(true);
         mostrar('carregando');
         aviso(MSG.carregando, 'carregando');
@@ -748,9 +763,12 @@
         return;
       }
       sessao = r.sessao;
-      ET?.guardarDados('hoje:catalogo', semToken(r.sessao));
       const link = CORE.lerLinkDireto(busca);
-      if (!aplicarCatalogo(link)) return;
+      const comEmpresa = aplicarCatalogo(link);
+      // Depois de aplicar: na primeira visita é ali que a empresa ativa (parte da chave do salvo) é escolhida. Guardado
+      // antes, ficava numa chave sem empresa e a segunda abertura ainda mostrava "carregando".
+      ET?.guardarDados('hoje:catalogo', semToken(r.sessao));
+      if (!comEmpresa) return;
       if (!link) return;
       if (processosDe(link.empresaId).some((a) => a.processoId === link.processoId)) return abrirProcesso(link.empresaId, link.processoId);
       aviso(MSG.processoNaoAutorizado, 'erro');

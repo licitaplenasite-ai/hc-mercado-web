@@ -1,3 +1,4 @@
+/* global Buffer, Response, Headers, atob, setTimeout */
 'use strict';
 // 24/11 (dono, falha grave): a calculadora de BDI abria sem login e era linkada pelo site público. Regras que este teste
 // garante: (1) toda tela do sistema carrega trava-sessao.js no <head>, depois do supabase-js e do supabase-config.js;
@@ -169,4 +170,117 @@ test('_headers: 308 do .html guardado 1 dia, estáticos com stale-while-revalida
   const bloco = (ext) => ['', `/*.${ext}`, '  ! Cache-Control', '  Cache-Control: public, max-age=14400, stale-while-revalidate=604800', ''].join('\n');
   for (const ext of ['js', 'css', 'svg']) assert.ok(h.includes(bloco(ext)), ext);
   assert.ok(h.indexOf('\n/cliente*') > h.indexOf('\n/*.svg'), '/cliente* depois dos estáticos (o no-store dele vence)');
+});
+
+// 07/12 (dono: "clicar no menu tem de abrir na hora"): status do cadastro, plano e vínculos guardados entre telas.
+// O que pode quebrar: guardado dizer "aprovado" com o servidor dizendo que não, valor de outra conta, recarga em laço.
+const jwt = (sub) => `Bearer h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
+const STATUS = 'https://x.supabase.co/rest/v1/clientes?select=status&id=eq.u1';
+const PLANO = 'https://x.supabase.co/rest/v1/rpc/meu_plano';
+function tela(sessao, servidor) {
+  const idas = [], recargas = [], raiz = { style: { visibility: '' } };
+  const ctx = {
+    location: { pathname: '/painel', search: '', hash: '', replace: () => {}, reload: () => recargas.push(1) },
+    localStorage: armazenamento({ 'sb-abc-auth-token': token('u1') }), sessionStorage: sessao,
+    document: { documentElement: raiz, currentScript: { dataset: {} }, head: null, addEventListener: () => {}, createElement: (tag) => ({ tag }) },
+    SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'y', Date, Response, Headers, atob, Promise, JSON,
+    supabase: { createClient: () => ({ auth: { getSession: () => new Promise(() => {}) } }) },
+    fetch: async (url, o = {}) => { idas.push(`${o.method || 'GET'} ${url}`); const r = servidor(url, o); return new Response(r.corpo, { status: r.status || 200, headers: { 'content-type': 'application/json' } }); },
+    addEventListener: () => {},
+  };
+  ctx.window = ctx;
+  vm.runInNewContext(fonteTrava, ctx);
+  const pedir = (url, sub = 'u1', extra = {}) => ctx.fetch(url, { headers: { Authorization: jwt(sub) }, ...extra });
+  return { ctx, idas, recargas, raiz, pedir };
+}
+const fundo = () => new Promise((r) => setTimeout(r, 5));
+const chavesConta = (s) => [...s.mapa.keys()].filter((k) => k.startsWith('lp_conta:'));
+
+test('guardado diz aprovado e o servidor diz que não: a tela seguinte apaga o guardado, se esconde e recarrega', async () => {
+  const sessao = armazenamento();
+  const a = tela(sessao, () => ({ corpo: '[{"status":"aprovado"}]' }));
+  assert.deepEqual(await (await a.pedir(STATUS)).json(), [{ status: 'aprovado' }]);
+  const b = tela(sessao, () => ({ corpo: '[{"status":"bloqueado"}]' }));
+  assert.deepEqual(await (await b.pedir(STATUS)).json(), [{ status: 'aprovado' }], 'na hora, o guardado');
+  await fundo();
+  assert.equal(b.idas.length, 1, 'conferiu no servidor ao fundo');
+  assert.equal(b.raiz.style.visibility, 'hidden');
+  assert.equal(b.recargas.length, 1);
+  assert.deepEqual(chavesConta(sessao), []);
+  // Depois da recarga não há guardado: quem decide é o servidor.
+  const c = tela(sessao, () => ({ corpo: '[{"status":"bloqueado"}]' }));
+  assert.deepEqual(await (await c.pedir(STATUS)).json(), [{ status: 'bloqueado' }]);
+});
+
+test('guardado de uma conta nunca responde a outra, e sem token de usuário nada é guardado', async () => {
+  const sessao = armazenamento();
+  await tela(sessao, () => ({ corpo: '[{"status":"aprovado"}]' })).pedir(STATUS);
+  const b = tela(sessao, () => ({ corpo: '[]' }));
+  assert.deepEqual(await (await b.pedir(STATUS, 'u2')).json(), []);
+  assert.equal(b.recargas.length, 0);
+  const c = tela(armazenamento(), () => ({ corpo: '[]' }));
+  await c.ctx.fetch(STATUS, { headers: { Authorization: 'Bearer sb_publishable_x' } });
+  assert.deepEqual(chavesConta(c.ctx.sessionStorage), []);
+});
+
+test('uma ida por tela: pedidos iguais dividem a mesma, e a tela seguinte responde na hora sem recarregar se nada mudou', async () => {
+  const sessao = armazenamento();
+  const a = tela(sessao, () => ({ corpo: '[{"status":"aprovado"}]' }));
+  const [r1, r2] = await Promise.all([a.pedir(STATUS), a.pedir(STATUS)]);
+  assert.equal(await r1.text(), await r2.text());
+  await a.pedir(STATUS);
+  assert.equal(a.idas.length, 1);
+  const b = tela(sessao, () => ({ corpo: '[{"status":"aprovado"}]' }));
+  await b.pedir(STATUS); await b.pedir(STATUS);
+  await fundo();
+  assert.equal(b.idas.length, 1);
+  assert.equal(b.recargas.length, 0);
+  assert.equal(b.raiz.style.visibility === 'hidden' && b.recargas.length > 0, false);
+});
+
+test('plano: contagem de uso diferente não recarrega; perder acesso recarrega; gravação apaga o plano guardado', async () => {
+  const sessao = armazenamento();
+  const corpo = (bloqueado, n) => JSON.stringify({ nome: 'Empresa', bloqueado, uso: { processos: n } });
+  const post = { method: 'POST', body: '{}' };
+  await tela(sessao, () => ({ corpo: corpo(false, 1) })).pedir(PLANO, 'u1', post);
+  const b = tela(sessao, () => ({ corpo: corpo(false, 2) }));
+  assert.equal((await (await b.pedir(PLANO, 'u1', post)).json()).uso.processos, 1);
+  await fundo();
+  assert.equal(b.recargas.length, 0);
+  const c = tela(sessao, () => ({ corpo: corpo(true, 2) }));
+  assert.equal((await (await c.pedir(PLANO, 'u1', post)).json()).bloqueado, false);
+  await fundo();
+  assert.equal(c.recargas.length, 1);
+  const d = tela(sessao, () => ({ corpo: corpo(false, 3) }));
+  await d.pedir(PLANO, 'u1', post);
+  assert.equal(chavesConta(sessao).length, 1);
+  await d.pedir('/api/criar-processo', 'u1', post);
+  assert.deepEqual(chavesConta(sessao), []);
+});
+
+test('token recusado ao fundo (aba parada) só apaga o guardado; duas mudanças seguidas desligam o atalho em vez de recarregar em laço', async () => {
+  const sessao = armazenamento();
+  await tela(sessao, () => ({ corpo: '[{"status":"aprovado"}]' })).pedir(STATUS);
+  const b = tela(sessao, () => ({ status: 401, corpo: '{"code":"PGRST301"}' }));
+  assert.equal((await b.pedir(STATUS)).status, 200);
+  await fundo();
+  assert.equal(b.recargas.length, 0);
+  assert.deepEqual(chavesConta(sessao), []);
+  let n = 0;
+  const instavel = () => ({ corpo: `[{"status":"aprovado","x":${n++}}]` });
+  for (let i = 0; i < 2; i++) { await tela(sessao, instavel).pedir(STATUS); const t = tela(sessao, instavel); await t.pedir(STATUS); await fundo(); assert.equal(t.recargas.length, 1); }
+  const depois = tela(sessao, instavel);
+  await depois.pedir(STATUS); await depois.pedir(STATUS);
+  assert.equal(depois.idas.length, 2, 'em pausa: toda leitura vai ao servidor');
+  assert.deepEqual(chavesConta(sessao), []);
+});
+
+test('fora das três leituras nada muda: outro select de clientes, contagem (Prefer) e gravações vão direto', async () => {
+  const t = tela(armazenamento(), () => ({ corpo: '[]' }));
+  const outro = 'https://x.supabase.co/rest/v1/clientes?select=status,boletim_filtro&id=eq.u1';
+  await t.pedir(outro); await t.pedir(outro);
+  await t.pedir(STATUS, 'u1', { headers: { Authorization: jwt('u1'), Prefer: 'count=exact' } });
+  await t.pedir(STATUS, 'u1', { method: 'PATCH', body: '{}' });
+  assert.equal(t.idas.length, 4);
+  assert.deepEqual(chavesConta(t.ctx.sessionStorage), []);
 });

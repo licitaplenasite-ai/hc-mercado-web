@@ -73,3 +73,12 @@ test("quadros.html carrega o módulo e o menu marca Quadros como ativo", () => {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
 });
+
+test("marcaAprovada: só vale a marca deste usuário e ainda dentro do prazo", () => {
+  const marca = JSON.stringify({ usuario: "u1", ate: 2000 });
+  assert.equal(Q.marcaAprovada(marca, "u1", 1000), true);
+  assert.equal(Q.marcaAprovada(marca, "u2", 1000), false, "outra conta no mesmo navegador consulta de novo");
+  assert.equal(Q.marcaAprovada(marca, "u1", 2000), false, "vencida");
+  assert.equal(Q.marcaAprovada(marca, "", 1000), false);
+  for (const ruim of [null, "", "{", "1", JSON.stringify({ usuario: "u1" })]) assert.equal(Q.marcaAprovada(ruim, "u1", 1000), false);
+});

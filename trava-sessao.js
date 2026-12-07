@@ -1,3 +1,108 @@
+/* Conferências da conta guardadas entre telas (07/12, dono: "clicar no menu tem de abrir na hora"). Medido no ar: toda
+   tela refazia em fila, antes de buscar o dado dela, clientes?select=status (a trava abaixo e de novo o portão da própria
+   tela), rpc/meu_plano e operacao_membros, ~0,3 s cada. Aqui a resposta dessas três leituras fica 10 min no
+   sessionStorage, presa ao id do usuário do token que fez o pedido: a tela seguinte recebe a resposta guardada na hora e
+   o pedido de verdade sai ao fundo, um só por tela (pedidos iguais em andamento dividem a mesma ida). Se o servidor
+   responder diferente (conta reprovada, plano vencido, vínculo retirado), apaga o guardado, esconde a tela e recarrega:
+   a recarga consulta o servidor e cada portão aplica o bloqueio de sempre.
+   Fica antes da trava porque o supabase-js guarda o fetch que existe quando o cliente é criado.
+   Isto é só o que aparece na tela: os dados continuam barrados no servidor (RLS e functions com login), que nunca lê
+   nada daqui. Chaves "lp_": Sair apaga (EstadoTela.limparTudo), e a trava apaga ao mandar para o login.
+   shortcut: no plano, "uso" (contagens do dia) pode vir de até 10 min atrás quando nada foi gravado nesta aba; gravação
+   em tabela, arquivo ou /api apaga o plano guardado. Se uma tela precisar da contagem exata, tirar meu_plano de regraDe. */
+(function () {
+  "use strict";
+  var buscar = window.fetch;
+  if (typeof buscar !== "function" || typeof SUPABASE_URL !== "string" || typeof Response !== "function") return;
+  var BASE = SUPABASE_URL + "/rest/v1/", PREFIXO = "lp_conta:", VALIDADE = 10 * 60 * 1000;
+  var andamento = {}, conferidas = {};
+  function regraDe(metodo, caminho, corpo) {
+    if (metodo === "POST") return caminho === "rpc/meu_plano" && corpo === "{}" ? "plano" : "";
+    if (metodo !== "GET") return "";
+    if (/^clientes\?/.test(caminho) && /[?&]select=status(&|$)/.test(caminho) && /[?&]id=eq\./.test(caminho)) return "status";
+    return /^operacao_membros\?/.test(caminho) ? "membros" : "";
+  }
+  function usuarioDe(autorizacao) {
+    try { return String(JSON.parse(atob(autorizacao.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""); } catch (e) { return ""; }
+  }
+  // O que conta para "mudou": no plano, tudo menos as contagens de uso (mudam a cada ação e não tiram acesso).
+  function essencial(regra, corpo) {
+    if (regra !== "plano") return corpo;
+    try { var p = JSON.parse(corpo); delete p.uso; return JSON.stringify(p); } catch (e) { return corpo; }
+  }
+  function apagar(regra) {
+    try {
+      for (var i = sessionStorage.length - 1; i >= 0; i--) {
+        var k = sessionStorage.key(i) || "";
+        if (k.indexOf(PREFIXO + regra) === 0) sessionStorage.removeItem(k);
+      }
+    } catch (e) { /* sem armazenamento: nada guardado */ }
+  }
+  function guardado(chave, usuario) {
+    try {
+      var g = JSON.parse(sessionStorage.getItem(chave) || "null"), idade = g ? Date.now() - g.em : -1;
+      return g && g.u === usuario && typeof g.b === "string" && idade >= 0 && idade < VALIDADE ? g : null;
+    } catch (e) { return null; }
+  }
+  function resposta(g) { return new Response(g.b, { status: g.s, headers: { "Content-Type": g.c } }); }
+  function pedir(chave, usuario, argumentos) {
+    var voo = chave + "|" + usuario; // pedido em voo é por conta: outra conta na mesma página nunca recebe a resposta desta
+    if (!andamento[voo]) {
+      andamento[voo] = buscar.apply(window, argumentos).then(function (r) {
+        return r.text().then(function (b) { return { u: usuario, em: Date.now(), s: r.status, c: r.headers.get("content-type") || "application/json", b: b }; });
+      }).then(function (g) {
+        delete andamento[voo];
+        if (g.s >= 200 && g.s < 300) { conferidas[chave] = Date.now(); try { sessionStorage.setItem(chave, JSON.stringify(g)); } catch (e) { /* segue sem guardar */ } }
+        return g;
+      }, function (erro) { delete andamento[voo]; throw erro; });
+    }
+    return andamento[voo];
+  }
+  // Recarga por mudança: 2 em 2 min quer dizer resposta que nunca repete; o atalho fica desligado por 10 min (as telas
+  // voltam a esperar o servidor) em vez de recarregar a cada clique do menu.
+  function recarregar() {
+    var agora = Date.now(), t = null;
+    try { t = JSON.parse(sessionStorage.getItem("lp_conta_troca") || "null"); } catch (e) { t = null; }
+    apagar("");
+    try { sessionStorage.setItem("lp_conta_troca", JSON.stringify(t && agora - t.em < 120000 ? { em: agora, pausa: agora + VALIDADE } : { em: agora })); } catch (e) { /* recarrega do mesmo jeito */ }
+    document.documentElement.style.visibility = "hidden";
+    location.reload();
+  }
+  function emPausa() {
+    try { var t = JSON.parse(sessionStorage.getItem("lp_conta_troca") || "null"); return Boolean(t && t.pausa > Date.now()); } catch (e) { return false; }
+  }
+  window.fetch = function (recurso, opcoes) {
+    var regra = "", chave = "", usuario = "";
+    try {
+      var url = typeof recurso === "string" ? recurso : "", metodo = String((opcoes && opcoes.method) || "GET").toUpperCase();
+      if (metodo !== "GET" && metodo !== "HEAD") {
+        // Gravação nesta aba: o guardado da tabela (e o uso do plano) deixa de valer.
+        if (url.indexOf(BASE + "clientes") === 0) apagar("status");
+        else if (url.indexOf(BASE + "operacao_membros") === 0) apagar("membros");
+        if (/\/rest\/v1\/(?!rpc\/)|\/storage\/v1\/object\/|\/api\//.test(url)) apagar("plano");
+      }
+      if (url.indexOf(BASE) === 0) {
+        var cabecalhos = new Headers((opcoes && opcoes.headers) || {});
+        regra = cabecalhos.get("Prefer") || cabecalhos.get("Range") ? "" : regraDe(metodo, url.slice(BASE.length), opcoes && opcoes.body);
+        usuario = regra ? usuarioDe(cabecalhos.get("Authorization") || "") : "";
+        chave = PREFIXO + regra + ":" + (cabecalhos.get("Accept") || "") + ":" + url;
+      }
+    } catch (e) { regra = ""; }
+    if (!regra || !usuario || emPausa()) return buscar.apply(this, arguments);
+    var g = guardado(chave, usuario);
+    if (!g) return pedir(chave, usuario, arguments).then(resposta);
+    if (!(Date.now() - conferidas[chave] < 30000)) {
+      conferidas[chave] = Date.now();
+      pedir(chave, usuario, arguments).then(function (novo) {
+        if (novo.s >= 200 && novo.s < 300) { if (essencial(regra, novo.b) !== essencial(regra, g.b)) recarregar(); return; }
+        // Token vencido com a aba parada (401) não é decisão de acesso: só deixa de valer o guardado; a sessão é da trava.
+        if (novo.s === 401 || novo.s === 403) try { sessionStorage.removeItem(chave); } catch (e) { /* segue */ }
+      }, function () { /* sem rede: a próxima tela confere de novo */ });
+    }
+    return Promise.resolve(resposta(g));
+  };
+})();
+
 /* Trava de sessão das telas do sistema (24/11/2026, auditoria de segurança).
    Por quê: cada tela interna checava o login só no fim da página, depois de desenhada; por um instante (ou para sempre,
    se o JS falhasse) a tela aparecia para quem não estava logado. O dono exige: nenhuma tela do sistema sem cadastro.
@@ -32,7 +137,12 @@
       document.addEventListener("DOMContentLoaded", function () { vigia.disconnect(); });
     }
   } catch (e) { /* sem armazenamento: cada página aplica o padrão */ }
-  function esquecer() { try { sessionStorage.removeItem(MARCA); } catch (e) { /* sem armazenamento */ } }
+  function esquecer() {
+    try {
+      sessionStorage.removeItem(MARCA);
+      for (var i = sessionStorage.length - 1; i >= 0; i--) if ((sessionStorage.key(i) || "").indexOf("lp_conta:") === 0) sessionStorage.removeItem(sessionStorage.key(i));
+    } catch (e) { /* sem armazenamento */ }
+  }
   // Com o #: o link do e-mail (painel.html?edicao=...#boletim) volta para o Boletim depois do login, não para a busca.
   // Dentro da casca (app.html) quem vai ao login é a aba inteira, voltando depois para a mesma tela dentro dela.
   var casca = null;

@@ -2,7 +2,7 @@
 // O REST fictício imita a RLS: cada token só enxerga linhas da própria organização.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { handler, situacaoCertidao, diasDoPrazo, diaBrasilia } = require("../contextos-operacao");
+const { handler, situacaoCertidao, diasDoPrazo, diaBrasilia, idDoToken } = require("../contextos-operacao");
 
 const U = "11111111-1111-4111-8111-111111111111";
 const ORG_A = "aaaaaaaa-0000-4000-8000-000000000001", ORG_B = "bbbbbbbb-0000-4000-8000-000000000001";
@@ -119,7 +119,58 @@ test("cadastro não aprovado recebe 403 sem catálogo", () => comFetch(async () 
   const chamadas = instalarFetch(b);
   const r = await handler(evento());
   assert.equal(r.statusCode, 403);
-  assert.equal(chamadas.some((c) => c.caminho.includes("operacao_")), false);
+  // Vínculos e empresas saem junto com o cadastro (velocidade), com o token do próprio usuário; o que importa é que
+  // nada disso chega na resposta e que a segunda ida (processos, documentos, prazos) nem acontece.
+  assert.deepEqual(JSON.parse(r.body), { erro: "Acesso não autorizado." });
+  assert.equal(chamadas.some((c) => /operacao_(processos|documentos|prazos_processo|agenda|contratos_publicos)/.test(c.caminho)), false);
+}));
+
+// Velocidade (07/12): eram 13 leituras em fila (5 s no ar). Com token JWT de verdade são duas idas ao Supabase.
+// Cada "ida" do REST fictício só responde depois que todas as leituras disparadas juntas já saíram.
+const jwt = (sub) => "Bearer x." + Buffer.from(JSON.stringify({ sub })).toString("base64url") + ".y";
+function contarIdas(b, dono = U) {
+  instalarFetch(b);
+  const rls = global.fetch;
+  const estado = { idas: 0, chamadas: 0 };
+  let fila = null;
+  global.fetch = (url, op = {}) => {
+    estado.chamadas++;
+    if (!fila) { fila = []; const minha = fila; globalThis.setImmediate(() => { fila = null; estado.idas++; minha.forEach((f) => f()); }); }
+    const aceito = op.headers.Authorization === jwt(dono);
+    return new Promise((ok) => fila.push(() => ok(rls(url, { ...op, headers: { ...op.headers, Authorization: aceito ? "Bearer TOKEN-U" : "Bearer OUTRO" } }))));
+  };
+  return estado;
+}
+
+test("velocidade: com token JWT o catálogo inteiro sai em duas idas ao Supabase, com o mesmo resultado", () => comFetch(async () => {
+  const b = banco();
+  b.operacao_membros[0].empresa_id = null;
+  const estado = contarIdas(b);
+  const r = await handler(evento({ authorization: jwt(U) }));
+  assert.equal(r.statusCode, 200);
+  const corpo = JSON.parse(r.body);
+  assert.deepEqual(corpo.empresas.map((e) => e.empresaId).sort(), [EMP_A, EMP_A2].sort(), "empresa de outra organização não entra");
+  assert.deepEqual(corpo.contextos.map((c) => c.processoId).sort(), [PROC_A, PROC_A2].sort());
+  assert.equal(estado.idas, 2);
+  assert.equal(idDoToken("Bearer TOKEN-U"), null);
+}));
+
+test("velocidade: id forjado no token não adianta nada; sessão inválida recebe 401 e id diferente do validado é ignorado", () => comFetch(async () => {
+  const OUTRO = "22222222-2222-4222-8222-222222222222";
+  // Token que o Supabase recusa: 401, sem catálogo.
+  contarIdas(banco(), OUTRO);
+  const recusado = await handler(evento({ authorization: jwt(U) }));
+  assert.equal(recusado.statusCode, 401);
+  assert.equal(JSON.parse(recusado.body).contextos, undefined);
+  // Token aceito cujo "sub" não é o usuário validado: as leituras adiantadas são descartadas e refeitas com o id validado.
+  instalarFetch(banco());
+  const rls = global.fetch;
+  const pedidos = [];
+  global.fetch = (url, op = {}) => { pedidos.push(String(url)); return rls(url, { ...op, headers: { ...op.headers, Authorization: "Bearer TOKEN-U" } }); };
+  const corpo = JSON.parse((await handler(evento({ authorization: jwt(OUTRO) }))).body);
+  assert.equal(corpo.userId, U);
+  assert.deepEqual(corpo.empresas.map((e) => e.empresaId), [EMP_A]);
+  assert.ok(pedidos.some((p) => p.includes(`clientes?id=eq.${U}`)), "cadastro conferido com o id validado");
 }));
 
 test("fonte no limite de linhas falha fechado (503), sem lista truncada; método errado é 405", () => comFetch(async () => {

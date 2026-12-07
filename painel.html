@@ -6433,6 +6433,7 @@
     // são ~17 idas ao servidor.
     const cacheOportunidadesSupabase = new Map();
     const CACHE_OPORTUNIDADES_TTL_MS = 5 * 60 * 1000; // mesmo TTL de CACHE_CONTRATOS_TTL_MS
+    const consultasOportunidadesEmAndamento = new Map();
 
     // Substitui data/oportunidades_abertas.json (nacional) e data/boletim/{UF}.json (por
     // estado) — ambos vinham de arquivos comitados a cada execução do robô, o que disparava
@@ -6446,7 +6447,13 @@
       if (entradaCache && (Date.now() - entradaCache.em) < CACHE_OPORTUNIDADES_TTL_MS) {
         return entradaCache.resultado;
       }
-      const resultado = await consultarOportunidadesSupabase(estados, recenciaBoletim);
+      // Duas telas pedindo a mesma base ao mesmo tempo (o cache acima só vale depois da resposta) dividem uma consulta só.
+      let emAndamento = consultasOportunidadesEmAndamento.get(chaveCache);
+      if (!emAndamento) {
+        emAndamento = consultarOportunidadesSupabase(estados, recenciaBoletim).finally(() => consultasOportunidadesEmAndamento.delete(chaveCache));
+        consultasOportunidadesEmAndamento.set(chaveCache, emAndamento);
+      }
+      const resultado = await emAndamento;
       // Só memoiza sucesso: cachear null/erro por 5 min prendia a sessão inteira num
       // "sem dados" mesmo que uma tentativa seguinte funcionasse (mesmo cuidado que
       // consultarContratosSupabase já toma retornando antes do .set() no caminho de erro).
@@ -6463,12 +6470,12 @@
         // mais curta que o pedido SEM ser a última — parar nesse caso truncaria em silêncio,
         // exatamente o bug que esta paginação existe pra evitar. Só para quando o servidor
         // devolve uma página vazia (fim real dos dados) ou ao bater o teto de segurança.
-        for (let inicio = 0; inicio < LIMITE_OPORTUNIDADES_SUPABASE;) {
+        const consultarPagina = (inicio, opcoes) => {
           const fim = Math.min(inicio + PAGINA_OPORTUNIDADES_SUPABASE, LIMITE_OPORTUNIDADES_SUPABASE) - 1;
           // Ordenar pela chave primária é o que deixa a paginação estável: sem ORDER BY o
           // Postgres não garante a mesma ordem entre páginas, e linhas poderiam repetir ou
           // sumir de uma .range() pra seguinte.
-          let query = window.__sbClient.from("oportunidades_abertas").select("dado").order("chave");
+          let query = window.__sbClient.from("oportunidades_abertas").select("dado", opcoes).order("chave");
           if (estados.length > 0) {
             query = query.in("uf", estados);
             if (recenciaBoletim) {
@@ -6479,7 +6486,11 @@
               query = query.or(`publicacao.gte.${cortePublicacaoIso},publicacao.is.null,encerramento.gte.${agoraIso},and(numero_controle_pncp.is.null,encerramento.is.null,publicacao.gte.${corteFontesIso})`);
             }
           }
-          const { data, error } = await query.range(inicio, fim);
+          return query.range(inicio, fim);
+        };
+        for (let inicio = 0; inicio < LIMITE_OPORTUNIDADES_SUPABASE;) {
+          // A 1ª página pede também o total: com ele, o resto vem de uma vez em vez de uma página esperar a outra.
+          const { data, error, count } = await consultarPagina(inicio, inicio === 0 ? { count: "exact" } : undefined);
           if (error) {
             console.error("[oportunidades_abertas] erro na consulta:", error);
             return null;
@@ -6487,6 +6498,20 @@
           const pagina = data || [];
           for (const linha of pagina) registros.push(linha.dado);
           if (pagina.length === 0) break;
+          // Só com a página cheia (servidor sem db-max-rows menor) os inícios das seguintes são conhecidos de antemão.
+          if (inicio === 0 && typeof count === "number" && pagina.length === PAGINA_OPORTUNIDADES_SUPABASE) {
+            const inicios = [];
+            for (let i = PAGINA_OPORTUNIDADES_SUPABASE; i < Math.min(count, LIMITE_OPORTUNIDADES_SUPABASE); i += PAGINA_OPORTUNIDADES_SUPABASE) inicios.push(i);
+            const respostas = await Promise.all(inicios.map((i) => consultarPagina(i)));
+            for (const resposta of respostas) {
+              if (resposta.error) {
+                console.error("[oportunidades_abertas] erro na consulta:", resposta.error);
+                return null;
+              }
+              for (const linha of resposta.data || []) registros.push(linha.dado);
+            }
+            break;
+          }
           inicio += pagina.length;
         }
         return { registros, limiteAtingido: registros.length >= LIMITE_OPORTUNIDADES_SUPABASE };
@@ -7904,6 +7929,14 @@
       // dependem da rede para ter conteúdo na tela.
       renderizarBoletimComCalendario(filtrarResultadosDoBoletim(cacheInicial.resultados), "");
       const quando = new Date(cacheInicial.salvoEm || Date.now());
+      // Voltou ao painel logo depois (de Processos, Órgãos...): a base lida nesta aba há poucos minutos basta, sem baixar
+      // tudo de novo a cada carga de página. "Atualizar boletim" continua buscando na hora.
+      const baseLida = window.EstadoTela?.ler("bol-base:" + chaveEdicao);
+      if (!atualizarAoVivo && cacheInicial.resultados.length && baseLida && Date.now() - baseLida.em < BOL_REVALIDACAO_MS) {
+        metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}`);
+        bolAtualizacao.emAndamento = false;
+        return;
+      }
       metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}; buscando editais novos`);
     } else {
       alvo.innerHTML = '<div class="carregando">Carregando a primeira edição do boletim...</div>';
@@ -7920,6 +7953,7 @@
       // enriquecidos e é independente da disponibilidade momentânea do PNCP.
       const cacheOportunidades = await carregarBaseDoRoboParaBoletim(ufs);
       if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
+      if (cacheOportunidades) window.EstadoTela?.guardar("bol-base:" + chaveEdicao, 1);
       if (!atualizarAoVivo) {
         const resultadosRobo = resultadosDoRoboParaBoletim(cacheOportunidades, ufs, palavras);
         const idsRobo = new Set(resultadosRobo.map((registro) => registro.numeroControlePNCP).filter(Boolean));
@@ -9575,13 +9609,8 @@
     }
   }
 
-  function renderizarConvenios(dados, uf, municipioFiltro, palavras) {
-    const alvo = document.getElementById("cv-resultado");
-    if (!dados) {
-      alvo.innerHTML = '<div class="aviso">A lista de convênios ainda não está disponível. Ela é atualizada todo dia; volte em breve.</div>';
-      return;
-    }
-
+  let cvBuscaSeq = 0;
+  function recortarConvenios(dados, uf, municipioFiltro, palavras) {
     let registros = dados.registros || [];
     if (uf) registros = registros.filter((r) => siglaUf(r.uf) === uf);
     if (municipioFiltro) {
@@ -9591,7 +9620,16 @@
     if (palavras.length > 0) {
       registros = registros.filter((r) => bateComSegmento(`${r.objeto} ${r.convenente}`, palavras));
     }
-    registros = [...registros].sort((a, b) => (b.dataPublicacao || "").localeCompare(a.dataPublicacao || ""));
+    return [...registros].sort((a, b) => (b.dataPublicacao || "").localeCompare(a.dataPublicacao || ""));
+  }
+  function renderizarConvenios(dados, uf, municipioFiltro, palavras) {
+    const alvo = document.getElementById("cv-resultado");
+    if (!dados) {
+      alvo.innerHTML = '<div class="aviso">A lista de convênios ainda não está disponível. Ela é atualizada todo dia; volte em breve.</div>';
+      return;
+    }
+
+    const registros = recortarConvenios(dados, uf, municipioFiltro, palavras);
 
     let html = `<div class="aviso" style="border-color:var(--aviso-neutro-borda);color:var(--aviso-neutro-texto);">Lista atualizada em ${escapeHtml(new Date(dados.atualizadoEm).toLocaleString("pt-BR"))} · convênios publicados de ${escapeHtml(dados.dataInicial || "-")} a ${escapeHtml(dados.dataFinal || "-")}.</div>`;
 
@@ -9669,14 +9707,29 @@
     const palavras = palavrasRaw ? palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean) : [];
     salvarFiltroConvenios(uf, document.getElementById("cv-municipio").value, palavrasRaw);
 
-    if (cacheConvenios === null) {
-      document.getElementById("cv-resultado").innerHTML = '<div class="carregando">Carregando convênios...</div>';
-      cacheConvenios = (await carregarBlobSupabase("convenios")) || false;
-    }
-    renderizarConvenios(cacheConvenios || null, uf, municipioFiltro, palavras);
+    // O recorte do último filtro fica guardado (estado-tela.js, por conta + empresa + filtro): abre na hora em outra
+    // carga de página e a lista do robô só é baixada de novo depois de 15 min, sem "Carregando" por cima.
+    const E = window.EstadoTela;
+    const nome = "convenios:" + JSON.stringify([uf, municipioFiltro.toLowerCase(), palavras]);
+    const vez = ++cvBuscaSeq;
+    // Recebe o recorte já filtrado; filtrar de novo com o mesmo filtro dá a mesma lista.
+    const mostrar = (dados) => { if (vez === cvBuscaSeq) renderizarConvenios(dados, uf, municipioFiltro, palavras); };
+    const buscar = async () => {
+      if (cacheConvenios === null) cacheConvenios = (await carregarBlobSupabase("convenios")) || false;
+      if (!cacheConvenios) return undefined;
+      const { atualizadoEm, dataInicial, dataFinal } = cacheConvenios;
+      return { atualizadoEm, dataInicial, dataFinal, registros: recortarConvenios(cacheConvenios, uf, municipioFiltro, palavras) };
+    };
+    if (cacheConvenios === null && !E?.lerDados(nome)) document.getElementById("cv-resultado").innerHTML = '<div class="carregando">Carregando convênios...</div>';
+    let dados;
+    if (E) dados = await E.mostrarEAtualizar(nome, buscar, mostrar, { validadeMs: E.VELHO_MS }).catch(() => undefined);
+    else { dados = await buscar().catch(() => undefined); if (dados) mostrar(dados); }
+    if (dados === undefined) mostrar(null);
   }
 
   document.querySelector('nav button[data-alvo="transparencia"]').addEventListener("click", async () => {
+    // Voltar à seção não redesenha a lista (fechava o convênio aberto); só a 1ª abertura e o botão Buscar consultam.
+    if (cvBuscaSeq) return;
     await restaurarConvenios();
     executarBuscaConvenios();
   });
@@ -9858,6 +9911,19 @@
     });
   }
   if (window.__clientePronto) window.__clientePronto.then(aplicarUfPadraoDoPerfil);
+  // Outra conta entrou neste navegador: os filtros e resultados sem dono na chave (hc_*) da conta anterior saem, e a
+  // página recarrega para nenhum deles ficar na tela. A mesma conta de volta mantém tudo.
+  if (window.__clientePronto) window.__clientePronto.then((cliente) => {
+    if (!cliente || !window.__clienteIdAtual) return;
+    try {
+      const anterior = localStorage.getItem("hc_dono_filtros");
+      localStorage.setItem("hc_dono_filtros", window.__clienteIdAtual);
+      if (!anterior || anterior === window.__clienteIdAtual) return;
+      const deOutraConta = Object.keys(localStorage).filter((k) => /^hc_(oportunidades_(filtro|resultado)|mercado_pesquisa|(empresa|convenios|raiox|precos)_filtro)$|^hc_boletim_resultado_/.test(k));
+      deOutraConta.forEach((k) => localStorage.removeItem(k));
+      if (deOutraConta.length) location.reload();
+    } catch (e) { /* sem armazenamento: não há o que limpar */ }
+  });
 
   document.querySelector('nav button[data-alvo="diagnostico"]').addEventListener("click", () => {
     if (!dgJaBuscado) restaurarDiagnostico();

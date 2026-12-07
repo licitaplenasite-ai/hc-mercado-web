@@ -142,7 +142,7 @@
   let abaAtual = 'pca';
   let carga = 0; // só a última consulta pinta a tela: resposta atrasada (carga inicial x busca do usuário) não sobrescreve
   const cache = new Map();
-  let ultimaChave = '';
+  const ET = window.EstadoTela;
 
   function aviso(texto, tipo) { const a = $('aviso'); a.textContent = texto || ''; a.className = texto ? `aviso ${tipo || 'info'}` : 'aviso'; }
   function filtros() {
@@ -157,42 +157,54 @@
     return cliente;
   }
 
+  function pintar(tipo, f, dados) {
+    const linhas = dados.linhas || [];
+    $('tabela-corpo').innerHTML = linhas.length ? corpoHtml(linhas) : `<tr><td colspan="6" class="vazio">${esc(mensagemVazio(tipo, f, dados.cobertura))}</td></tr>`;
+    const soEspec = linhas.filter((l) => l.so_especificacao).length;
+    $('contador').textContent = linhas.length
+      ? `${linhas.length}${dados.truncado ? '+ (mostrando os primeiros ' + dados.limite + '; refine o filtro)' : ''} resultado${linhas.length === 1 ? '' : 's'}${soEspec ? ` (${soEspec} só na especificação, recolhido${soEspec === 1 ? '' : 's'})` : ''} · coletado em ${diaBr(dados.coletadoEm)}`
+      : '';
+    $('cobertura-texto').textContent = textoCobertura(tipo, f.uf, dados.cobertura);
+    $('cobertura').innerHTML = coberturaHtml(tipo, dados.cobertura);
+    $('cobertura').hidden = !$('cobertura').innerHTML;
+    aviso('');
+  }
+
+  // Abre na hora com o último resultado deste usuário, desta empresa e deste filtro (estado-tela.js, lerDados) e confere
+  // ao fundo; só redesenha se mudou. Sem nada guardado para o filtro (busca nova), aí sim espera com "Carregando…".
   async function carregar(tipo) {
     abaAtual = tipo;
     const minha = ++carga;
     document.querySelectorAll('.aba').forEach((b) => { const ativa = b.dataset.aba === tipo; b.classList.toggle('ativa', ativa); b.setAttribute('aria-selected', ativa ? 'true' : 'false'); });
     $('tabela-cabecalho').innerHTML = cabecalhoHtml(tipo);
-    $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Carregando…</td></tr>';
     const f = filtros();
     const q = new URLSearchParams({ tipo, dias: f.dias });
     if (f.uf) q.set('uf', f.uf);
     if (f.palavras) q.set('palavras', f.palavras);
     if (f.catmat) q.set('catmat', f.catmat);
     const chave = q.toString();
-    ultimaChave = chave;
+    ET?.guardarDados('prospeccao:tela', { campos: f, aba: tipo });
+    // Nesta visita a mesma busca não é consultada de novo (voltar de aba). Guardado de outra visita: mostra e confere.
+    let mostrado = cache.get(chave) || null;
+    const fresco = !!mostrado;
+    if (!mostrado) { const g = ET?.lerDados('prospeccao:dados:' + tipo); if (g && g.dado.chave === chave) mostrado = g.dado.dados; }
+    if (mostrado) pintar(tipo, f, mostrado);
+    else $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Carregando…</td></tr>';
+    if (fresco) return;
     try {
-      let dados = cache.get(chave);
-      if (!dados) {
-        const { data: { session } } = await sb.auth.getSession();
-        if (!session?.access_token) throw new Error('Sessão expirada. Entre novamente.');
-        const r = await fetch(`/api/prospeccao?${chave}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
-        dados = await r.json();
-        if (!r.ok) throw new Error(dados.erro || 'Consulta indisponível.');
-        cache.set(chave, dados);
-      }
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session?.access_token) throw new Error('Sessão expirada. Entre novamente.');
+      const r = await fetch(`/api/prospeccao?${chave}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+      const dados = await r.json();
+      if (!r.ok) throw new Error(dados.erro || 'Consulta indisponível.');
+      cache.set(chave, dados);
+      // Um resultado guardado por aba (não por busca), e só as 100 primeiras linhas: o localStorage é dividido com o resto do site.
+      const paraGuardar = { ...dados, linhas: (dados.linhas || []).slice(0, 100) };
+      ET?.guardarDados('prospeccao:dados:' + tipo, { chave, dados: paraGuardar });
       if (minha !== carga) return;
-      const linhas = dados.linhas || [];
-      $('tabela-corpo').innerHTML = linhas.length ? corpoHtml(linhas) : `<tr><td colspan="6" class="vazio">${esc(mensagemVazio(tipo, f, dados.cobertura))}</td></tr>`;
-      const soEspec = linhas.filter((l) => l.so_especificacao).length;
-      $('contador').textContent = linhas.length
-        ? `${linhas.length}${dados.truncado ? '+ (mostrando os primeiros ' + dados.limite + '; refine o filtro)' : ''} resultado${linhas.length === 1 ? '' : 's'}${soEspec ? ` (${soEspec} só na especificação, recolhido${soEspec === 1 ? '' : 's'})` : ''} · coletado em ${diaBr(dados.coletadoEm)}`
-        : '';
-      $('cobertura-texto').textContent = textoCobertura(tipo, f.uf, dados.cobertura);
-      $('cobertura').innerHTML = coberturaHtml(tipo, dados.cobertura);
-      $('cobertura').hidden = !$('cobertura').innerHTML;
-      aviso('');
+      if (!mostrado || JSON.stringify(mostrado) !== JSON.stringify(dados)) pintar(tipo, f, dados);
     } catch (e) {
-      if (minha !== carga) return;
+      if (minha !== carga || mostrado) return; // com o guardado na tela, falha da conferência não apaga nada
       $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Não deu para consultar agora. Espere um instante e clique em Buscar de novo.</td></tr>';
       $('contador').textContent = '';
       $('cobertura-texto').textContent = '';
@@ -217,31 +229,28 @@
     try { localStorage.setItem('licitaplena_tema', claro ? 'claro' : 'escuro'); } catch { /* segue sem persistir */ }
   });
 
-  // Volta para a tela (24/11, dono: "trocar de tela tem que continuar do jeito que tá"): filtros, aba e resultado
-  // desta aba voltam na hora (estado-tela.js); passou de 15 min, consulta de novo como antes.
-  window.addEventListener('pagehide', () => {
-    if (!window.EstadoTela) return;
-    window.EstadoTela.guardar('prospeccao', { campos: filtros(), aba: abaAtual, chave: ultimaChave, dados: cache.get(ultimaChave) || null });
-  });
+  // Volta para a tela (24/11, dono: "trocar de tela tem que continuar do jeito que tá"; 07/12: "abre na hora com o que vi
+  // da última vez"): filtros e aba da última busca desta conta e empresa (carregar() guarda) voltam já preenchidos.
   function restaurarGuardado() {
-    const g = window.EstadoTela && window.EstadoTela.ler('prospeccao');
+    const g = ET?.lerDados('prospeccao:tela');
     const d = g && g.dado;
     if (!d || !d.campos) return false;
     $('f-uf').value = d.campos.uf || ''; $('f-palavras').value = d.campos.palavras || ''; $('f-catmat').value = d.campos.catmat || '';
     if (d.campos.dias) $('f-dias').value = d.campos.dias;
-    if (d.dados && !g.velho) cache.set(d.chave, d.dados);
     carregar(d.aba || 'pca');
     return true;
   }
 
   // Antes da conferência do login (que continua em segundo plano e manda ao login se reprovar): a tela volta na hora.
   const restaurado = restaurarGuardado();
+  // 1ª visita: o filtro da empresa já sai junto com a conferência do cadastro (antes vinha em fila, depois dela).
+  const filtroEmpresa = restaurado ? null : sb.from('boletim_filtros_empresa').select('filtro').limit(1).then((r) => r, () => ({}));
   autenticar().then(async (cliente) => {
     if (!cliente || restaurado) return;
     // O filtro do Boletim agora fica por empresa (boletim_filtros_empresa); o da conta é o formato antigo.
     let filtro = cliente.boletim_filtro;
     if (!filtro || !filtro.palavrasRaw) {
-      const { data } = await sb.from('boletim_filtros_empresa').select('filtro').limit(1);
+      const { data } = await filtroEmpresa;
       filtro = (data && data[0] && data[0].filtro) || filtro;
     }
     const estados = Array.isArray(cliente.estados_interesse) ? cliente.estados_interesse : [];

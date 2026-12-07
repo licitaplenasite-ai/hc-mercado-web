@@ -47,7 +47,7 @@
     const Doc = window.OrcObra.documento;
     const $ = g.$, esc = g.esc;
     let meta = null, ultimoTexto = null, orgId = null, empresas = [], empresaId = null;
-    let timer = null, salvando = false, deNovo = false, travado = false, pronto = false;
+    let timer = null, salvando = false, deNovo = false, travado = false, pronto = false, listaNaTela = null, listaDe = null;
 
     const lerMeta = () => { try { const m = JSON.parse(window.localStorage.getItem(CHAVE_META)); return m && typeof m === 'object' ? m : null; } catch { return null; } };
     const gravarMeta = () => { try { window.localStorage.setItem(CHAVE_META, JSON.stringify(meta)); } catch { /* sem espaço: a nuvem continua valendo */ } };
@@ -57,6 +57,7 @@
     // Antes de a tela devolver o rascunho: o que já está na nuvem não conta como mudança (não cria versão à toa).
     function preparar() {
       meta = lerMeta();
+      mostrarSalvo();
       const local = g.lerLocal();
       if (local && meta && meta.id && meta.pendente === false) ultimoTexto = semData(local);
     }
@@ -168,7 +169,18 @@
       const pedida = empresaId;
       const { data, error } = await g.sb.from('orcamento_obra_salvos').select('id,titulo,valor_global,atualizado_em').eq('empresa_id', pedida).order('atualizado_em', { ascending: false }).limit(200);
       if (pedida !== empresaId) return;
-      if (error) { $('nuvem-lista-wrap').hidden = true; estado(esc(mensagemErro(error).texto), 'erro'); return; }
+      // Falha com a lista guardada desta mesma empresa na tela: fica a guardada (estado-tela.js).
+      if (error) { if (listaDe !== pedida) { $('nuvem-lista-wrap').hidden = true; estado(esc(mensagemErro(error).texto), 'erro'); } return; }
+      // O "Carregando…" inicial ficava preso quando não havia orçamento aberto para conciliar (07/12).
+      if ($('nuvem-estado').textContent.startsWith('Carregando')) estado('');
+      window.EstadoTela?.guardarDados('orcamento-obra-lista', { empresas, empresaId: pedida, lista: data });
+      desenharLista(data, pedida);
+    }
+    // Só redesenha se a lista (ou o orçamento aberto) mudou: a conferência ao fundo não mexe na tela à toa.
+    function desenharLista(data, de) {
+      const foto = JSON.stringify([de, meta?.id || null, data]);
+      if (foto === listaNaTela) return;
+      listaNaTela = foto; listaDe = de;
       $('nuvem-vazia').hidden = Boolean(data.length);
       $('nuvem-lista-wrap').hidden = !data.length;
       $('nuvem-lista').innerHTML = data.map((o) => `<tr${o.id === meta?.id ? ' class="aberto"' : ''}><td data-rotulo="Orçamento" class="item">${esc(o.titulo)}${o.id === meta?.id ? '<small>aberto agora</small>' : ''}</td>`
@@ -178,16 +190,30 @@
         + `<button type="button" class="btn mini" data-nuvem-apagar="${esc(o.id)}" data-titulo="${esc(o.titulo)}">Apagar</button></span></td></tr>`).join('');
     }
 
+    // Última lista desta conta e empresa ativa (estado-tela.js): aparece na hora; a nuvem confere ao fundo em iniciar().
+    // Só o que a lista já mostra (título, valor, data); o orçamento em si nunca é guardado aqui.
+    function mostrarSalvo() {
+      const d = window.EstadoTela?.lerDados('orcamento-obra-lista')?.dado;
+      if (!d?.empresaId || !Array.isArray(d.lista) || !Array.isArray(d.empresas)) return;
+      empresas = d.empresas; empresaId = d.empresaId;
+      desenharEmpresas();
+      desenharLista(d.lista, d.empresaId);
+      estado('');
+    }
+    function desenharEmpresas() {
+      const fmt = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+      $('nuvem-empresa').innerHTML = empresas.map((e) => `<option value="${esc(e.id)}">${esc(e.razao_social)}${e.cnpj ? ` · ${esc(fmt(e.cnpj))}` : ''}</option>`).join('');
+      $('nuvem-empresa').value = empresaId || '';
+      $('nuvem-empresa-campo').hidden = !empresas.length;
+    }
+
     async function carregarEmpresas() {
       const { data, error } = await g.sb.from('operacao_empresas').select('id,razao_social,cnpj').eq('organizacao_id', orgId).eq('ativo', true).order('razao_social');
       if (error) { estado('Não foi possível carregar as suas empresas agora. O orçamento fica neste navegador.', 'erro'); return; }
       empresas = data || [];
-      const fmt = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
-      $('nuvem-empresa').innerHTML = empresas.map((e) => `<option value="${esc(e.id)}">${esc(e.razao_social)}${e.cnpj ? ` · ${esc(fmt(e.cnpj))}` : ''}</option>`).join('');
       let preferida = ''; try { preferida = window.localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { /* usa a primeira */ }
       empresaId = empresas.some((e) => e.id === meta?.empresaId) ? meta.empresaId : empresas.some((e) => e.id === preferida) ? preferida : empresas[0]?.id || null;
-      $('nuvem-empresa').value = empresaId || '';
-      $('nuvem-empresa-campo').hidden = !empresas.length;
+      desenharEmpresas();
     }
 
     // Depois do login e do rascunho do navegador já na tela.
@@ -209,10 +235,11 @@
       orgId = org;
       await carregarEmpresas();
       if (!empresas.length) estado('Para salvar na nuvem, cadastre a sua empresa em <a href="operacao.html">Minhas empresas e documentos</a>. Enquanto isso, o orçamento fica só neste navegador.', 'aviso');
+      const lista = carregarLista(); // não depende da conciliação: sai junto
       await conciliar();
       pronto = true;
       if (meta?.pendente && !travado) agendar(0);
-      await carregarLista();
+      await lista;
     }
 
     async function conciliar() {

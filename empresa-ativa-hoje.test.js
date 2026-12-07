@@ -52,8 +52,9 @@ const CATALOGO = {
   sancoes: [{ empresaId: RAIMON, texto: 'Sanção Raimon', cadastro: 'CEIS' }],
 };
 
-function criar(storage, kit = { status: 403, corpo: {} }) {
+function criar(storage, kit = { status: 403, corpo: {} }, estadoTela = null) {
   const g = carregar();
+  if (estadoTela) g.EstadoTela = estadoTela;
   const dom = criarDom();
   const vistas = [];
   const fetch = async (url) => {
@@ -143,4 +144,21 @@ test('página sem o seletor do Meu dia (harness QA) não prende a vista numa emp
     fetch: async (url) => ({ ok: true, status: 200, json: async () => (url === '/qa/session' ? CATALOGO : {}) }), kit: {}, identificacao: {} });
   await ctrl.entrar('x', 'y');
   assert.deepEqual(botoes(dom.getElementById('hoje-lista')).sort(), [HCM, TENDENCIA, RAIMON].sort());
+});
+
+// Abrir na hora (07/12): a chave do salvo leva a empresa ativa, então o catálogo tem de ser guardado depois de ela ser
+// escolhida; e sem nada salvo a tela mostra a estrutura (caixas cinzas, sem dado), não uma área vazia.
+test('primeira abertura: esqueleto enquanto consulta, e o catálogo é guardado já com a empresa ativa escolhida', async () => {
+  const storage = memoria();
+  const guardados = [];
+  const t = criar(storage, undefined, { lerDados: () => null, guardarDados: (nome, dado) => guardados.push({ nome, empresa: storage.getItem(CHAVE), dado }) });
+  const abrindo = t.ctrl.iniciar();
+  const caixas = t.el('hoje-lista').filhos;
+  assert.equal(caixas.length, 2);
+  assert.ok(caixas.every((c) => /hoje-esqueleto/.test(c.className) && c.attrs['aria-hidden'] === 'true'));
+  assert.deepEqual(textos(t.el('hoje-lista')), [], 'esqueleto não mostra dado nenhum');
+  await abrindo;
+  assert.deepEqual(botoes(t.el('hoje-lista')), [HCM], 'o esqueleto dá lugar aos cartões');
+  assert.deepEqual(guardados.map((g) => [g.nome, g.empresa]), [['hoje:catalogo', HCM]]);
+  assert.equal('accessToken' in guardados[0].dado, false, 'o token nunca vai para o salvo');
 });

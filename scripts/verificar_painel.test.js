@@ -315,6 +315,35 @@ test("cache separa UFs e recência sem esconder oportunidades antigas no Radar",
   assert.equal(JSON.stringify(boletim.registros.map((r) => r.id)), '["sp-recente"]');
 });
 
+test("com o total da 1ª página, as páginas seguintes saem juntas e sem a consulta vazia do fim", async () => {
+  const total = 2300;
+  const pedidos = [];
+  let emVoo = 0, maiorEmVoo = 0;
+  const contexto = contextoOportunidadesSupabase(async ({ inicio, fim }) => {
+    pedidos.push([inicio, fim]);
+    maiorEmVoo = Math.max(maiorEmVoo, ++emVoo);
+    await new Promise((ok) => setTimeout(ok, 5));
+    emVoo--;
+    return { data: Array.from({ length: Math.max(0, Math.min(fim + 1, total) - inicio) }, (_, i) => ({ dado: { id: inicio + i } })), error: null, count: total };
+  });
+  const resultado = await contexto.consultarOportunidadesSupabase(["AM"]);
+  assert.equal(resultado.registros.length, total);
+  assert.equal(resultado.registros.at(-1).id, total - 1);
+  assert.equal(JSON.stringify(pedidos), "[[0,999],[1000,1999],[2000,2999]]");
+  assert.equal(maiorEmVoo, 2);
+});
+
+test("duas telas pedindo a mesma base ao mesmo tempo dividem uma consulta só", async () => {
+  let consultas = 0;
+  const contexto = contextoOportunidadesSupabase(({ inicio }) => {
+    consultas++;
+    return { data: inicio ? [] : [{ dado: { id: 1 } }], error: null };
+  });
+  const [a, b] = await Promise.all([contexto.carregarOportunidadesSupabase(["AM"]), contexto.carregarOportunidadesSupabase(["AM"])]);
+  assert.equal(a, b);
+  assert.equal(consultas, 2); // a página com dados e a vazia que encerra, uma vez só
+});
+
 function contextoConsumidoresOportunidades(responder) {
   const vm = require("node:vm");
   const fs = require("node:fs");

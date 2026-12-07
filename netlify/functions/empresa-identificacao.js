@@ -26,15 +26,17 @@ async function urlLogo(c,perfil){
 }
 const ACOES_PERFIL={
  async lerPerfil(body,c){
-  const papel=await papelNaEmpresa(c);if(papel==='leitura')falhar('Seu papel não permite ver os dados do perfil.',403);
+  // Papel e leituras saem juntos (a RLS já devolve 0 linhas ao papel leitura); o papel é conferido antes de usar qualquer linha.
   const filtro=`empresa_id=eq.${c.empresa.id}&organizacao_id=eq.${c.empresa.organizacao_id}`;
-  const [perfis,premissas]=await comTabelaPerfil(Promise.all([c.rest(`operacao_perfil_empresa?${filtro}&select=${COLUNAS_PERFIL}`),c.rest(`operacao_premissas_empresa?${filtro}&select=${COLUNAS_PREMISSA}&order=segmento,uf`)]));
+  const leituras=comTabelaPerfil(Promise.all([c.rest(`operacao_perfil_empresa?${filtro}&select=${COLUNAS_PERFIL}`),c.rest(`operacao_premissas_empresa?${filtro}&select=${COLUNAS_PREMISSA}&order=segmento,uf`)]));leituras.catch(()=>{});
+  const papel=await papelNaEmpresa(c);if(papel==='leitura')falhar('Seu papel não permite ver os dados do perfil.',403);
+  const [perfis,premissas]=await leituras;
   const perfil=perfis[0]||null;
   // UF da sede vazia: sugere a do endereço já confirmado na identificação (a tela pré-preenche, o usuário salva).
   const identificada=(c.identificacoes||[]).find(i=>!i.invalidado_em);
   const ufSedeSugerida=perfil?.uf_sede?null:ufDoEndereco(identificada?.dados_confirmados?.endereco);
-  const cpf=perfil?await lerCpfRepresentante(c.empresa):null;
-  return {papel,perfil:perfilPublicoEmpresa(perfil,body.mostrarCpf===true&&papel==='gestor',cpf),premissas,logoUrl:await urlLogo(c,perfil),ufSedeSugerida};
+  const [cpf,logoUrl]=await Promise.all([perfil?lerCpfRepresentante(c.empresa):null,urlLogo(c,perfil)]);
+  return {papel,perfil:perfilPublicoEmpresa(perfil,body.mostrarCpf===true&&papel==='gestor',cpf),premissas,logoUrl,ufSedeSugerida};
  },
  async salvarPerfil(body,c){
   if(await papelNaEmpresa(c)==='leitura')falhar('Seu papel não permite alterar o perfil.',403);

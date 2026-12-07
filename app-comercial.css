@@ -58,6 +58,13 @@ button:disabled{opacity:.55;cursor:not-allowed}
 /* Painel Hoje: só empresas/processos autorizados nesta sessão. Sem métricas, datas ou prazos. Só tokens do DS. */
 .hoje-lista{display:grid;gap:var(--space-16);margin-top:var(--space-16)}
 .hoje-empresa h2{font:var(--text-section);color:var(--text-primary);margin:0 0 var(--space-8)}
+/* Esqueleto do Hoje na primeira abertura (sem dado salvo): a mesma caixa do cartão, com linhas cinzas no lugar do texto. */
+.hoje-esqueleto span{display:block;height:14px;margin-top:var(--space-12);border-radius:var(--radius-control);background:var(--surface-sunken);animation:hoje-esqueleto 1.1s ease-in-out infinite alternate}
+.hoje-esqueleto span:first-child{width:45%;height:22px;margin-top:0}
+.hoje-esqueleto span:nth-child(2){width:90%}
+.hoje-esqueleto span:nth-child(3){width:65%}
+@keyframes hoje-esqueleto{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.hoje-esqueleto span{animation:none}}
 .hoje-empresa ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-12)}
 .hoje-empresa li{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:center;justify-content:space-between;min-width:0}
 .hoje-empresa li p{margin:0;font:var(--text-body);color:var(--text-primary);overflow-wrap:anywhere;min-width:0}

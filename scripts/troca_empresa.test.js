@@ -76,7 +76,9 @@ test("operação: documentos lidos para a empresa anterior não entram na tela d
   const consulta = { select() { return this; }, eq(_coluna, id) { pedida = id; return this; }, order() { return new Promise((r) => { soltar = r; }); } };
   const nada = () => {};
   const ctx = { estado: { empresaId: "emp-a", documentos: [{ id: "doc-b" }], pdfOrdem: [] }, sb: { from: () => consulta }, aviso: nada,
-    renderizarDocumentos: nada, renderizarSecoesSicaf: nada, atualizarPdfUnico: nada, renderizarMetricas: nada, renderizarChecklist: nada };
+    renderizarDocumentos: nada, renderizarSecoesSicaf: nada, atualizarPdfUnico: nada, renderizarMetricas: nada, renderizarChecklist: nada,
+    // tela guardada (estado-tela.js): a lista só redesenha se mudou e a carga boa vai para o guardado
+    soCampos: (linhas) => linhas, CAMPOS_DOC: [], fotoDocs: null, desenharDocumentos: nada, guardarFoto: nada };
   vm.runInNewContext(`${fonte}\nthis.carregar = carregarDocumentos;`, ctx);
   const atrasada = ctx.carregar();
   ctx.estado.empresaId = "emp-b"; // trocou de empresa antes de a resposta chegar

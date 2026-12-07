@@ -267,12 +267,21 @@
     const blocoLista = (itens, vazio) => (itens.length
       ? `<ul class="on-mini">${itens.map((o) => `<li><a href="${esc(F.linkFicha({ cnpj: o.cnpj, nome: o.nome }))}">${esc(o.nome)}</a><small>${esc([[o.municipio, o.uf].filter(Boolean).join('/'), o.abertas ? plural(o.abertas, 'licitação aberta', 'licitações abertas') : '', o.contratos ? plural(o.contratos, 'contrato', 'contratos') : ''].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>`
       : `<p class="nota">${vazio}</p>`);
+    // Blocos de início: abrem na hora com os da última visita desta conta e empresa (estado-tela.js) e são conferidos ao
+    // fundo; vistos há menos de 5 min, nem consulta (07/12: eram 3 listar_orgaos + processos a cada abertura, e nada
+    // aparecia até a mais lenta responder). Sem nada guardado, os estados já aparecem e as listas avisam
+    // "Carregando…".
+    const INICIO_FRESCO_MS = 5 * 60 * 1000;
     let inicioPronto = null;
     async function inicio() {
       if (inicioPronto) return inicioPronto;
       inicioPronto = (async () => {
         const ufs = estado.ufs;
         const meus = ufs.join(',');
+        const nomeSalvo = 'orgaos:inicio:' + meus;
+        const salvo = window.EstadoTela?.lerDados(nomeSalvo);
+        desenharInicio(ufs, salvo ? salvo.dado : null);
+        if (salvo && Date.now() - salvo.em < INICIO_FRESCO_MS) return;
         const pedir = (p) => sb.rpc('listar_orgaos', { p_uf: null, p_municipio: null, p_tipo: null, p_esfera: null, p_so_abertas: false, p_ordem: 'abertas', p_limite: 6, p_offset: 0, p_termo: null, p_agrupar: false, ...p });
         const [noEstado, noBrasil, prefeituras, processos] = await Promise.all([
           ufs.length ? pedir({ p_uf: meus, p_so_abertas: true }) : null,
@@ -281,23 +290,35 @@
           sb.from('operacao_processos').select('origem_externa_id,orgao,status,situacao_resultado').eq('organizacao_id', ctx.orgId).limit(1000),
         ]);
         const falhou = [noEstado, noBrasil, prefeituras].find((r) => r?.error);
-        const nomeUfs = ufs.map((u) => UF_NOME[u]).join(', ');
-        const disputados = processos.error ? null : orgaosDisputados(processos.data, F.normalizarNome).slice(0, 8);
-        const acomp = ctx.acompanhados;
-        $('on-inicio').innerHTML = `
+        const d = { falha: falhou ? (falhou.error.code === 'PGRST202' ? 'banco' : 'rede') : '', noEstado: noEstado?.data?.itens || [], noBrasil: noBrasil?.data?.itens || [],
+          prefeituras: prefeituras?.data?.itens || [], disputados: processos.error ? null : orgaosDisputados(processos.data, F.normalizarNome).slice(0, 8) };
+        const inteiro = !d.falha && d.disputados;
+        if (inteiro) window.EstadoTela?.guardarDados(nomeSalvo, d);
+        if (salvo && (!inteiro || JSON.stringify(salvo.dado) === JSON.stringify(d))) return; // falhou ou nada mudou: fica o que está na tela
+        if (estado.ufs === ufs) desenharInicio(ufs, d);
+      })();
+      return inicioPronto;
+    }
+    // d = null: ainda sem dados (1ª visita): estados e títulos já aparecem, as listas dizem "Carregando…".
+    function desenharInicio(ufs, d) {
+      const nomeUfs = ufs.map((u) => UF_NOME[u]).join(', ');
+      const acomp = ctx.acompanhados;
+      const lista = (itens, vazio) => (d ? blocoLista(itens, vazio) : '<p class="nota" aria-busy="true">Carregando…</p>');
+      const disputados = d ? d.disputados : [];
+      $('on-inicio').innerHTML = `
           <section class="fo-secao on-estados" aria-labelledby="on-h-estados"><h2 id="on-h-estados">Escolha um estado para ver a relação de órgãos</h2>
             <p class="nota">Prefeituras, câmaras, governo do estado, tribunais, universidades, quartéis, hospitais e mais, agrupados por tipo. Não precisa saber o nome, o CNPJ nem a UASG.</p>
             <div class="on-ufs">${Object.keys(UF_NOME).sort().map((u) => `<button type="button" class="on-uf${ufs.includes(u) ? ' meu' : ''}" data-on-uf="${u}" title="${esc(UF_NOME[u])}" aria-label="Órgãos de ${esc(UF_NOME[u])}${ufs.includes(u) ? ' (seu estado de interesse)' : ''}">${u}</button>`).join('')}</div>
             ${ufs.length ? `<p class="nota on-legenda"><span class="on-uf meu" aria-hidden="true">UF</span> seus estados de interesse no cadastro</p>` : ''}</section>
-          ${falhou ? `<p class="aviso ${falhou.error.code === 'PGRST202' ? 'info' : 'erro'}" style="display:block">${falhou.error.code === 'PGRST202' ? 'A relação de órgãos por estado fica disponível depois da atualização do banco.' : 'Parte das listas não respondeu agora. Recarregue a página em instantes.'}</p>` : ''}
+          ${d?.falha ? `<p class="aviso ${d.falha === 'banco' ? 'info' : 'erro'}" style="display:block">${d.falha === 'banco' ? 'A relação de órgãos por estado fica disponível depois da atualização do banco.' : 'Parte das listas não respondeu agora. Recarregue a página em instantes.'}</p>` : ''}
           <div class="on-blocos">
             <section class="fo-secao on-bloco destaque" aria-labelledby="on-h-abertas"><h2 id="on-h-abertas">Órgãos com mais licitações abertas agora</h2>
-              ${ufs.length ? `<h3>${ufs.length === 1 ? 'No seu estado' : 'Nos seus estados'} (${esc(ufs.join(', '))})</h3>${blocoLista(noEstado?.data?.itens || [], `Nenhum órgão de ${esc(nomeUfs)} com licitação aberta nos dados coletados agora.`)}
+              ${ufs.length ? `<h3>${ufs.length === 1 ? 'No seu estado' : 'Nos seus estados'} (${esc(ufs.join(', '))})</h3>${lista(d?.noEstado, `Nenhum órgão de ${esc(nomeUfs)} com licitação aberta nos dados coletados agora.`)}
                 <button type="button" class="on-link" data-on-uf="${ufs[0]}" data-on-abertas="1">Ver todos com licitação aberta em ${esc(UF_NOME[ufs[0]])}</button>` : ''}
-              <h3>No Brasil</h3>${blocoLista(noBrasil?.data?.itens || [], 'Nenhuma licitação aberta nos dados coletados agora.')}
+              <h3>No Brasil</h3>${lista(d?.noBrasil, 'Nenhuma licitação aberta nos dados coletados agora.')}
               ${ufs.length ? '' : '<p class="nota">Dica: informe seus estados de interesse no seu cadastro para ver aqui os órgãos do seu estado.</p>'}</section>
             <section class="fo-secao on-bloco" aria-labelledby="on-h-pref"><h2 id="on-h-pref">${ufs.length === 1 ? 'Prefeituras do seu estado' : 'Prefeituras dos seus estados'}</h2>
-              ${ufs.length ? `${blocoLista(prefeituras?.data?.itens || [], 'As prefeituras aparecem aqui assim que o estado delas for identificado no cadastro do PNCP.')}
+              ${ufs.length ? `${lista(d?.prefeituras, 'As prefeituras aparecem aqui assim que o estado delas for identificado no cadastro do PNCP.')}
                 <p class="on-links">${ufs.map((u) => `<button type="button" class="on-link" data-on-uf="${u}" data-on-tipo="prefeitura">Ver todas as prefeituras: ${esc(UF_NOME[u])}</button>`).join('')}</p>`
                 : '<p class="nota">Escolha um estado acima para ver todas as prefeituras dele.</p>'}</section>
             <section class="fo-secao on-bloco" aria-labelledby="on-h-acomp"><h2 id="on-h-acomp">Órgãos que você acompanha</h2>
@@ -307,19 +328,34 @@
             <section class="fo-secao on-bloco" aria-labelledby="on-h-disp"><h2 id="on-h-disp">Órgãos com que você já disputou</h2>
               ${disputados == null ? '<p class="nota">Não foi possível ler os seus processos agora.</p>' : disputados.length
                 ? `<ul class="on-mini">${disputados.map((o) => `<li><a href="${esc(F.linkFicha({ cnpj: o.cnpj, nome: o.nome }))}">${esc(o.nome || F.formatarCnpj(o.cnpj))}</a><small>${esc(plural(o.disputas, 'disputa', 'disputas') + (o.ganhou ? ' · ' + plural(o.ganhou, 'ganha', 'ganhas') : ''))}</small></li>`).join('')}</ul>`
-                : '<p class="nota">Quando você colocar uma licitação no Funil, o órgão dela aparece aqui.</p>'}</section>
+                : d ? '<p class="nota">Quando você colocar uma licitação no Funil, o órgão dela aparece aqui.</p>' : lista()}</section>
           </div>`;
-      })();
-      return inicioPronto;
     }
 
     $('on-esfera').value = estado.f.esfera;
     $('on-ordem').value = estado.f.ordem;
     $('on-abertas').checked = estado.f.soAbertas;
+    // Estados de interesse do cadastro: os da última visita valem na hora (estado-tela.js); o cadastro é conferido ao
+    // fundo e, se mudou, os blocos de início são refeitos. Antes a tela esperava essa leitura para começar.
     return (async () => {
-      const { data: { session } } = await sb.auth.getSession();
-      const c = await sb.from('clientes').select('estados_interesse').eq('id', session?.user?.id).maybeSingle();
-      estado.ufs = c.error ? [] : ufsDoCliente(c.data?.estados_interesse);
+      const ET = window.EstadoTela;
+      const lerUfs = async () => {
+        const { data: { session } } = await sb.auth.getSession();
+        const c = await sb.from('clientes').select('estados_interesse').eq('id', session?.user?.id).maybeSingle();
+        if (c.error) return null;
+        const ufs = ufsDoCliente(c.data?.estados_interesse);
+        ET?.guardarDados('orgaos:ufs', ufs);
+        return ufs;
+      };
+      const salvas = ET?.lerDados('orgaos:ufs');
+      if (salvas) {
+        estado.ufs = ufsDoCliente(salvas.dado);
+        void lerUfs().then((ufs) => {
+          if (!ufs || ufs.join() === estado.ufs.join()) return;
+          estado.ufs = ufs; inicioPronto = null;
+          if (!listaAtiva(estado.f)) inicio();
+        }).catch(() => {});
+      } else estado.ufs = (await lerUfs()) || [];
       carregarMunicipios(estado.f.uf);
       aplicar({});
     })();

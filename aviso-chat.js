@@ -309,8 +309,10 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
       if (e.key === chaveLidas || e.key === `${chaveLidas}:ate`) { naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); }
       if (e.key === CHAVE_PREFS) { prefs = lerPrefs(e.newValue); desenhar(); }
     });
-    await ler();
+    // Uma leitura só ao abrir (eram duas por tela: esta e a do SUBSCRIBED, ~0,3 s cada). Lê quando o canal liga, sem
+    // buraco entre ler e assinar; sem Realtime lê já, e com canal demorado lê em 1,5 s.
     assinar();
+    setTimeout(() => { if (primeiraLeitura && !lendo) void ler(); }, canal ? 1500 : 0);
     agendarReserva();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else void iniciar();

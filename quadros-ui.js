@@ -46,6 +46,12 @@
     return 'Não foi possível salvar: ' + (msg || 'erro desconhecido') + '.';
   }
 
+  // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba (lp_trava_aprovado).
+  // Com a marca deste usuário valendo, a tela não repete a mesma consulta; bootstrap_operacao também recusa não aprovado.
+  function marcaAprovada(texto, usuario, agora = Date.now()) {
+    try { const m = JSON.parse(texto || 'null'); return Boolean(m && usuario) && m.usuario === usuario && typeof m.ate === 'number' && agora < m.ate; } catch { return false; }
+  }
+
   function vencido(prazo, hoje) {
     return Boolean(prazo) && prazo < hoje;
   }
@@ -92,6 +98,8 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
     async function autenticar() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) { location.replace('login.html?voltar=/quadros'); return false; }
+      let marca = null; try { marca = global.sessionStorage.getItem('lp_trava_aprovado'); } catch { /* sem armazenamento: consulta abaixo */ }
+      if (marcaAprovada(marca, session.user.id)) return true;
       const { data: cliente } = await sb.from('clientes').select('status').eq('id', session.user.id).maybeSingle();
       if (!cliente || cliente.status !== 'aprovado') { await sb.auth.signOut(); location.replace('login.html?voltar=/quadros'); return false; }
       return true;
@@ -332,7 +340,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
     })();
   }
 
-  const api = { COLUNAS_PADRAO, LIMITES, normalizarNome, ordemEntre, ordemNaPosicao, agruparCartoes, mensagemErro, vencido, htmlCartao, htmlQuadro, iniciarQuadros };
+  const api = { COLUNAS_PADRAO, LIMITES, normalizarNome, ordemEntre, ordemNaPosicao, agruparCartoes, mensagemErro, marcaAprovada, vencido, htmlCartao, htmlQuadro, iniciarQuadros };
   global.LicitaQuadros = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined' && document.getElementById('quadro') && window.supabase) {

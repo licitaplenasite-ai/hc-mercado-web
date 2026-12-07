@@ -3,7 +3,7 @@
 //   GET /api/prospeccao?tipo=pca|irp|ata|contrato&uf=AM&palavras=limpeza,papel&catmat=269941&dias=180
 //   (Authorization: Bearer <sessão>)
 // Resposta: { tipo, linhas:[...], limite, truncado, coletadoEm, cobertura: { UF: { concluidaEm, emAndamento, linhas } } | null }.
-// Até quatro subrequisições por chamada (três níveis da busca + cobertura; a tela pede uma aba por vez): cabe folgado nos 50 do Cloudflare, e o
+// Até quatro subrequisições por chamada, todas ao mesmo tempo (três níveis da busca + cobertura; a tela pede uma aba por vez): cabe folgado nos 50 do Cloudflare, e o
 // trabalho pesado (varrer PNCP/Compras.gov) já foi feito pelo robô. Lê com o token do PRÓPRIO usuário,
 // e a RLS (authenticated) é a barreira (na busca com palavra, a mesma checagem dentro de buscar_prospeccao). Sem
 // verificarLimiteDiario: a mesma leitura já é possível direto
@@ -90,6 +90,18 @@ function coberturaDoTipo(blobs, tipo) {
   return porUf;
 }
 
+// Junta os níveis na ordem (nome antes de especificação) e corta no limite. Os níveis saem JUNTOS (07/12: em fila a busca
+// com palavra levava ~2,6 s; cada um é uma função indexada de < 0,5 s). O 1º nível falhou: erro. Um nível de baixo falhou
+// ou estourou o tempo: fica o que veio antes dele, marcado como parcial (23/11, busca com muitas palavras).
+async function buscarLinhas(niveis, consultar, limite = LIMITE) {
+  const lotes = await Promise.allSettled(niveis.map((nivel) => consultar(nivel, limite + 1)));
+  if (lotes[0].status === "rejected") throw lotes[0].reason;
+  const falhou = lotes.findIndex((l) => l.status === "rejected");
+  const linhas = (falhou < 0 ? lotes : lotes.slice(0, falhou)).flatMap((l) => l.value);
+  const parcial = falhou >= 0 && linhas.length <= limite;
+  return { linhas: linhas.slice(0, limite), truncado: linhas.length > limite || parcial, parcial };
+}
+
 exports.handler = async (event) => {
   const headers = { ...cabecalhosPadrao(event), "Cache-Control": "private, max-age=600" };
   const resposta = (status, body) => ({ statusCode: status, headers: status === 200 ? headers : { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify(body) });
@@ -100,35 +112,31 @@ exports.handler = async (event) => {
   const filtro = validar(event.queryStringParameters || {});
   if (filtro.erro) return resposta(400, { erro: filtro.erro });
   try {
+    const cabecalhos = { apikey: ANON, Authorization: event.headers?.authorization || event.headers?.Authorization, Accept: "application/json" };
     const consultar = async (nivel, limite) => {
-      const headers = { apikey: ANON, Authorization: event.headers?.authorization || event.headers?.Authorization, Accept: "application/json" };
       const r = await (nivel
         ? fetch(`${URL_SB}/rest/v1/rpc/buscar_prospeccao?${new URLSearchParams({ select: COLUNAS })}`, {
-          method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(montarBusca(filtro, Date.now(), nivel, limite)),
+          method: "POST", headers: { ...cabecalhos, "Content-Type": "application/json" }, body: JSON.stringify(montarBusca(filtro, Date.now(), nivel, limite)),
           signal: globalThis.AbortSignal.timeout(10000),
         })
-        : fetch(montarConsulta(filtro, Date.now(), limite), { headers, signal: globalThis.AbortSignal.timeout(10000) }));
+        : fetch(montarConsulta(filtro, Date.now(), limite), { headers: cabecalhos, signal: globalThis.AbortSignal.timeout(10000) }));
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const lote = await r.json();
       if (!Array.isArray(lote)) throw new Error("resposta inválida");
       return nivel === "espec" ? lote.map((l) => ({ ...l, so_especificacao: true })) : lote;
     };
-    // Sem palavras é uma consulta só. Com palavras, nome primeiro e especificação por último (no máximo 3 subrequisições).
-    const linhas = [];
-    let parcial = false;
-    for (const nivel of filtro.frases.length ? NIVEIS : [null]) {
-      if (linhas.length > LIMITE) break;
-      // Nível seguinte que estoura o tempo não apaga o que já foi achado: devolve parcial (23/11, busca com muitas palavras).
-      try { linhas.push(...(await consultar(nivel, LIMITE + 1 - linhas.length))); }
-      catch (e) { if (!linhas.length || nivel === NIVEIS[0]) throw e; parcial = true; break; }
-    }
-    const coletadoEm = linhas.reduce((m, l) => (l.coletado_em > m ? l.coletado_em : m), "") || null;
     // Sem a cobertura a tela ainda funciona (só não explica o vazio por UF): falha aqui não derruba a busca.
-    const cobertura = await fetch(`${URL_SB}/rest/v1/dados_robo?select=dado&chave=like.prospeccao_cobertura_*`, {
-      headers: { apikey: ANON, Authorization: event.headers?.authorization || event.headers?.Authorization, Accept: "application/json" },
-      signal: globalThis.AbortSignal.timeout(5000),
-    }).then((r) => (r.ok ? r.json() : null)).then((b) => (Array.isArray(b) ? coberturaDoTipo(b, filtro.tipo) : null)).catch(() => null);
-    return resposta(200, { tipo: filtro.tipo, linhas: linhas.slice(0, LIMITE), limite: LIMITE, truncado: linhas.length > LIMITE || parcial, coletadoEm, cobertura });
+    const lerCobertura = () => fetch(`${URL_SB}/rest/v1/dados_robo?select=dado&chave=like.prospeccao_cobertura_*`, { headers: cabecalhos, signal: globalThis.AbortSignal.timeout(5000) })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => (Array.isArray(b) ? coberturaDoTipo(b, filtro.tipo) : null)).catch(() => null);
+    // Sem palavras é uma consulta só; com palavras, os três níveis. A cobertura vai junto (no máximo 4 subrequisições).
+    const buscar = async () => {
+      const [achado, cobertura] = await Promise.all([buscarLinhas(filtro.frases.length ? NIVEIS : [null], consultar), lerCobertura()]);
+      const coletadoEm = achado.linhas.reduce((m, l) => (l.coletado_em > m ? l.coletado_em : m), "") || null;
+      return { parcial: achado.parcial, corpo: { tipo: filtro.tipo, linhas: achado.linhas, limite: LIMITE, truncado: achado.truncado, coletadoEm, cobertura } };
+    };
+    // Sem cache no servidor de propósito: a resposta depende do plano de quem chama (RLS eu_posso('prospeccao')),
+    // e uma resposta guardada por filtro vazaria o módulo pago ou serviria lista vazia a quem paga.
+    return resposta(200, (await buscar()).corpo);
   } catch (e) {
     console.warn("prospeccao:", e.message);
     return resposta(503, { erro: "Não foi possível consultar a prospecção agora. Tente de novo em instantes." });
@@ -138,3 +146,4 @@ exports.validar = validar;
 exports.montarConsulta = montarConsulta;
 exports.montarBusca = montarBusca;
 exports.coberturaDoTipo = coberturaDoTipo;
+exports.buscarLinhas = buscarLinhas;

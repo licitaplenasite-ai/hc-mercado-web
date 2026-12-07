@@ -107,7 +107,11 @@
   async function autenticar() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.replace('login.html?voltar=/orcamento-obra'); return null; }
-    const { data: cliente } = await sb.from('clientes').select('status').eq('id', session.user.id).maybeSingle();
+    // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba; com a marca deste
+    // usuário valendo, a tela não repete a mesma consulta (bootstrap_operacao também recusa cadastro não aprovado).
+    let cliente = null;
+    try { const m = JSON.parse(window.sessionStorage.getItem('lp_trava_aprovado') || 'null'); if (m && m.usuario === session.user.id && Date.now() < m.ate) cliente = { status: 'aprovado' }; } catch { /* sem marca: consulta abaixo */ }
+    if (!cliente) ({ data: cliente } = await sb.from('clientes').select('status').eq('id', session.user.id).maybeSingle());
     if (!cliente || cliente.status !== 'aprovado') { await sb.auth.signOut(); location.replace('login.html?voltar=/orcamento-obra'); return null; }
     const versoes = carregarVersoes();
     void oferecerAjuda(session.user.id);
