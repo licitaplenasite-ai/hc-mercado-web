@@ -57,7 +57,8 @@ exports.handler = async (event, deps = {}) => {
   const pedido = `Peça: ${modelo.titulo}. Situação: ${TIPOS[corpo.tipo].situacao}\nCampos desta peça: ${modelo.campos.join(", ")}.\nContexto do processo (JSON):\n${JSON.stringify(corpo.contexto)}`;
   const mensagens = [{ role: "system", content: INSTRUCOES }, { role: "user", content: pedido }];
   const r = await (deps.responder || responderComFallback)(mensagens,
-    { maxTokens: 2500, timeoutMs: 20000, json: true, economico: limite.economico === true, corpoExtra: { response_format: { type: "json_object" } }, validar: (t) => Boolean(lerRascunho(t)) },
+    { maxTokens: 2500, timeoutMs: 20000, json: true, economico: limite.economico === true, // reasoning_effort baixo: sem ele o Gemini passava dos 12 s por tentativa e a peça saía sem o rascunho (502 em 07/12).
+      corpoExtra: { response_format: { type: "json_object" }, reasoning_effort: "low" }, validar: (t) => Boolean(lerRascunho(t)) },
     { env, fetchFn: deps.fetchFn || fetch });
   const rascunho = r.ok ? lerRascunho(r.texto) : null;
   if (!rascunho) return resposta(502, { erro: "A IA não conseguiu redigir agora. A peça foi montada só com os dados do processo." });
