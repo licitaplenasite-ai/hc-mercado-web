@@ -6453,6 +6453,16 @@
     return palavra.replace(/[,()%]/g, "").trim();
   }
 
+  // Busca por palavra nas tabelas grandes pela função security definer (supabase/mercado_busca_rapida.sql): sob RLS o
+  // ILIKE não usa o índice trigram e "caldeira" em todo o Brasil lia a tabela inteira (passava do tempo e a tela avisava
+  // "Parte das compras já guardadas não carregou"). Banco ainda sem a função (PGRST202): null, e quem chamou segue com a
+  // consulta direta de antes.
+  async function mercadoBuscarRapido(fonte, termos, desde, uf, limite) {
+    const { data, error } = await window.__sbClient.rpc("mercado_buscar", { p_fonte: fonte, p_termos: termos, p_desde: desde || null, p_uf: uf || null, p_limite: limite });
+    if (error && error.code === "PGRST202") return null;
+    return error ? { erro: error } : { dados: data || [] };
+  }
+
   // Desde a migração pro Supabase (ver supabase/schema_dados_mercado.sql), as atas de
   // registro de preço não vêm mais de um arquivo estático mercado_segmentos.json (que
   // chegou a pesar ~10 MB e era baixado inteiro a cada busca) — agora são consultadas
@@ -6464,6 +6474,13 @@
     try {
       await aguardarSupabaseAutenticado();
       const meta = await carregarMeta("data/mercado_meta.json");
+      const termosRapido = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
+      const rapido = termosRapido.length ? await mercadoBuscarRapido("atas", termosRapido, null, uf, 1000) : null;
+      if (rapido && rapido.erro) {
+        console.error("[mercado_atas] erro na consulta:", rapido.erro);
+        return null;
+      }
+      if (rapido) return { atas: rapido.dados, segmentosMonitorados: (meta && meta.segmentosMonitorados) || [], atualizadoEm: meta ? meta.atualizadoEm : null, parcial: meta ? !!meta.parcial : false };
       // A lista detalhada alimenta rankings e amostras; mais de mil JSONs completos
       // não melhora a tela e só aumenta a latência da resposta.
       let query = window.__sbClient.from("mercado_atas").select("dado").limit(1000);
@@ -8880,6 +8897,21 @@
     // fazia a API devolver dezenas de MB e, em navegadores normais, podia estourar o
     // tempo/resposta antes de mostrar qualquer resultado.
     const limiteSeguro = Math.min(Math.max(Number(limite) || 1000, 1), 1000);
+    const termosRapido = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
+    if (termosRapido.length && !cnpjFornecedor) {
+      const desde = typeof dias === "number" && dias > 0 ? new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) : null;
+      const rapido = await mercadoBuscarRapido("contratos", termosRapido, desde, uf, limiteSeguro);
+      if (rapido && rapido.erro) {
+        console.error("[contratos] erro na consulta:", rapido.erro);
+        return { registros: [], erro: true, totalCorrespondente: null, truncado: false };
+      }
+      if (rapido) {
+        // Sem contagem: a amostra cheia (limite) é o sinal de que há mais contratos do que a tela usa.
+        const resultado = { registros: rapido.dados, erro: false, totalCorrespondente: rapido.dados.length, truncado: rapido.dados.length >= limiteSeguro };
+        cacheConsultasContratos.set(chaveCache, { em: Date.now(), resultado });
+        return resultado;
+      }
+    }
     let query = window.__sbClient.from("contratos").select("dado", { count: "planned" }).limit(limiteSeguro);
     if (typeof dias === "number" && dias > 0) {
       const limiteDataIso = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -8923,6 +8955,14 @@
   async function consultarResultadosHomologadosComprasGov({ palavras, dias, uf, limite = 500 }) {
     try {
       await aguardarSupabaseAutenticado();
+      const termosRapido = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
+      const desde = typeof dias === "number" && dias > 0 ? new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) : null;
+      const rapido = termosRapido.length ? await mercadoBuscarRapido("resultados", termosRapido, desde, uf, limite) : null;
+      if (rapido && rapido.erro) {
+        console.warn("[comprasgov-resultados] erro na consulta:", rapido.erro);
+        return { registros: [], erro: true };
+      }
+      if (rapido) return { registros: rapido.dados.filter(Boolean), erro: false };
       let query = window.__sbClient.from("comprasgov_resultados").select("dado").limit(limite);
       if (typeof dias === "number" && dias > 0) {
         const limiteDataIso = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);

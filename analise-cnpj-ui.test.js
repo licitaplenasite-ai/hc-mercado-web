@@ -167,3 +167,36 @@ test("planilha do relatório: abas fixas, números como número e todas as dispu
   assert.equal(abas[0].linhas.find((l) => l[0] === "Valor vencido (R$)")[1], 1720);
   assert.ok(abas.every((a) => a.nome.length <= 31), "Excel aceita no máximo 31 caracteres no nome da aba");
 });
+
+// DOM mínimo com a regra do DOM de verdade: append(null) vira o texto "null" (era o "null" abaixo de "CNAEs (87)").
+class NoReal {
+  constructor(tag) { this.tag = tag; this.filhos = []; this.attrs = {}; this.className = ""; }
+  append(...xs) { for (const x of xs) this.filhos.push(typeof x === "object" && x !== null ? x : { texto: String(x) }); }
+  replaceChildren(...xs) { this.filhos = []; this.append(...xs); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener() {}
+  set textContent(t) { this.filhos = [{ texto: String(t) }]; }
+  get textContent() { return this.filhos.map((f) => (f.texto !== undefined ? f.texto : f.textContent)).join(""); }
+}
+const docReal = { createElement: (tag) => new NoReal(tag), createTextNode: (t) => ({ texto: t }) };
+
+test("carregando: cabeçalho da ficha com muitos CNAEs e sem sócios não escreve 'null'", () => {
+  const alvo = new NoReal("div");
+  alvo.ownerDocument = docReal;
+  const ficha = { razao_social: "HCM LTDA", uf: "AM", municipio: "Manaus", cnae_fiscal: 4789099, cnae_fiscal_descricao: "Comércio",
+    cnaes_secundarios: Array.from({ length: 86 }, (_, i) => ({ codigo: 1000000 + i, descricao: "Atividade " + i })) };
+  U.montar({ alvo, cnpj: "28786260000153", ficha, requisitar: () => new Promise(() => {}), sancoes: () => new Promise(() => {}) });
+  const texto = alvo.textContent;
+  assert.match(texto, /CNAEs \(87\)/);
+  assert.doesNotMatch(texto, /null|undefined/);
+});
+
+test("aviso de coleta: só na primeira coleta; histórico já salvo mostra o salvo sem o aviso de 'juntando'", () => {
+  const texto = (coleta) => { const b = U.blocoColeta(docReal, coleta, () => {}); return b ? b.textContent : null; };
+  assert.equal(texto({ situacao: "completo" }), null);
+  assert.match(texto({ situacao: "parcial" }), /Ainda estamos juntando/);
+  const salvo = texto({ situacao: "parcial", historico_salvo: true });
+  assert.doesNotMatch(salvo, /Ainda estamos juntando/);
+  assert.match(salvo, /histórico salvo/);
+  assert.match(texto({ erro: "cota" }), /Não conseguimos buscar/);
+});

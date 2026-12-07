@@ -19,6 +19,10 @@ const numero = (v) => (v === null || v === undefined || v === "" || !Number.isFi
 const mascarar = (c) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
 // 24 meses ≈ 1,2 GB zipados (jan-jun/2026: 39-78 MB por mês); o robô lê mês a mês e retoma na rodada seguinte.
 const MESES_JANELA = 24;
+// O governo completa o arquivo de um mês por muitos meses depois (resultado homologado entra tarde). Medido em 06/12/2026:
+// 2026/11 = 264 KB, 2026/10 = 1 MB, 2026/06 = 40 MB, 2026/01 = 59 MB, 2025/06 = 80 MB. Ler um mês uma vez só e nunca mais
+// deixava a análise "completa" com quase nada dos meses recentes; a releitura cobre os 12 meses que ainda crescem.
+const MESES_RELEITURA = 12;
 
 // Códigos de situacao_item do arquivo de propostas conferidos contra os dados abertos (2.1, nov/2026):
 // 8 = Fracassado; 3, 4, 13 e 14 = Anulado/Revogado/Cancelado. Os demais não sobrescrevem a situação.
@@ -37,6 +41,16 @@ function cnpjValido(c) {
 }
 
 // Meses do arquivo de propostas a ler, do mais novo para o mais antigo ("AAAA/MM"). Só a partir de 2022.
+// Histórico já lido inteiro uma vez: completo, ou todos os meses da janela anteriores à releitura já lidos (a fila
+// de releitura deixa a linha "parcial", mas o que está guardado já é o histórico). A tela mostra o salvo sem o aviso de coleta.
+function historicoSalvo(linha, agora) {
+  if (!linha) return false;
+  if (linha.situacao === "completo") return true;
+  const lidos = new Set(linha.meses_lidos || []);
+  const antigos = mesesJanela(agora).slice(MESES_RELEITURA);
+  return antigos.length > 0 && antigos.every((m) => lidos.has(m));
+}
+
 function mesesJanela(agora, quantos = MESES_JANELA) {
   const d = new Date(agora);
   const meses = [];
@@ -265,4 +279,4 @@ async function contratosDoFornecedor(b, ids, cnpj, maxPaginas) {
 }
 
 module.exports = { cnpjValido, mesesJanela, sugerirFornecedores, comprasComResultado, coletarCompra, criarFiltroCnpjs, gravarDoArquivo,
-  refDoControle, linkPncpDoControle, mascarar, SITUACAO_ITEM, MESES_JANELA, cadastroDaReceita, buscarCadastro, contratoDaBusca, contratosDoFornecedor };
+  refDoControle, linkPncpDoControle, mascarar, SITUACAO_ITEM, MESES_JANELA, MESES_RELEITURA, historicoSalvo, cadastroDaReceita, buscarCadastro, contratoDaBusca, contratosDoFornecedor };
