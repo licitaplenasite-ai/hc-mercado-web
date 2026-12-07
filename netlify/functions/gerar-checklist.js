@@ -170,7 +170,7 @@ function textoXmlValido(texto) {
 
 // Tipos de peça do Jurídico (juridico-base.js MODELOS) e da Central de Defesa. O teste scripts/juridico-modelos.test.js
 // confere que todo modelo da tela está aqui.
-const TIPOS_MINUTA = ["esclarecimento", "impugnacao", "intencao_recurso", "recurso", "contrarrazao", "reequilibrio",
+const TIPOS_MINUTA = ["esclarecimento", "impugnacao", "intencao_recurso", "recurso", "contrarrazao", "recurso_sancao", "reequilibrio",
   "prorrogacao_entrega", "diligencia", "exequibilidade", "declaracoes"];
 
 exports.handler = async (event) => {

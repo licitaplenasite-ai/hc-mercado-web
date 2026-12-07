@@ -1,5 +1,5 @@
 /* global module */
-// Jurídico & Dúvidas (painel.html): perguntas e respostas e 10 modelos de peças, com base legal, prazo e "o que não pode faltar". Mesmo módulo no navegador e no Node (testes).
+// Jurídico & Dúvidas (painel.html): perguntas e respostas e 11 modelos de peças, com base legal, prazo e "o que não pode faltar". Mesmo módulo no navegador e no Node (testes).
 // Conteúdo informativo, em linguagem simples; NÃO substitui advogado. Toda resposta cita o artigo e o link do texto oficial
 // (planalto.gov.br / gov.br). Onde o dispositivo não foi conferido no texto oficial, a resposta diz "confira" em vez de afirmar.
 // Revisão jurídica: PENDENTE para tudo deste arquivo (marcado em REVISAO_JURIDICA e mostrado na tela).
@@ -49,6 +49,12 @@
     p('prazo-decisao-recurso', 'prazos', 'Em quanto tempo o recurso é decidido?',
       'Quem decidiu (pregoeiro ou agente de contratação) tem 3 dias úteis para reconsiderar. Se não reconsiderar, envia o recurso à autoridade superior, que tem até 10 dias úteis, contados do recebimento dos autos, para decidir.',
       [b('l14133', 'art. 165, § 2º')]),
+    p('prazo-contagem', 'prazos', 'Como se contam os prazos da Lei 14.133?',
+      'Exclui-se o dia do começo e inclui-se o do vencimento. Prazo em dias úteis só conta dia com expediente no órgão. Quando o ato é divulgado na internet, o dia do começo é o primeiro dia útil seguinte à disponibilização. Se o último dia cair em dia sem expediente, se o expediente acabar antes da hora normal ou se o sistema eletrônico ficar fora do ar, o prazo passa para o primeiro dia útil seguinte.',
+      [b('l14133', 'art. 183, caput, III, §§ 1º, I, e 2º')]),
+    p('prazo-recurso-sancao', 'prazos', 'Qual o prazo do recurso contra advertência, multa ou impedimento?',
+      '15 dias úteis, contados da intimação da decisão. O recurso vai à autoridade que aplicou a sanção, que pode reconsiderar em 5 dias úteis; se não reconsiderar, encaminha à autoridade superior, que decide em até 20 dias úteis contados do recebimento dos autos. O recurso tem efeito suspensivo até a decisão final.',
+      [b('l14133', 'art. 166, caput e parágrafo único'), b('l14133', 'art. 168')]),
     p('prazo-propostas', 'prazos', 'Qual o prazo mínimo entre a publicação do edital e a disputa?',
       'Para compra de bens: 8 dias úteis quando o critério é menor preço ou maior desconto, e 15 dias úteis nos outros casos. Para serviços comuns e obras/serviços comuns de engenharia por menor preço ou maior desconto: 10 dias úteis. Há prazos maiores para serviços especiais e contratação integrada.',
       [b('l14133', 'art. 55')]),
@@ -89,6 +95,9 @@
     p('recurso-vista', 'recursos', 'Posso ver os documentos do concorrente para recorrer?',
       'Sim. A lei garante ao licitante vista dos elementos indispensáveis à defesa dos seus interesses. Peça pelo canal do edital logo após a sessão, para não perder o prazo.',
       [b('l14133', 'art. 165, § 5º')]),
+    p('pedido-reconsideracao', 'recursos', 'A decisão não admite recurso hierárquico. O que posso pedir?',
+      'Pedido de reconsideração, em 3 dias úteis contados da intimação. Ele também tem efeito suspensivo até a decisão final da autoridade competente.',
+      [b('l14133', 'art. 165, II'), b('l14133', 'art. 168')]),
     p('recurso-estrutura', 'recursos', 'Como montar um recurso?',
       'Partes usuais: endereçamento (pregoeiro/autoridade), qualificação da empresa, tempestividade (data da intimação e prazo de 3 dias úteis), fatos (o que foi decidido), fundamentos (cláusula do edital e artigo da lei), pedido (reformar a decisão) e, se não reconsiderar, pedido de envio à autoridade superior. Use o modelo-base desta tela.',
       [b('l14133', 'art. 165, I e § 2º')]),
@@ -103,6 +112,9 @@
     p('habilitacao-quais', 'habilitacao', 'Quais documentos de habilitação podem ser exigidos?',
       'Quatro grupos: jurídica (contrato social, por exemplo), técnica (atestados, registro no conselho quando couber), fiscal, social e trabalhista (CNPJ, Receita, FGTS, Justiça do Trabalho, estadual/municipal) e econômico-financeira (balanço e certidão de falência).',
       [b('l14133', 'arts. 62, 66, 67, 68 e 69')]),
+    p('habilitacao-ordem', 'habilitacao', 'A habilitação vem antes ou depois do julgamento das propostas?',
+      'Em regra, depois: propostas e lances, julgamento, habilitação e só então a fase recursal. A habilitação só pode vir antes do julgamento se o edital previr isso expressamente, por ato motivado que explique os benefícios dessa inversão.',
+      [b('l14133', 'art. 17, caput e § 1º')]),
     p('habilitacao-so-vencedor', 'habilitacao', 'Todos os licitantes enviam os documentos de habilitação?',
       'Em regra, só o licitante vencedor apresenta os documentos de habilitação (os demais apresentam declaração de que atendem aos requisitos). A regularidade fiscal é exigida só depois do julgamento e só do mais bem classificado. Exceção: quando o edital coloca a habilitação antes do julgamento.',
       [b('l14133', 'art. 63, I, II e III')]),
@@ -130,11 +142,14 @@
       'No pregão, se a proposta da ME/EPP for até 5% acima da mais bem classificada (que não seja ME/EPP), considera-se empate: a ME/EPP pode cobrir a oferta com preço menor. Nas outras modalidades o intervalo é de 10%.',
       [b('lc123', 'arts. 44 e 45'), b('l14133', 'art. 4º')]),
     p('me-epp-certidao', 'me_epp', 'Sou ME/EPP e minha certidão está vencida. Fui inabilitado?',
-      'Não de imediato. A ME/EPP precisa apresentar os documentos fiscais e trabalhistas mesmo com restrição; se vencer, tem prazo de 5 dias úteis, prorrogável por igual período, para regularizar. Se não regularizar, perde o direito à contratação.',
+      'Não de imediato. A ME/EPP precisa apresentar os documentos fiscais e trabalhistas mesmo com restrição; se vencer, tem prazo de 5 dias úteis, contados do momento em que é declarada vencedora e prorrogável por igual período a critério da Administração, para regularizar. Se não regularizar, perde o direito à contratação.',
       [b('lc123', 'arts. 42 e 43, §§ 1º e 2º')]),
     p('me-epp-exclusiva', 'me_epp', 'Quando a licitação é exclusiva para ME/EPP?',
-      'Nos itens de contratação com valor de até R$ 80.000,00. Em bens divisíveis pode haver cota de até 25% reservada a ME/EPP. Confira no edital como cada item foi marcado.',
+      'Nos itens de contratação com valor de até R$ 80.000,00. Em bens divisíveis pode haver cota de até 25% reservada a ME/EPP. Confira no edital como cada item foi marcado. O texto oficial da LC 123 traz, ao lado desses dispositivos, a nota "Vide Lei Complementar nº 238, de 2026": confira a redação vigente antes de impugnar com base neles.',
       [b('lc123', 'art. 48, I e III')]),
+    p('me-epp-pregao-5min', 'me_epp', 'No empate ficto do pregão, quanto tempo tenho para dar o novo preço?',
+      'No pregão, a ME/EPP mais bem classificada dentro do empate ficto é convocada para apresentar nova proposta em no máximo 5 minutos depois do encerramento dos lances, sob pena de preclusão. Fique na sessão até o fim da disputa.',
+      [b('lc123', 'art. 45, § 3º')]),
     p('me-epp-limite', 'me_epp', 'Toda ME/EPP tem os benefícios em qualquer licitação?',
       'Não. Os benefícios não valem para item com valor estimado acima da receita bruta máxima de EPP, e só valem para quem, no ano da licitação, ainda não tiver contratos com a Administração que somados passem dessa receita (o edital pede declaração).',
       [b('l14133', 'art. 4º, §§ 1º e 2º')]),
@@ -186,6 +201,9 @@
     p('reajuste', 'contrato', 'Reajuste e reequilíbrio são a mesma coisa?',
       'Não. Reajuste é a correção por índice previsto no edital, com data-base na data do orçamento e periodicidade anual, feita por apostila. Reequilíbrio é para fato extraordinário que rompe a equação do contrato. Repactuação é para serviços contínuos com mão de obra dedicada.',
       [b('l14133', 'arts. 25, § 7º, 135 e 136')]),
+    p('reequilibrio-contrato-extinto', 'contrato', 'O contrato acabou. Ainda posso receber pelo desequilíbrio?',
+      'Pode. A extinção do contrato não impede o reconhecimento do desequilíbrio, que é pago por termo indenizatório. Mas o pedido precisa ter sido feito durante a vigência e antes de eventual prorrogação.',
+      [b('l14133', 'art. 131, caput e parágrafo único')]),
     p('acrescimo', 'contrato', 'O órgão pode aumentar ou reduzir o contrato?',
       'Sim, unilateralmente, até 25% do valor inicial atualizado (acréscimos ou supressões). Em reforma de edifício ou de equipamento, o acréscimo pode chegar a 50%.',
       [b('l14133', 'art. 125')]),
@@ -198,6 +216,9 @@
     p('vigencia-contrato', 'contrato', 'Por quanto tempo um contrato de fornecimento contínuo pode durar?',
       'Até 5 anos na contratação inicial, e pode ser prorrogado sucessivamente até 10 anos, se previsto no edital e mantida a vantagem.',
       [b('l14133', 'arts. 106 e 107')]),
+    p('prorrogacao-escopo', 'contrato', 'O prazo da obra ou da entrega por escopo venceu sem o objeto pronto. O contrato acabou?',
+      'Não. No contrato com escopo predefinido, o prazo é prorrogado automaticamente quando o objeto não é concluído. Se o atraso foi culpa do contratado, ele fica em mora e a Administração pode optar pela extinção do contrato, além das sanções. Peça a prorrogação por escrito e guarde as provas do motivo do atraso.',
+      [b('l14133', 'art. 111, caput e parágrafo único')]),
 
     // ---------- Sanções ----------
     p('sancoes-quais', 'sancoes', 'Quais sanções a empresa pode sofrer?',
@@ -206,6 +227,12 @@
     p('sancoes-cadastro', 'sancoes', 'Onde as sanções ficam registradas?',
       'Em até 15 dias úteis, a sanção aplicada é informada no CEIS e no CNEP (cadastros nacionais). Consulte antes de contratar e verifique o seu CNPJ periodicamente.',
       [b('l14133', 'art. 161')]),
+    p('sancoes-inidoneidade-reconsideracao', 'sancoes', 'Fui declarado inidôneo. Cabe recurso?',
+      'Contra a declaração de inidoneidade não cabe recurso: cabe só pedido de reconsideração, em 15 dias úteis contados da intimação, decidido em até 20 dias úteis do recebimento. O pedido tem efeito suspensivo até a decisão final.',
+      [b('l14133', 'art. 167'), b('l14133', 'art. 168')]),
+    p('sancoes-dosimetria', 'sancoes', 'O que a autoridade tem de considerar ao escolher a sanção?',
+      'A natureza e a gravidade da infração, as peculiaridades do caso, as circunstâncias agravantes ou atenuantes, os danos para a Administração e a implantação ou o aperfeiçoamento de programa de integridade. Use esses critérios no recurso para pedir anulação ou redução.',
+      [b('l14133', 'art. 156, § 1º')]),
     p('sancoes-reabilitacao', 'sancoes', 'Fui impedido. Posso voltar a licitar antes do fim do prazo?',
       'Há reabilitação, com requisitos: reparação do dano, multa paga, prazo mínimo cumprido (1 ano no impedimento, 3 anos na inidoneidade), cumprimento das condições do ato e análise jurídica. Em fraude ou documento falso pode exigir programa de integridade.',
       [b('l14133', 'art. 163')]),
@@ -247,7 +274,7 @@
     data_abertura: 'data da abertura', motivo: 'motivo em uma frase', prazo_atual: 'prazo de entrega atual',
     nova_data: 'nova data pedida', data_diligencia: 'data do pedido de diligência', pedido_diligencia: 'o que o órgão pediu',
     resposta_diligencia: 'resposta e documentos enviados', valor_proposta: 'valor da proposta', valor_orcado: 'valor orçado pelo órgão',
-    composicao: 'como o preço foi formado',
+    composicao: 'como o preço foi formado', prazo_final: 'último dia do prazo', sancao: 'sanção aplicada (tipo, valor e processo)',
   });
   const CAMPOS_EMPRESA = ['razao_social', 'cnpj', 'endereco', 'representante', 'cargo', 'cidade', 'data'];
   const CAMPOS_PROCESSO = ['orgao', 'autoridade', 'numero_edital', 'objeto'];
@@ -263,19 +290,19 @@
 
   const MODELOS = Object.freeze([
     m('esclarecimento', 'Pedido de esclarecimento', 'Até 3 dias úteis antes da abertura do certame (art. 164 da Lei 14.133/2021).',
-      [b('l14133', 'art. 164')], ['data_abertura', 'clausula', 'duvida'],
+      [b('l14133', 'art. 164')], ['data_abertura', 'prazo_final', 'clausula', 'duvida'],
       'Ao(À) {{autoridade}} – {{orgao}}\n\nRef.: Edital nº {{numero_edital}} – {{objeto}}\n\nPEDIDO DE ESCLARECIMENTO\n\n' + ABERTURA +
       ' vem, tempestivamente, com fundamento no art. 164 da Lei nº 14.133/2021, apresentar PEDIDO DE ESCLARECIMENTO, nos seguintes termos.\n\n' +
-      '1. TEMPESTIVIDADE\nA abertura do certame está marcada para {{data_abertura}}. O pedido é apresentado até 3 (três) dias úteis antes dessa data, conforme o art. 164 da Lei nº 14.133/2021.\n\n' +
+      '1. TEMPESTIVIDADE\nA abertura do certame está marcada para {{data_abertura}}. O pedido é apresentado até 3 (três) dias úteis antes dessa data, conforme o art. 164 da Lei nº 14.133/2021, prazo cujo último dia é {{prazo_final}}.\n\n' +
       '2. TRECHO DO EDITAL\n{{clausula}}\n\n3. DÚVIDA\n{{duvida}}\n\n' +
       '4. PEDIDO\nRequer seja esclarecido o ponto acima, com divulgação da resposta em sítio eletrônico oficial no prazo do parágrafo único do art. 164 da Lei nº 14.133/2021.',
       ['Data e protocolo dentro do prazo (3 dias úteis antes da abertura).', 'O número do item e a página exata do edital ou do termo de referência.',
         'Uma pergunta objetiva por tópico, sem pedir mudança (mudança é impugnação).', 'Canal de envio que o edital indica (portal ou e-mail).']),
     m('impugnacao', 'Impugnação ao edital', 'Até 3 dias úteis antes da abertura do certame (art. 164 da Lei 14.133/2021).',
-      [b('l14133', 'art. 164')], ['data_abertura', 'clausula', 'fatos', 'fundamentos', 'pedido'],
+      [b('l14133', 'art. 164')], ['data_abertura', 'prazo_final', 'clausula', 'fatos', 'fundamentos', 'pedido'],
       'Ao(À) {{autoridade}} – {{orgao}}\n\nRef.: Edital nº {{numero_edital}} – {{objeto}}\n\nIMPUGNAÇÃO AO EDITAL\n\n' + ABERTURA +
       ' vem, tempestivamente, com fundamento no art. 164 da Lei nº 14.133/2021, apresentar IMPUGNAÇÃO ao edital em referência, pelas razões a seguir.\n\n' +
-      '1. TEMPESTIVIDADE\nA abertura do certame está marcada para {{data_abertura}}. A impugnação é apresentada até 3 (três) dias úteis antes dessa data (art. 164 da Lei nº 14.133/2021).\n\n' +
+      '1. TEMPESTIVIDADE\nA abertura do certame está marcada para {{data_abertura}}. A impugnação é apresentada até 3 (três) dias úteis antes dessa data (art. 164 da Lei nº 14.133/2021), prazo cujo último dia é {{prazo_final}}.\n\n' +
       '2. CLÁUSULA IMPUGNADA\n{{clausula}}\n\n3. FATOS\n{{fatos}}\n\n4. FUNDAMENTOS\n{{fundamentos}}\n\n' +
       '5. PEDIDO\n{{pedido}}\nRequer, ainda, que, havendo alteração que afete a formulação das propostas, o edital seja republicado com reabertura do prazo (art. 55, § 1º, da Lei nº 14.133/2021).',
       ['Protocolo até 3 dias úteis antes da abertura: depois disso, só cabe recurso ou representação ao tribunal de contas.',
@@ -288,24 +315,36 @@
         'Um motivo resumido e verdadeiro: o edital pode exigir intenção motivada.', 'Anotar a data da ata: dela contam os 3 dias úteis das razões.'],
       { curto: true }),
     m('recurso', 'Recurso administrativo', '3 dias úteis da intimação ou da lavratura da ata; a intenção de recorrer deve ser manifestada na sessão (art. 165, I e § 1º, I).',
-      [b('l14133', 'art. 165'), b('l14133', 'art. 168')], ['item', 'data_intimacao', 'decisao', 'fatos', 'fundamentos', 'pedido'],
+      [b('l14133', 'art. 165'), b('l14133', 'art. 168')], ['item', 'data_intimacao', 'prazo_final', 'decisao', 'fatos', 'fundamentos', 'pedido'],
       'Ao(À) Pregoeiro(a) / Agente de Contratação – {{orgao}}\nCom pedido de encaminhamento à {{autoridade}}, caso não haja reconsideração\n\nRef.: Edital nº {{numero_edital}} – {{objeto}} – {{item}}\n\nRECURSO ADMINISTRATIVO\n\n' + ABERTURA +
       ' tendo manifestado a intenção de recorrer na sessão, vem, com fundamento no art. 165, I, da Lei nº 14.133/2021, apresentar RAZÕES DE RECURSO contra a decisão abaixo.\n\n' +
-      '1. TEMPESTIVIDADE\nA intimação ou a lavratura da ata ocorreu em {{data_intimacao}}. O recurso é apresentado dentro de 3 (três) dias úteis (art. 165, I e § 1º, I).\n\n' +
+      '1. TEMPESTIVIDADE\nA intimação ou a lavratura da ata ocorreu em {{data_intimacao}}. O recurso é apresentado dentro de 3 (três) dias úteis (art. 165, I e § 1º, I), prazo cujo último dia é {{prazo_final}}.\n\n' +
       '2. DECISÃO RECORRIDA\n{{decisao}}\n\n3. FATOS\n{{fatos}}\n\n4. FUNDAMENTOS\n{{fundamentos}}\n\n' +
       '5. PEDIDO\n{{pedido}}\nRequer o recebimento do recurso com efeito suspensivo (art. 168) e, não havendo reconsideração em 3 (três) dias úteis, o seu encaminhamento à autoridade superior (art. 165, § 2º).',
       ['Ter manifestado a intenção de recorrer na sessão (sem ela, o recurso não é conhecido).', 'Data da ata ou da intimação e o cálculo dos 3 dias úteis.',
         'A decisão atacada, com a cláusula do edital e o artigo da lei.', 'Provas: print do chat, documentos, atestados, a proposta do concorrente (peça vista, art. 165, § 5º).',
         'Pedido de reforma e de envio à autoridade superior.']),
     m('contrarrazao', 'Contrarrazões ao recurso', 'Mesmo prazo do recurso (3 dias úteis), contado da intimação ou da divulgação do recurso (art. 165, § 4º).',
-      [b('l14133', 'art. 165, § 4º')], ['item', 'recorrente', 'data_intimacao', 'fatos', 'fundamentos', 'pedido'],
+      [b('l14133', 'art. 165, § 4º')], ['item', 'recorrente', 'data_intimacao', 'prazo_final', 'fatos', 'fundamentos', 'pedido'],
       'Ao(À) Pregoeiro(a) / Agente de Contratação – {{orgao}}\n\nRef.: Edital nº {{numero_edital}} – {{objeto}} – {{item}}\n\nCONTRARRAZÕES AO RECURSO\n\n' + ABERTURA +
       ' vem, com fundamento no art. 165, § 4º, da Lei nº 14.133/2021, apresentar CONTRARRAZÕES ao recurso interposto por {{recorrente}}.\n\n' +
-      '1. TEMPESTIVIDADE\nA interposição do recurso foi divulgada ou intimada em {{data_intimacao}}. As contrarrazões são apresentadas dentro de 3 (três) dias úteis (art. 165, § 4º).\n\n' +
+      '1. TEMPESTIVIDADE\nA interposição do recurso foi divulgada ou intimada em {{data_intimacao}}. As contrarrazões são apresentadas dentro de 3 (três) dias úteis (art. 165, § 4º), prazo cujo último dia é {{prazo_final}}.\n\n' +
       '2. SÍNTESE DO RECURSO\n{{fatos}}\n\n3. RAZÕES PARA MANTER A DECISÃO\n{{fundamentos}}\n\n' +
       '4. PEDIDO\n{{pedido}}\nRequer seja negado provimento ao recurso e mantida a decisão recorrida.',
       ['Data da divulgação do recurso e o cálculo dos 3 dias úteis.', 'Resposta ponto a ponto a cada argumento do recorrente.',
         'O item do edital que a sua proposta ou documento atende, com a página.', 'Pedido para manter a decisão.']),
+    // Recurso contra sanção (art. 166): advertência, multa ou impedimento. Inidoneidade é reconsideração (art. 167), outra peça.
+    m('recurso_sancao', 'Recurso contra sanção (advertência, multa ou impedimento)', '15 dias úteis da intimação da decisão que aplicou a sanção (art. 166). Para inidoneidade, cabe pedido de reconsideração no mesmo prazo (art. 167).',
+      [b('l14133', 'art. 166'), b('l14133', 'art. 168'), b('l14133', 'art. 156, § 1º')],
+      ['numero_contrato', 'sancao', 'data_intimacao', 'prazo_final', 'fatos', 'fundamentos', 'pedido'],
+      'Ao(À) {{autoridade}} – {{orgao}}\nCom pedido de encaminhamento à autoridade superior, caso não haja reconsideração\n\nRef.: Contrato / Ata / Nota de empenho nº {{numero_contrato}} – Edital nº {{numero_edital}} – {{objeto}}\n\nRECURSO CONTRA APLICAÇÃO DE SANÇÃO\n\n' + ABERTURA +
+      ' vem, com fundamento no art. 166 da Lei nº 14.133/2021, interpor RECURSO contra a decisão que lhe aplicou a sanção abaixo, pelas razões a seguir.\n\n' +
+      '1. TEMPESTIVIDADE\nA intimação da decisão ocorreu em {{data_intimacao}}. O recurso é apresentado dentro de 15 (quinze) dias úteis (art. 166, caput), prazo cujo último dia é {{prazo_final}}.\n\n' +
+      '2. DECISÃO RECORRIDA\n{{sancao}}\n\n3. FATOS\n{{fatos}}\n\n4. FUNDAMENTOS\n{{fundamentos}}\n\n' +
+      '5. PEDIDO\n{{pedido}}\nRequer o recebimento do recurso com efeito suspensivo (art. 168) e, não havendo reconsideração em 5 (cinco) dias úteis, o seu encaminhamento à autoridade superior, para decisão em até 20 (vinte) dias úteis (art. 166, parágrafo único).',
+      ['Protocolo em até 15 dias úteis da intimação da decisão (art. 166).', 'Conferir a sanção: advertência, multa e impedimento admitem recurso; inidoneidade, só reconsideração (art. 167).',
+        'Cópia da notificação, da decisão e da defesa feita no processo (arts. 157 e 158).', 'Provas do motivo do atraso ou da falha: e-mails, notas, comunicados do fabricante ou da transportadora.',
+        'Pedido principal (anular a sanção) e subsidiário (sanção mais branda ou multa menor, pelos critérios do art. 156, § 1º).']),
     // Reequilíbrio é o pedido mais comum depois de ganhar (contrato ou ata), e tem prazo que se perde (antes da prorrogação).
     m('reequilibrio', 'Pedido de reequilíbrio econômico-financeiro', 'Durante a vigência do contrato e antes de eventual prorrogação (art. 131, parágrafo único).',
       [b('l14133', 'art. 124, II, d'), b('l14133', 'art. 131, parágrafo único'), b('d11462', 'arts. 25 e 27 (ata de registro de preços)')],
