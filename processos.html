@@ -451,9 +451,13 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     $("modal-dossie").dataset.processoId=id;
     acompanhamento.renderizar(p);
     // "🔔 Vigiar chat do pregoeiro" (vigiar-chat-ui.js): 1 clique; o banco liga o vigia sozinho antes da sessão.
-    void window.LicitaVigiarChat?.montar({sb,alvo:$("d-vigiar-chat"),processo:p,aviso,recarregar:carregarTudo,linkSeguro});
+    // Os dois scripts são defer: com a tela vindo do que ficou salvo (estado-tela.js), o dossiê do link abre antes de eles
+    // carregarem e o chat ficava vazio (07/12). Espera o fim do carregamento da página e confere se o dossiê ainda é o mesmo.
+    const comScripts=(fn)=>new Promise((ok)=>{const rodar=()=>ok($("modal-dossie").dataset.processoId===id?fn():null);
+      if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",rodar,{once:true});else rodar();});
+    void comScripts(()=>window.LicitaVigiarChat?.montar({sb,alvo:$("d-vigiar-chat"),processo:p,aviso,recarregar:carregarTudo,linkSeguro}));
     // Chat do pregão ao vivo, todas as fontes (monitor-processo-ui.js); para sozinho quando o dossiê é redesenhado.
-    chatPronto=window.LicitaMonitorProcesso?.montarChat({alvo:$("d-chat-pregao"),cliente:sb,processoId:p.id})||null;
+    chatPronto=comScripts(()=>window.LicitaMonitorProcesso?.montarChat({alvo:$("d-chat-pregao"),cliente:sb,processoId:p.id})||null);
     void LicitaLinhaTempo.renderizarNoDossie({sb,alvo:$("d-linha-tempo"),processo:p,estado,rotuloStatus,esc});
     // D1 (decisão do dono, 18/11/2026): a proposta DOCX é feita só no editor do sistema. O dossiê leva para lá pelo link
     // direto do processo, que o /sistema confere de novo (catálogo + consultar). LicitaKitDocumentos segue em uso no sistema.html.
