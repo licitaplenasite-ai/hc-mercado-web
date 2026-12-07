@@ -268,7 +268,23 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   }
   sb.auth.onAuthStateChange((_evento,sessao)=>{const usuario=sessao?.user?.id||null;if(usuarioSessao!==undefined&&usuario!==usuarioSessao){++geracaoCarregamento;processoPendente=null;prazoPendente=null;fechar("modal-dossie");}usuarioSessao=usuario;});
   async function autenticar(){const {data:{session}}=await sb.auth.getSession();usuarioSessao=session?.user?.id||null;if(!session){location.replace("login.html?voltar=/processos");return false;}const {data:cliente}=await sb.from("clientes").select("status").eq("id",session.user.id).maybeSingle();if(!cliente||cliente.status!=="aprovado"){await sb.auth.signOut();location.replace("login.html?voltar=/processos");return false;}return true;}
-  async function iniciar(){if(!await autenticar())return;const {data:orgId,error}=await sb.rpc("bootstrap_operacao");if(error){aviso("Não foi possível abrir os processos agora. Recarregue a página em instantes; se continuar, fale com o suporte.","erro");return;}estado.orgId=orgId;await carregarEmpresas();}
+  // Volta à tela (03/12, dono: "abre na hora com o último dado"): a última carga completa desta conta e empresa
+  // (estado-tela.js) desenha na hora; a consulta de sempre roda atrás e só redesenha se algo mudou. Link com empresa,
+  // processo ou prazo não usa o salvo: ele precisa do caminho normal para escolher a empresa certa.
+  const CAMPOS_SALVOS=["orgId","empresaId","empresas","processos","documentos","prazos","empenhos","itens","ocorrencias","contratos","anexos","contratosPublicos","execucaoEventos","esteiraResultado"];
+  let fotoNaTela="";
+  const fotoProcessos=()=>JSON.stringify(Object.fromEntries(CAMPOS_SALVOS.map(k=>[k,estado[k]])));
+  function mostrarSalvo(){
+    if(location.search)return;
+    const salvo=window.EstadoTela?.lerDados("processos");
+    if(!salvo||!salvo.dado.empresaId)return;
+    try{Object.assign(estado,JSON.parse(salvo.dado));}catch(_){return;}
+    $("empresa-atual").innerHTML=estado.empresas.map(e=>`<option value="${e.id}">${esc(e.razao_social)}</option>`).join("");
+    $("empresa-atual").value=estado.empresaId;
+    estado.detalhesCarregados=true;estado.erroDetalhes=false;fotoNaTela=salvo.dado;
+    renderizar();
+  }
+  async function iniciar(){mostrarSalvo();if(!await autenticar())return;const {data:orgId,error}=await sb.rpc("bootstrap_operacao");if(error){aviso("Não foi possível abrir os processos agora. Recarregue a página em instantes; se continuar, fale com o suporte.","erro");return;}estado.orgId=orgId;await carregarEmpresas();}
   async function carregarEmpresas(){const {data:empresas,error}=await sb.from("operacao_empresas").select("id,razao_social,cnpj").eq("organizacao_id",estado.orgId).eq("ativo",true).order("razao_social");if(error){console.warn("Processos: falha ao ler empresas",error);aviso("Não foi possível carregar as empresas agora. Recarregue a página em instantes; se continuar, fale com o suporte.","erro");return;}estado.empresas=empresas||[];$("empresa-atual").innerHTML=estado.empresas.map(e=>`<option value="${e.id}">${esc(e.razao_social)}${e.cnpj?` · ${esc(String(e.cnpj).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"))}`:""}</option>`).join("");let preferida="";try{preferida=localStorage.getItem("licitaplena_empresa_operacional_id")||"";}catch(_){}const empresaLink=contextoLinkPendente?OperacaoIdentificacao.empresaDoLink(location.search,estado.empresas):undefined;contextoLinkPendente=false;/* Link só com ?processo= (aviso do celular): abre na empresa do processo e ela vira a ativa das outras páginas. A RLS decide o acesso. */let empresaDoProcesso=null;if(processoPendente&&empresaLink===undefined){try{const {data:pe}=await sb.from("operacao_processos").select("empresa_id").eq("id",processoPendente).maybeSingle();if(pe&&estado.empresas.some(e=>e.id===pe.empresa_id)){empresaDoProcesso=pe.empresa_id;try{localStorage.setItem("licitaplena_empresa_operacional_id",pe.empresa_id);}catch(_){}}}catch(_){}}estado.empresaId=empresaLink||empresaDoProcesso||(estado.empresas.some(e=>e.id===estado.empresaId)?estado.empresaId:estado.empresas.some(e=>e.id===preferida)?preferida:estado.empresas[0]?.id);$("empresa-atual").value=estado.empresaId||"";if(empresaLink===null){processoPendente=null;origemPendente=null;}await carregarTudo();/* link de empresa sem acesso: abre a empresa autorizada e só avisa (antes a tela ficava vazia e "Atualizar" não fazia nada) */if(empresaLink===null)aviso("A empresa do link não está disponível no seu acesso. Mostrando uma empresa autorizada.","erro");}
   async function consultarTodas(montar){const todos=[];for(let inicio=0;;inicio+=500){let resposta;try{resposta=await montar().range(inicio,inicio+499);}catch(error){return {data:null,error};}const {data:pagina,error}=resposta;if(error)return {data:null,error};todos.push(...(pagina||[]));if(!pagina||pagina.length<500)return {data:todos,error:null};}}
   async function consultarPorProcessos(tabela,ids,ordem,ascendente=true,filtro=null){const todos=[];for(let indice=0;indice<ids.length;indice+=100){const bloco=ids.slice(indice,indice+100);const resposta=await consultarTodas(()=>{const q=sb.from(tabela).select("*").in("processo_id",bloco);return (filtro?filtro(q):q).order(ordem,{ascending:ascendente}).order(tabela==="operacao_contratos_publicos"?"chave":tabela==="operacao_esteira_tarefas"?"etapa":"id");});if(resposta.error)return resposta;todos.push(...resposta.data);}return {data:todos,error:null};}
@@ -287,11 +303,12 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     if(estado.empresaId!==empresaId||geracao!==geracaoCarregamento||usuario!==usuarioSessao)return;
     let falha=[p,d].find(x=>x.error);
     if(falha){console.warn("Processos: falha ao ler processos/documentos",falha.error);aviso("Não foi possível carregar os processos agora. Clique em Atualizar ou recarregue a página em instantes.","erro");return;}
-    estado.processos=p.data||[];estado.documentos=d.data||[];
+    const doSalvo=fotoNaTela&&JSON.parse(fotoNaTela).empresaId===empresaId;
+    if(!doSalvo){estado.processos=p.data||[];estado.documentos=d.data||[];
     estado.detalhesCarregados=false;estado.erroDetalhes=false;estado.prazos=[];estado.empenhos=[];estado.itens=[];estado.ocorrencias=[];estado.contratos=[];estado.anexos=[];estado.contratosPublicos=[];estado.execucaoEventos=[];estado.esteiraResultado=[];
-    renderizar();
-    const ids=estado.processos.map(processo=>processo.id);
-    if(!ids.length){estado.detalhesCarregados=true;renderizar();abrirOrigemPendente();return;}
+    renderizar();}
+    const ids=(p.data||[]).map(processo=>processo.id);
+    if(!ids.length){estado.processos=p.data||[];estado.documentos=d.data||[];estado.detalhesCarregados=true;renderizar();guardarFoto();abrirOrigemPendente();return;}
     // Etapas 7 e 8 da esteira: tabelas opcionais (SQL ainda não aplicado ou falha de leitura = sem sugestão/quadro, nunca erro).
     const opcional=async(tabela,filtro)=>{const r=await consultarPorProcessos(tabela,ids,"processo_id",true,filtro);return r.error?[]:r.data;};
     const [pr,e,itens,ocorrencias,contratos,anexos]=await Promise.all([
@@ -304,16 +321,20 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     ]);
     if(estado.empresaId!==empresaId||geracao!==geracaoCarregamento||usuario!==usuarioSessao)return;
     falha=[pr,e,itens,ocorrencias,contratos,anexos].find(x=>x.error);
-    if(falha){estado.erroDetalhes=true;renderizar();if($("modal-dossie").classList.contains("aberto"))abrirDossie($("modal-dossie").dataset.processoId);aviso("Não foi possível carregar o acompanhamento: "+falha.error.message,"erro");return;}
+    if(falha){if(doSalvo){aviso("Não foi possível atualizar o acompanhamento agora. Mostrando a última leitura.","erro");return;}estado.erroDetalhes=true;renderizar();if($("modal-dossie").classList.contains("aberto"))abrirDossie($("modal-dossie").dataset.processoId);aviso("Não foi possível carregar o acompanhamento: "+falha.error.message,"erro");return;}
     [estado.contratosPublicos,estado.execucaoEventos,estado.esteiraResultado]=await Promise.all([opcional("operacao_contratos_publicos"),opcional("operacao_execucao_eventos"),opcional("operacao_esteira_tarefas",q=>q.eq("etapa","resultado"))]);
     if(estado.empresaId!==empresaId||geracao!==geracaoCarregamento||usuario!==usuarioSessao)return;
+    estado.processos=p.data||[];estado.documentos=d.data||[];
     estado.prazos=pr.data||[];estado.empenhos=e.data||[];
     estado.itens=itens.data||[];estado.ocorrencias=ocorrencias.data||[];estado.contratos=contratos.data||[];estado.anexos=anexos.data||[];
-    estado.detalhesCarregados=true;
-    renderizar();
+    estado.detalhesCarregados=true;estado.erroDetalhes=false;
+    const mudou=fotoProcessos()!==fotoNaTela;
+    if(mudou)renderizar();
+    guardarFoto();
     if($("modal-dossie").classList.contains("aberto"))abrirDossie($("modal-dossie").dataset.processoId);
     abrirOrigemPendente();
   }
+  function guardarFoto(){fotoNaTela=fotoProcessos();window.EstadoTela?.guardarDados("processos",fotoNaTela);}
   function abrirOrigemPendente(){
     if(prazoPendente){
       const id=prazoPendente;prazoPendente=null;

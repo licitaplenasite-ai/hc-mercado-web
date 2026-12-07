@@ -458,6 +458,8 @@
     // No QA o servidor troca pelo token do cookie, então o marcador enviado é inofensivo. Sem await no
     // caminho QA, para o fetch sair no mesmo instante de antes.
     async function requisitarAutenticado(url, op = {}) {
+      // Tela desenhada com o catálogo salvo (sem token): o pedido espera a consulta da sessão que corre ao fundo.
+      if (consultaAoFundo) await consultaAoFundo;
       const token = auth.token ? await auth.token() : sessao?.accessToken;
       const headers = { ...(op.headers || {}) };
       if (token) headers.Authorization = 'Bearer ' + token;
@@ -660,16 +662,78 @@
       el('area-titulo')?.focus?.();
     }
 
+    // Catálogo (empresas, processos, avisos do Hoje) na tela. false: conta sem empresa autorizada (tela de convite).
+    function aplicarCatalogo(link) {
+      // Uma requisição só (o catálogo): consultar roda por processo apenas quando ele é aberto (selecionar).
+      autorizados = CORE.contextosDoCatalogo(sessao.contextos, sessao.empresas);
+      empresasSessao = sessao.empresas || [];
+      if (!empresasAutorizadas().length) {
+        fecharAreas();
+        limparSessaoVisivel();
+        mostrar('sem-contexto'); aviso(MSG.semContexto, 'vazio');
+        return false;
+      }
+      preencherSeletores();
+      // Empresa ativa salva (mesma chave do painel e do operacao.html): só vale se estiver entre as autorizadas.
+      const preferida = CORE.lerPreferencia(storage);
+      el('empresa-ativa').value = CORE.empresaDaVista(preferida, empresasAutorizadas());
+      // O filtro do Hoje mora no seletor do Meu dia (com "Todas as empresas"). Página sem ele (harness QA) não tem como
+      // trocar a vista, então mostra todas, como antes.
+      filtroMeuDia = el('hoje-meu-dia') && global.LicitaMeuDia ? el('empresa-ativa').value : '';
+      // Primeira visita sem empresa salva: a escolhida vira a ativa das outras telas (como o painel faz).
+      if (filtroMeuDia && filtroMeuDia !== preferida) CORE.gravarPreferencia({ empresaId: filtroMeuDia }, storage);
+      // Link direto: o par precisa estar no catálogo desta conta; abrir ainda passa por consultar (selecionar).
+      // Vindo de um aviso ou link de processo: o Hoje e o seletor ficam na empresa dele (sem misturar CNPJs), e ela vira
+      // a empresa ativa das outras páginas (mesma chave de preferência).
+      if (link && empresasAutorizadas().some((x) => x.empresaId === link.empresaId)) {
+        el('empresa-ativa').value = link.empresaId;
+        filtroMeuDia = link.empresaId;
+        CORE.gravarPreferencia({ empresaId: link.empresaId }, storage);
+      }
+      visao = 'hoje';
+      mudarVista(filtroMeuDia);
+      mostrar('area'); aviso('', '');
+      return true;
+    }
+    function mostrarCatalogo(dado) {
+      sessao = dado;
+      if (!aplicarCatalogo(null)) sessao = null;
+    }
+
+    // Hoje já aberto antes nesta conta e empresa (03/12, dono: "da segunda vez abre na hora com o último dado"): o
+    // catálogo da última visita (sem o token) desenha na hora e a consulta de verdade segue ao fundo; só redesenha se
+    // mudou. Link direto para um processo não usa o salvo: ele precisa do catálogo conferido para abrir.
+    const ET = global.EstadoTela;
+    const semToken = (s) => { const c = { ...s }; delete c.accessToken; return c; };
+    let consultaAoFundo = null;
     async function iniciar() {
       const e = ++epoca;
       const tinhaSessao = sessao !== null;
-      limparSessaoVisivel();
-      setBusy(true);
-      mostrar('carregando');
-      aviso(MSG.carregando, 'carregando');
-      const r = await consultarSessao(true);
-      if (e !== epoca) return;
+      const salvo = !tinhaSessao && !CORE.lerLinkDireto(busca) ? ET?.lerDados('hoje:catalogo') : null;
+      if (salvo) {
+        mostrarCatalogo(salvo.dado);
+      } else {
+        limparSessaoVisivel();
+        setBusy(true);
+        mostrar('carregando');
+        aviso(MSG.carregando, 'carregando');
+      }
+      consultaAoFundo = consultarSessao(true);
+      const r = await consultaAoFundo;
+      consultaAoFundo = null;
+      // A pessoa já clicou em algo enquanto a consulta corria: a tela segue dela, só ganha o token.
+      if (e !== epoca) { if (salvo && r.estado === 'ok' && sessao && sessao.userId === r.sessao.userId) sessao = { ...sessao, accessToken: r.sessao.accessToken }; return; }
       setBusy(false);
+      if (salvo && r.estado === 'ok' && r.sessao.userId === salvo.dado.userId) {
+        const novo = semToken(r.sessao);
+        ET.guardarDados('hoje:catalogo', novo);
+        // Mesmo catálogo: fica a tela como está, agora com o token; mudou e a pessoa ainda está no Hoje: redesenha.
+        if (JSON.stringify(novo) === JSON.stringify(salvo.dado)) { sessao = r.sessao; return; }
+        if (visao === 'hoje' || tela !== 'area') { const vista = tela === 'area' ? filtroMeuDia : null; mostrarCatalogo(novo); if (sessao) sessao = r.sessao; if (vista !== null && tela === 'area' && filtroMeuDia !== vista) mudarVista(vista); }
+        else sessao = r.sessao;
+        return;
+      }
+      if (salvo) limparSessaoVisivel();
       if (r.estado === 'erro') {
         fecharAreas(); limparSessaoVisivel(); sessao = null; autorizados = [];
         mostrar('erro-sessao'); aviso(MSG.sessaoNaoVerificada, 'erro');
@@ -684,36 +748,9 @@
         return;
       }
       sessao = r.sessao;
-      // Uma requisição só (o catálogo): consultar roda por processo apenas quando ele é aberto (selecionar).
-      autorizados = CORE.contextosDoCatalogo(sessao.contextos, sessao.empresas);
-      empresasSessao = sessao.empresas || [];
-      if (!empresasAutorizadas().length) {
-        fecharAreas();
-        limparSessaoVisivel();
-        mostrar('sem-contexto'); aviso(MSG.semContexto, 'vazio');
-        return;
-      }
-      preencherSeletores();
-      // Empresa ativa salva (mesma chave do painel e do operacao.html): só vale se estiver entre as autorizadas.
-      const preferida = CORE.lerPreferencia(storage);
-      el('empresa-ativa').value = CORE.empresaDaVista(preferida, empresasAutorizadas());
-      // O filtro do Hoje mora no seletor do Meu dia (com "Todas as empresas"). Página sem ele (harness QA) não tem como
-      // trocar a vista, então mostra todas, como antes.
-      filtroMeuDia = el('hoje-meu-dia') && global.LicitaMeuDia ? el('empresa-ativa').value : '';
-      // Primeira visita sem empresa salva: a escolhida vira a ativa das outras telas (como o painel faz).
-      if (filtroMeuDia && filtroMeuDia !== preferida) CORE.gravarPreferencia({ empresaId: filtroMeuDia }, storage);
-      // Link direto: o par precisa estar no catálogo desta conta; abrir ainda passa por consultar (selecionar).
+      ET?.guardarDados('hoje:catalogo', semToken(r.sessao));
       const link = CORE.lerLinkDireto(busca);
-      // Vindo de um aviso ou link de processo: o Hoje e o seletor ficam na empresa dele (sem misturar CNPJs), e ela vira
-      // a empresa ativa das outras páginas (mesma chave de preferência).
-      if (link && empresasAutorizadas().some((x) => x.empresaId === link.empresaId)) {
-        el('empresa-ativa').value = link.empresaId;
-        filtroMeuDia = link.empresaId;
-        CORE.gravarPreferencia({ empresaId: link.empresaId }, storage);
-      }
-      visao = 'hoje';
-      mudarVista(filtroMeuDia);
-      mostrar('area'); aviso('', '');
+      if (!aplicarCatalogo(link)) return;
       if (!link) return;
       if (processosDe(link.empresaId).some((a) => a.processoId === link.processoId)) return abrirProcesso(link.empresaId, link.processoId);
       aviso(MSG.processoNaoAutorizado, 'erro');

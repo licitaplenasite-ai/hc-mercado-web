@@ -348,16 +348,26 @@
     const chave = `${localStorage.getItem(CHAVE_EMPRESA)}|${estado.escolha}`;
     if (estado.carregando || (chave === estado.chave && Date.now() - estado.em < 30000)) return;
     estado.chave = chave; estado.em = Date.now();
+    // Mostra na hora a última previsão desta conta e empresa (estado-tela.js) e confere ao fundo; só redesenha se mudou.
+    const nomeSalvo = 'dash:crm:' + (estado.escolha || 'ativa');
+    const foto = () => JSON.stringify(Object.fromEntries(['empresas', 'escolha', 'ativaVista', 'org', 'processos', 'etapas', 'execucao'].map((k) => [k, estado[k]])));
+    const salvo = global.EstadoTela?.lerDados(nomeSalvo);
+    let desenhado = '';
+    if (salvo && !estado.processos.length) {
+      try { Object.assign(estado, JSON.parse(salvo.dado)); desenhar(raiz); desenhado = salvo.dado; } catch { /* salvo estragado: busca como antes */ }
+    }
     if (!raiz.innerHTML.trim()) raiz.innerHTML = '<p class="crm-fraco">Carregando previsão e perdas…</p>';
     estado.carregando = (async () => {
       try {
         if (global.__clientePronto) await global.__clientePronto;
         if (!global.__sbClient) return;
         if (!(await carregar())) { raiz.innerHTML = '<div class="dash-painel crm-vazio"><p><strong>Previsão e perdas aparecem aqui.</strong></p><p class="crm-fraco">Cadastre sua empresa em Minhas empresas e documentos e acompanhe licitações no Funil.</p></div>'; return; }
-        desenhar(raiz);
+        const atual = foto();
+        global.EstadoTela?.guardarDados(nomeSalvo, atual);
+        if (atual !== desenhado) desenhar(raiz);
       } catch (e) {
         estado.chave = '';
-        raiz.innerHTML = '<div class="dash-painel"><p class="crm-fraco">Não foi possível carregar a previsão agora. Atualize a página em instantes.</p></div>';
+        if (!desenhado) raiz.innerHTML ='<div class="dash-painel"><p class="crm-fraco">Não foi possível carregar a previsão agora. Atualize a página em instantes.</p></div>';
       } finally { estado.carregando = null; }
     })();
     await estado.carregando;
