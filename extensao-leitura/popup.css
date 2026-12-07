@@ -12,9 +12,6 @@ body { width: 340px; margin: 0; padding: 14px 16px 18px; background: var(--claro
 .topo .logo { flex: none; }
 h1 { font: 600 21px/1.1 var(--titulo); color: #fff; margin: 0; letter-spacing: -.2px; }
 .sobre { margin: 2px 0 0; font-size: 11.5px; font-weight: 600; color: #afc2ee; }
-.atalhos { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
-.atalhos a { padding: 5px 10px; border: 1px solid var(--borda); border-radius: 999px; background: #fff; color: var(--marinho); font-size: 12px; font-weight: 600; text-decoration: none; }
-.atalhos a:hover { border-color: var(--royal); color: var(--royal); }
 h2 { scroll-margin-top: 56px; }
 p { font-size: 13px; line-height: 1.5; color: var(--texto); }
 .intro { margin: 0 0 4px; color: var(--apoio); }

@@ -127,7 +127,7 @@ $('lanceMinimo').addEventListener('click', () => {
 let timer = null, sugestao = null, enviando = false, avisoTimer = null;
 function parar(compra, motivo) {
   globalThis.clearInterval(timer); timer = null; sugestao = null;
-  $('lanceSugestao').hidden = true;
+  $('lanceSugestao').hidden = true; $('lanceParar').hidden = true;
   const config = compra && ler(chaveConfig(compra));
   if (config?.armado) { gravar(chaveConfig(compra), { ...config, armado: false }); registrar(compra, { situacao: 'parado', motivo: textoParada(motivo) }); }
   status.textContent = textoParada(motivo);
@@ -155,7 +155,7 @@ async function rodada() {
     if (nova && !r.espera) registrar(compra, { situacao: 'sugerido', item: sugestao.item, valor: sugestao.valor, piso: sugestao.piso, motivo: `melhor ${sugestao.melhorLido}` });
   } catch (e) { parar(compra, 'sem_leitura'); status.textContent = e?.message || textoParada('sem_leitura'); }
 }
-function rodar() { globalThis.clearInterval(timer); timer = globalThis.setInterval(rodada, 3000); rodada(); }
+function rodar() { $('lanceParar').hidden = false; $('outras').open = true; globalThis.clearInterval(timer); timer = globalThis.setInterval(rodada, 3000); rodada(); }
 
 $('lanceSim').addEventListener('click', () => {
   const s = sugestao;
