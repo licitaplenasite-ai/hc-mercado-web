@@ -141,24 +141,25 @@ jobs:
         run: |
           node scripts/chat_comprasgov_serpro.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
 
-  # Revezamento (07/12): quando os dois vigias acabam (tempo esgotado, erro ou cancelamento), este job já chama o
-  # próximo disparo. A agenda do GitHub não é confiável neste repositório: em 07/12 ficou 5h30 sem disparar nenhuma
-  # vez, e sem o revezamento o chat só voltava se alguém ligasse à mão. A agenda e o alarme seguem como reserva.
-  # Trava: rodada com menos de 10 min não reveza (erro logo na partida viraria disparo e aviso "parei" sem fim).
+  # Revezamento (07/12): 10 min depois de começar, se os vigias seguem rodando, este job já deixa o próximo disparo
+  # na fila do grupo "chat-portais"; ele entra quando este acabar. A agenda do GitHub não é confiável neste
+  # repositório: em 07/12 ficou 5h30 sem disparar nenhuma vez, e o chat só voltava se alguém ligasse à mão. A agenda
+  # e o alarme seguem como reserva.
+  # Na fila ANTES do fim, e não depois: assim o aviso "parei" enxerga o substituto e não sai a cada troca de turno.
+  # Espera de 10 min: vigia que cai logo na partida não reveza (viraria disparo sem fim, e sem aviso).
   revezar:
-    needs: [vigia, comprasgov]
-    if: always() && inputs.compra == ''
+    if: inputs.compra == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     permissions:
       actions: write
     steps:
-      - name: Chamar o próximo vigia
+      - name: Deixar o próximo vigia na fila
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          inicio=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json createdAt -q .createdAt)
-          minutos=$(( ( $(date +%s) - $(date -d "$inicio" +%s) ) / 60 ))
-          echo "Rodada durou $minutos min."
-          if [ "$minutos" -lt 10 ]; then echo "Curta demais: não revezo (a agenda e o alarme religam)."; exit 0; fi
+          sleep 600
+          rodando=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" -q '[.jobs[] | select(.name != "revezar" and .status != "completed")] | length')
+          echo "Vigias ainda rodando: $rodando"
+          if [ "$rodando" -eq 0 ]; then echo "Os vigias já acabaram: não revezo (a agenda e o alarme religam)."; exit 0; fi
           gh workflow run chat-portais.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f minutos=350
