@@ -86,7 +86,8 @@ jobs:
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/chat_portais.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
+        run: |
+          node scripts/chat_portais.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
 
   # Compras.gov pelo canal oficial pago (Integra Compras, Serpro): roda em paralelo no mesmo disparo.
   # Sem os 2 segredos do Serpro o passo avisa e termina verde. Custo e teto mensal: scripts/chat_comprasgov_serpro.js.
@@ -137,4 +138,5 @@ jobs:
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/chat_comprasgov_serpro.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
+        run: |
+          node scripts/chat_comprasgov_serpro.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
