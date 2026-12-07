@@ -37,3 +37,6 @@ jobs:
           accountId: 1675b206e5b9ff87a96f8e2fefe5e0d4
           command: pages deploy publico --project-name=licitaplena --branch=main --commit-dirty=true
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      # Avisa Bing e demais buscadores do IndexNow que o site mudou. Falhar aqui não desfaz a publicação.
+      - run: node scripts/avisar_indexnow.js
+        continue-on-error: true

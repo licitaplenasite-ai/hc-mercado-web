@@ -23,6 +23,17 @@ const CAPAS_ARTIGO = {
   "pregoeiro-sumiu-chat-e-prazos": { foto: "escritorio", foco: "50% 50%" },
   "recurso-e-contrarrazao-prazos": { foto: "topo-contrato", foco: "50% 50%" },
   "sicx-compras-expressas-contrata-mais-brasil": { foto: "transporte", foco: "50% 50%" },
+  // Leva de SEO de 03/12/2026 (mesmas fotos do Flow, combinações novas).
+  "como-participar-de-licitacao": { foto: "topo-predio-publico", foco: "50% 50%" },
+  "pregao-eletronico-passo-a-passo": { foto: "escritorio", foco: "30% 50%" },
+  "sicaf-cadastro-e-niveis": { foto: "documentos", foco: "30% 50%" },
+  "me-epp-em-licitacao": { foto: "papelaria", foco: "30% 50%" },
+  "boletim-de-licitacoes": { foto: "expediente", foco: "30% 50%" },
+  "alternativa-conlicitacao-effecti": { foto: "servicos", foco: "50% 50%" },
+  "dispensa-de-licitacao-2026": { foto: "armazem", foco: "50% 50%" },
+  "certidoes-negativas-para-licitacao": { foto: "topo-contrato", foco: "30% 50%" },
+  "atestado-de-capacidade-tecnica": { foto: "construcao", foco: "30% 50%" },
+  "ata-de-registro-de-precos": { foto: "alimentos", foco: "30% 50%" },
 };
 
 // Primeira tela do index: fotos que se alternam atrás do texto (a primeira carrega junto com a página).

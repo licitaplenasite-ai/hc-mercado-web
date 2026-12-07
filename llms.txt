@@ -1,0 +1,46 @@
+# LicitaPlena
+
+> Sistema web brasileiro para empresas e assessorias que vendem ao governo: boletim diário de licitações do PNCP, resumo de edital com IA, pesquisa de preços públicos, análise de concorrente, orçamento de obras e controle de certidões. Desenvolvido pela HCM LTDA (CNPJ 28.786.260/0001-53), Manaus/AM. Teste grátis de 14 dias, sem cartão. Planos públicos a partir de R$ 127 por mês, sem fidelidade no mensal.
+
+## Ferramentas
+- [Boletim e busca de licitações](https://licitaplena.com.br/ferramentas/boletim-e-busca-de-licitacoes): Receba todo dia útil as licitações novas do seu ramo e busque editais abertos no PNCP por palavra, estado, município, órgão e período.
+- [Resumo do edital com IA](https://licitaplena.com.br/ferramentas/resumo-de-edital-com-ia): Leia o essencial do edital em minutos: prazos, habilitação e documentos pedidos. Pergunte ao edital e receba a resposta com o trecho e a página.
+- [Vigia do chat do pregão](https://licitaplena.com.br/ferramentas/vigia-do-chat-do-pregao): Extensão do navegador que acompanha o chat do pregoeiro no Compras.gov e avisa quando ele escreve, para você não perder prazo de convocação.
+- [Orçamento de obras](https://licitaplena.com.br/ferramentas/orcamento-de-obras): Leia a planilha do edital, monte o orçamento com preços SINAPI e data-base, calcule o BDI e veja os alertas do Auditor antes de enviar.
+- [Contador CBS/IBS](https://licitaplena.com.br/ferramentas/contador-cbs-ibs): Forme o preço de cada item com os impostos de hoje e com CBS e IBS da reforma tributária. Regime pelo CNPJ, custos e preço mínimo.
+- [Pesquisa de preços e cotação](https://licitaplena.com.br/ferramentas/pesquisa-de-precos): Veja quanto o governo pagou por um produto, quais marcas venceram, quem ganhou e em qual órgão. Dados do Compras.gov, com planilha para baixar.
+- [Análise de concorrente](https://licitaplena.com.br/ferramentas/analise-de-concorrente): Digite o CNPJ ou o nome e veja dados da empresa, alertas, desempenho em licitações, contratos com o governo e onde ela atua.
+- [Minhas empresas e documentos](https://licitaplena.com.br/ferramentas/minhas-empresas-e-documentos): Guarde os documentos de habilitação com a validade, veja o que vence em verde, amarelo e vermelho e junte tudo num PDF único.
+
+## Para quem é
+- [MEI e pequena empresa](https://licitaplena.com.br/para/mei-e-pequena-empresa): Para MEI, ME e EPP que querem vender ao governo: boletim diário do seu ramo, resumo do edital e documentos sempre válidos, em português simples.
+- [Engenharia e obras](https://licitaplena.com.br/para/engenharia-e-obras): Para construtoras e empresas de engenharia: leia a planilha do edital, monte o orçamento com SINAPI e BDI e veja os alertas antes de enviar.
+- [Assessorias e consultores](https://licitaplena.com.br/para/assessorias-e-consultores): Para assessorias que cuidam de várias empresas: CNPJs separados, documentos com vencimento, Funil por cliente e portal para o cliente aprovar.
+
+## Artigos
+- [Como participar de licitação: do CNPJ ao contrato assinado](https://licitaplena.com.br/blog/como-participar-de-licitacao): Quem pode vender ao governo, quais cadastros e certidões fazer, onde achar editais e o que acontece em cada fase da Lei 14.133/2021, na ordem certa.
+- [Pregão eletrônico passo a passo: da proposta à homologação](https://licitaplena.com.br/blog/pregao-eletronico-passo-a-passo): Como funciona o pregão eletrônico na Lei 14.133: proposta, modos de disputa, lances, empate de ME e EPP, negociação, habilitação e recurso, com os artigos.
+- [SICAF: o que é, como se cadastrar e os 6 níveis do cadastro](https://licitaplena.com.br/blog/sicaf-cadastro-e-niveis): Como fazer o cadastro no SICAF pelo Compras.gov.br, o que vai em cada um dos seis níveis da IN SEGES/MP 3/2018 e os erros que travam a habilitação.
+- [ME e EPP em licitação: empate ficto, cotas e prazo para certidão](https://licitaplena.com.br/blog/me-epp-em-licitacao): Benefícios da LC 123/2006 para ME e EPP em licitação: empate de 5% no pregão, disputa exclusiva até R$ 80 mil e 5 dias úteis para regularizar certidão.
+- [Boletim de licitações: o que é e como montar um que funciona](https://licitaplena.com.br/blog/boletim-de-licitacoes): Como funciona um boletim diário de licitações, de onde vêm os editais, quais palavras usar no filtro e por que só olhar o PNCP ainda perde edital até 2027.
+- [Alternativa ao ConLicitação e à Effecti: como comparar sistemas](https://licitaplena.com.br/blog/alternativa-conlicitacao-effecti): Os critérios que importam na hora de escolher um sistema de licitações: fontes, filtro, resumo de edital, preço público, fidelidade e teste sem cartão.
+- [Dispensa de licitação em 2026: valores, prazos e como participar](https://licitaplena.com.br/blog/dispensa-de-licitacao-2026): Os limites de 2026 para dispensa por valor (Decreto 12.807/2025): R$ 130.984,20 para obras e R$ 65.492,11 para compras. Aviso de 3 dias úteis e como disputar.
+- [Certidões negativas para licitação: quais são e quanto valem](https://licitaplena.com.br/blog/certidoes-negativas-para-licitacao): As certidões que a Lei 14.133 pede na habilitação (arts. 68 e 69), onde emitir cada uma, a validade da federal, FGTS e CNDT e o que fazer com certidão positiva.
+- [Atestado de capacidade técnica: o que o edital pode exigir](https://licitaplena.com.br/blog/atestado-de-capacidade-tecnica): O que a Lei 14.133 permite exigir em atestado (art. 67): parcelas de 4%, quantidade mínima de até 50%, sem limite de tempo ou local, e como pedir um bom atestado.
+- [Ata de registro de preços: ganhei, e agora? Prazos e carona](https://licitaplena.com.br/blog/ata-de-registro-de-precos): Como funciona a ata de registro de preços na Lei 14.133: vigência de 1 ano prorrogável, órgão sem obrigação de comprar e limites da carona (art. 86).
+- [Como pesquisar quanto o governo já pagou antes de dar o lance](https://licitaplena.com.br/blog/pesquisa-de-precos-antes-do-lance): Antes do lance, veja quanto o governo já pagou pelo item: atas no PNCP, painel de preços, unidade, marca, quantidade, data e frete. Passo a passo.
+- [Recurso e contrarrazão em licitação: prazos da Lei 14.133](https://licitaplena.com.br/blog/recurso-e-contrarrazao-prazos): Intenção de recorrer, 3 dias úteis para as razões, contrarrazões e impugnação do edital. Veja os prazos da Lei 14.133/2021 e como contar os dias.
+- [MEI pode participar de licitação? Regras e primeiros passos](https://licitaplena.com.br/blog/mei-em-licitacao): MEI pode vender ao governo e tem os benefícios de ME e EPP da LC 123/2006. Veja o limite de faturamento, as vantagens na disputa e como começar.
+- [SICX e Contrata+Brasil: o que muda para MEI e pequena empresa](https://licitaplena.com.br/blog/sicx-compras-expressas-contrata-mais-brasil): Entenda o Sistema de Compras Expressas (SICX) e o Contrata+Brasil: o que são, quem pode vender, como se preparar e o que ainda não foi confirmado.
+- [Pregoeiro sumiu? Como não perder o chat e os prazos do pregão](https://licitaplena.com.br/blog/pregoeiro-sumiu-chat-e-prazos): O pregoeiro some por horas e depois convoca pelo chat com prazo curto. Veja o que a IN SEGES/ME 73/2022 diz e como não perder o aviso.
+- [Como montar a planilha de obra para licitação](https://licitaplena.com.br/blog/como-montar-planilha-de-obra): Planilha sintética, composições, BDI, encargos sociais, cronograma e curva ABC: veja as peças do orçamento de obra pública e os erros que mais derrubam.
+- [CBS e IBS em 2027: o que muda para quem vende ao governo](https://licitaplena.com.br/blog/cbs-ibs-2027-quem-vende-ao-governo): Veja o calendário da reforma tributária, o que muda em 2027 com a CBS, como fica o Simples e o que fazer com o preço em contratos longos com o governo.
+- [Limite de 75% e preço inexequível em obras públicas](https://licitaplena.com.br/blog/limite-75-preco-inexequivel-obras): Entenda a regra dos 75% da Lei 14.133 para obras, a garantia extra abaixo de 85% e como provar que seu preço é exequível quando o desconto passa de 25%.
+- [Os documentos que mais desclassificam em licitação](https://licitaplena.com.br/blog/documentos-que-mais-desclassificam): Certidão vencida, atestado incompleto, balanço sem notas e prazo perdido: veja os motivos reais que mais tiram empresas da licitação e como evitar cada um.
+- [Como achar licitação da sua área: guia prático](https://licitaplena.com.br/blog/como-achar-licitacao-da-sua-area): Veja onde o governo publica as licitações, como buscar no PNCP com palavras-chave e sinônimos, filtrar por estado e órgão e se preparar antes do edital sair.
+
+## Institucional
+- [Planos e preços](https://licitaplena.com.br/#planos)
+- [Glossário de licitação](https://licitaplena.com.br/glossario)
+- [Sobre](https://licitaplena.com.br/sobre)
+- [Contato](https://licitaplena.com.br/contato)

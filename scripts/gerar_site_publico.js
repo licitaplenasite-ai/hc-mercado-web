@@ -17,7 +17,7 @@ const { ICONES } = require("./site-publico/icones");
 const RAIZ = path.join(__dirname, "..");
 const SITE = "https://licitaplena.com.br";
 // Data fixa (e não a do dia) para a saída ser sempre a mesma: troque ao publicar conteúdo novo.
-const DATA_ATUALIZACAO = "2026-11-22";
+const DATA_ATUALIZACAO = "2026-12-03";
 const EMAIL = "licitaplena@licitaplena.com.br";
 const WHATSAPP = "5592981937781";
 const HC_SITE = "https://www.hclicitacoes.com";
@@ -73,7 +73,20 @@ const SOFTWARE = {
   "@type": "SoftwareApplication", "@id": `${SITE}/#sistema`, name: "LicitaPlena", applicationCategory: "BusinessApplication",
   operatingSystem: "Web", url: `${SITE}/`, inLanguage: "pt-BR", publisher: { "@id": `${SITE}/#organizacao` },
   description: "Sistema web para encontrar, entender e acompanhar licitações públicas: boletim diário do PNCP, resumo de edital com IA, pesquisa de preços, concorrentes e documentos de habilitação.",
-  offers: { "@type": "Offer", price: "0", priceCurrency: "BRL", description: "Teste grátis de 14 dias, sem cartão de crédito." },
+  // Faixa dos planos mensais do index (#planos): Essencial R$ 127 a Assessoria R$ 697. Mudou o preço lá, mude aqui.
+  offers: { "@type": "AggregateOffer", lowPrice: "127", highPrice: "697", offerCount: 3, priceCurrency: "BRL", description: "Planos mensais sem fidelidade. Teste grátis de 14 dias, sem cartão de crédito." },
+};
+// Etiquetas de SEO que toda página indexável leva (as páginas do gerador e o index): robôs com prévia grande de imagem
+// (como o site da HC), idioma pt-BR (o site tem uma língua só: hreflang aponta para a própria página e para x-default),
+// cartão do X/Twitter completo e o feed RSS do blog.
+const cabecaSeo = (url, titulo, descricao, imagem) => {
+  const capa = imagem !== "/logo.png";
+  return ['<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">',
+    `<link rel="alternate" hreflang="pt-BR" href="${url}">`, `<link rel="alternate" hreflang="x-default" href="${url}">`,
+    `<link rel="alternate" type="application/rss+xml" title="Blog do LicitaPlena" href="${SITE}/feed.xml">`,
+    ...(capa ? ['<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta property="og:image:type" content="image/jpeg">'] : []),
+    `<meta property="og:image:alt" content="${esc(titulo)}">`,
+    `<meta name="twitter:title" content="${esc(titulo)}">`, `<meta name="twitter:description" content="${esc(descricao)}">`, `<meta name="twitter:image" content="${SITE}${imagem}">`].join("\n");
 };
 const faqSchema = (pares) => ({ "@type": "FAQPage", mainEntity: pares.map(([q, r]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: r } })) });
 const migalhasSchema = (itens) => ({ "@type": "BreadcrumbList", itemListElement: itens.map(([nome, url], i) => ({ "@type": "ListItem", position: i + 1, name: nome, item: SITE + url })) });
@@ -161,7 +174,7 @@ ${indexar ? `<link rel="canonical" href="${url}">` : '<meta name="robots" conten
 <meta property="og:description" content="${esc(descricao)}">
 ${indexar ? `<meta property="og:url" content="${url}">\n` : ""}<meta property="og:image" content="${SITE}${imagem}">
 <meta name="twitter:card" content="${imagem === "/logo.png" ? "summary" : "summary_large_image"}">
-<link rel="icon" type="image/png" href="/favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="/favicon.svg">
+${indexar ? cabecaSeo(url, titulo, descricao, imagem) + "\n" : ""}<link rel="icon" type="image/png" href="/favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/ds-tokens.css">
@@ -311,12 +324,12 @@ function paginasBlog(artigos) {
         "@type": "Article", headline: a.titulo, description: a.descricao, datePublished: a.data, dateModified: a.data, inLanguage: "pt-BR",
         author: { "@type": "Organization", name: "Equipe LicitaPlena", url: `${SITE}/sobre` }, publisher: { "@id": `${SITE}/#organizacao` },
         mainEntityOfPage: `${SITE}/blog/${a.slug}`, image: `${SITE}/blog/capas/${a.slug}.jpg`, articleSection: CATEGORIAS[a.categoria], isPartOf: { "@id": `${SITE}/blog/#blog` },
-      }],
+      }, ...(a.faq ? [faqSchema(a.faq)] : [])],
       corpo: `<article class="artigo"><header class="artigo-cab"><a class="selo-cat" href="/blog/categoria/${a.categoria}">${esc(CATEGORIAS[a.categoria])}</a><h1>${esc(a.titulo)}</h1><p class="lead">${esc(a.descricao)}</p>
 <p class="meta-artigo"><span>Por Equipe LicitaPlena</span><span><time datetime="${a.data}">${dataBr(a.data)}</time></span><span>${a.minutos} min de leitura</span></p></header>
 <figure class="artigo-capa">${imgCapa(a.slug, "capa", false)}</figure>
 <div class="artigo-grade">${sumario.length > 1 ? `<nav class="sumario" aria-label="Neste artigo"><p class="sumario-titulo">Neste artigo</p><ol>${sumario.map(([id, t]) => `<li><a href="#${id}">${esc(t)}</a></li>`).join("")}</ol></nav>` : ""}
-<div class="texto">${corpo}
+<div class="texto">${corpo}${a.faq ? "\n" + faqHtml(a.faq) : ""}
 <section class="chamada chamada-ferramenta" aria-label="Ferramenta relacionada"><p class="rotulo">Ferramenta relacionada</p><h2><a href="${f}">${esc(a.ferramentaNome)}</a></h2><p>Veja como o LicitaPlena ajuda nesta etapa.</p></section>
 ${chamada()}</div></div>
 <h2 class="relacionados-titulo">Continue lendo</h2><ul class="grade grade-artigos">${outros.map((b) => cartaoArtigo(b)).join("")}</ul></article>`,
@@ -402,7 +415,7 @@ function montarIndex(html, artigos) {
   const descricao = html.match(/<meta name="description" content="([^"]*)"/)[1];
   const cabeca = [`<link rel="canonical" href="${SITE}/">`, '<meta property="og:type" content="website">', '<meta property="og:site_name" content="LicitaPlena">',
     '<meta property="og:locale" content="pt_BR">', `<meta property="og:title" content="${titulo}">`, `<meta property="og:description" content="${descricao}">`,
-    `<meta property="og:url" content="${SITE}/">`, `<meta property="og:image" content="${SITE}/logo.png">`, '<meta name="twitter:card" content="summary">',
+    `<meta property="og:url" content="${SITE}/">`, `<meta property="og:image" content="${SITE}/logo.png">`, '<meta name="twitter:card" content="summary">', cabecaSeo(`${SITE}/`, titulo, descricao, "/logo.png"),
     jsonld({ "@context": "https://schema.org", "@graph": [ORGANIZACAO, { "@type": "WebSite", "@id": `${SITE}/#site`, name: "LicitaPlena", url: `${SITE}/`, inLanguage: "pt-BR", publisher: { "@id": `${SITE}/#organizacao` } }, SOFTWARE, faqSchema(faqDoIndex(html))] })].join("\n");
   const blog = `<ul class="grade-blog">${artigos.slice(0, 3).map((a) => `<li>${imgCapa(a.slug, "grade-blog-capa")}<p class="sobretitulo">${esc(CATEGORIAS[a.categoria])}</p><h3><a href="/blog/${a.slug}">${esc(a.titulo)}</a></h3><p>${esc(a.resumo)}</p></li>`).join("")}</ul>`;
   let saida = trocarBloco(html, "seo-cabeca", cabeca);
@@ -427,6 +440,43 @@ Allow: /
 Sitemap: ${SITE}/sitemap.xml
 `;
 
+// Feed RSS 2.0 do blog: Bing, leitores de notícia e agregadores acham os artigos novos sem esperar o rastreador.
+const dataRss = (iso) => new Date(`${iso}T12:00:00Z`).toUTCString();
+const feed = (artigos) => `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Blog do LicitaPlena</title>
+<link>${SITE}/blog/</link>
+<atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml"/>
+<description>Licitação explicada em português simples, com a lei e a fonte oficial de cada regra.</description>
+<language>pt-BR</language>
+<lastBuildDate>${dataRss(DATA_ATUALIZACAO)}</lastBuildDate>
+${artigos.map((a) => `<item><title>${esc(a.titulo)}</title><link>${SITE}/blog/${a.slug}</link><guid>${SITE}/blog/${a.slug}</guid><pubDate>${dataRss(a.data)}</pubDate><category>${esc(CATEGORIAS[a.categoria])}</category><description>${esc(a.descricao)}</description></item>`).join("\n")}
+</channel>
+</rss>
+`;
+
+// llms.txt (proposta llmstxt.org): resumo do site para ChatGPT, Claude, Perplexity e Gemini acharem as páginas certas.
+const llms = (artigos) => `# LicitaPlena
+
+> Sistema web brasileiro para empresas e assessorias que vendem ao governo: boletim diário de licitações do PNCP, resumo de edital com IA, pesquisa de preços públicos, análise de concorrente, orçamento de obras e controle de certidões. Desenvolvido pela HCM LTDA (CNPJ 28.786.260/0001-53), Manaus/AM. Teste grátis de 14 dias, sem cartão. Planos públicos a partir de R$ 127 por mês, sem fidelidade no mensal.
+
+## Ferramentas
+${FERRAMENTAS.map((f) => `- [${f.nome}](${SITE}/ferramentas/${f.slug}): ${f.descricao}`).join("\n")}
+
+## Para quem é
+${PUBLICOS.map((p) => `- [${p.nome}](${SITE}/para/${p.slug}): ${p.descricao}`).join("\n")}
+
+## Artigos
+${artigos.map((a) => `- [${a.titulo}](${SITE}/blog/${a.slug}): ${a.descricao}`).join("\n")}
+
+## Institucional
+- [Planos e preços](${SITE}/#planos)
+- [Glossário de licitação](${SITE}/glossario)
+- [Sobre](${SITE}/sobre)
+- [Contato](${SITE}/contato)
+`;
+
 // Devolve { caminhoRelativo: conteúdo } sem gravar nada (o teste compara com o que está no disco).
 function gerar() {
   const artigos = lerArtigos();
@@ -434,6 +484,8 @@ function gerar() {
   const saida = Object.fromEntries(paginas);
   saida["sitemap.xml"] = sitemap(Object.keys(saida), artigos);
   saida["robots.txt"] = robots();
+  saida["feed.xml"] = feed(artigos);
+  saida["llms.txt"] = llms(artigos);
   saida["index.html"] = montarIndex(fs.readFileSync(path.join(RAIZ, "index.html"), "utf8"), artigos);
   return saida;
 }
