@@ -29,7 +29,7 @@ const FERRAMENTAS = [
       ["Recebo o boletim no fim de semana?", "Não. O boletim sai em todo dia útil, com as licitações novas desde o último envio."],
       ["Depois do teste o boletim continua?", "Sim. Se você não assinar, continua recebendo só o boletim por e-mail, e o que salvou fica guardado."],
     ],
-    artigos: ["como-achar-licitacao-da-sua-area", "sicx-compras-expressas-contrata-mais-brasil", "mei-em-licitacao"],
+    artigos: ["boletim-de-licitacoes", "como-achar-licitacao-da-sua-area", "sicx-compras-expressas-contrata-mais-brasil", "mei-em-licitacao"],
   },
   {
     slug: "resumo-de-edital-com-ia",
@@ -82,7 +82,7 @@ const FERRAMENTAS = [
       ["Funciona com o computador desligado?", "Não. O vigia precisa da aba do pregão aberta no navegador."],
       ["Vocês dão lance por mim?", "Não. A extensão sugere o lance dentro do seu valor mínimo e só envia quando você clica."],
     ],
-    artigos: ["pregoeiro-sumiu-chat-e-prazos", "recurso-e-contrarrazao-prazos"],
+    artigos: ["pregao-eletronico-passo-a-passo", "pregoeiro-sumiu-chat-e-prazos", "recurso-e-contrarrazao-prazos"],
     extra: { href: "/extensao", texto: "Ver a página da extensão" },
   },
   {
@@ -215,7 +215,7 @@ const FERRAMENTAS = [
       ["O sistema tira as certidões sozinho?", "Ainda não. Hoje ele guarda, avisa antes de vencer e junta os documentos num PDF."],
       ["Serve para várias empresas?", "Sim. No plano Assessoria cada CNPJ cliente tem os seus documentos separados."],
     ],
-    artigos: ["documentos-que-mais-desclassificam", "mei-em-licitacao"],
+    artigos: ["certidoes-negativas-para-licitacao", "sicaf-cadastro-e-niveis", "documentos-que-mais-desclassificam"],
   },
 ];
 
@@ -233,7 +233,7 @@ const PUBLICOS = [
       ["Tenho medo de ser desclassificado", "Os documentos ficam guardados com a validade, com aviso antes de vencer."],
     ],
     ferramentas: ["boletim-e-busca-de-licitacoes", "resumo-de-edital-com-ia", "minhas-empresas-e-documentos"],
-    artigos: ["mei-em-licitacao", "como-achar-licitacao-da-sua-area", "documentos-que-mais-desclassificam"],
+    artigos: ["mei-em-licitacao", "me-epp-em-licitacao", "como-achar-licitacao-da-sua-area", "documentos-que-mais-desclassificam"],
     nota: "A lei dá vantagens a ME e EPP, como prazo extra para regularizar certidões e empate ficto (Lei Complementar 123/2006, arts. 42 a 49). O artigo sobre MEI explica cada uma.",
   },
   {

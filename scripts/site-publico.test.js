@@ -84,7 +84,7 @@ test("schema.org: Organization com o CNPJ, FAQPage no index e Article com autor 
   assert.ok(faq.mainEntity.length >= 5 && faq.mainEntity.every((q) => q.name && q.acceptedAnswer.text));
   assert.ok(index.some((n) => n["@type"] === "SoftwareApplication"));
   const artigos = locs.filter((l) => /\/blog\/(?!categoria\/)[^/]+$/.test(l));
-  assert.ok(artigos.length >= 8 && artigos.length <= 12, `artigos no blog: ${artigos.length}`);
+  assert.ok(artigos.length >= 20, `artigos no blog: ${artigos.length}`);
   for (const loc of artigos) {
     const artigo = grafo(arquivoDoEndereco(caminho(loc))).find((n) => n["@type"] === "Article");
     assert.ok(artigo && artigo.headline && artigo.datePublished, loc);
@@ -148,4 +148,29 @@ test("og:image de cada página gerada existe; artigos e categorias do blog usam 
       assert.ok(fs.statSync(path.join(RAIZ, arquivo)).size < 200 * 1024, `capa grande demais: ${img}`);
     }
   }
+});
+
+test("IndexNow: o arquivo da chave fica na raiz, é publicado e o aviso leva todas as URLs do sitemap", () => {
+  const { urlsDoSitemap, corpoDoAviso, CHAVE, HOST } = require("./avisar_indexnow");
+  assert.equal(ler(`${CHAVE}.txt`), CHAVE);
+  assert.ok(arquivosDaRaiz().includes(`${CHAVE}.txt`), "a chave precisa ir para o publico/");
+  const corpo = corpoDoAviso(urlsDoSitemap(ler("sitemap.xml")));
+  assert.equal(corpo.host, HOST);
+  assert.equal(corpo.keyLocation, `${SITE}/${CHAVE}.txt`);
+  assert.deepEqual(corpo.urlList, locs);
+});
+
+test("feed RSS, llms.txt e etiquetas de SEO (hreflang pt-BR, twitter, robots) saem em toda página indexável", () => {
+  const feed = ler("feed.xml");
+  assert.ok(arquivosDaRaiz().includes("feed.xml") && arquivosDaRaiz().includes("llms.txt"));
+  const artigos = locs.filter((l) => /\/blog\/(?!categoria\/)[^/]+$/.test(l));
+  for (const loc of artigos) assert.ok(feed.includes(`<link>${loc}</link>`), `artigo fora do feed: ${loc}`);
+  for (const loc of artigos) assert.ok(ler("llms.txt").includes(loc), `artigo fora do llms.txt: ${loc}`);
+  for (const loc of locs.filter((l) => saida[arquivoDoEndereco(caminho(l))])) {
+    const html = ler(arquivoDoEndereco(caminho(loc)));
+    assert.ok(html.includes(`<link rel="alternate" hreflang="pt-BR" href="${loc}">`), `sem hreflang: ${loc}`);
+    assert.match(html, /<meta name="twitter:title" content="[^"]+">/, loc);
+    assert.match(html, /<meta name="robots" content="index, follow, max-image-preview:large/, loc);
+  }
+  assert.ok(!/hreflang/.test(ler("404.html")), "a 404 não leva hreflang");
 });
