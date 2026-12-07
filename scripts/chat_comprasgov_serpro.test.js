@@ -248,3 +248,12 @@ test("sessão do CRM mais tarde que a do PNCP: a compra entra na janela e o log 
   assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-10T12:00:00+00:00" }, null, agora), false);
   assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-27T12:00:00+00:00", data_sessao: "2026-12-03T18:00:00+00:00" }, null, agora), true);
 });
+
+test("horarioDePregao: dias úteis das 7h às 20h de Brasília", () => {
+  const { horarioDePregao } = require("./chat_comprasgov_serpro");
+  assert.equal(horarioDePregao(Date.parse("2026-12-07T10:00:00-03:00")), true, "segunda de manhã");
+  assert.equal(horarioDePregao(Date.parse("2026-12-07T06:59:00-03:00")), false);
+  assert.equal(horarioDePregao(Date.parse("2026-12-07T20:00:00-03:00")), false);
+  assert.equal(horarioDePregao(Date.parse("2026-12-05T10:00:00-03:00")), false, "sábado");
+  assert.equal(horarioDePregao(Date.parse("2026-12-06T10:00:00-03:00")), false, "domingo");
+});
