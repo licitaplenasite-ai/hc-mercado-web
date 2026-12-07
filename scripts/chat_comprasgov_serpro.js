@@ -23,7 +23,7 @@
 //      node scripts/chat_comprasgov_serpro.js <chaveCompra>   só lê e imprime (produção: conta 1 compra no mês do Serpro)
 //      node scripts/chat_comprasgov_serpro.js --demo [chave]  ambiente de demonstração do Serpro (token público, grátis)
 // Env: SERPRO_INTEGRA_COMPRAS_KEY e SERPRO_INTEGRA_COMPRAS_SECRET (sem elas o robô avisa e sai sem erro; nunca vão ao
-//   log). Opcionais: INTEGRA_COMPRAS_MAX_MES (300), INTEGRA_COMPRAS_HORAS_APOS (72), PAUSA_INTEGRA_MS (2000, mínimo
+//   log). Opcionais: INTEGRA_COMPRAS_MAX_MES (300), INTEGRA_COMPRAS_HORAS_APOS (360), PAUSA_INTEGRA_MS (2000, mínimo
 //   1000 entre chamadas), INTEGRA_COMPRAS_BASE (produção), LIMITE_MINUTOS_CHAT (2,5 por rodada).
 const { mudancasDoChat } = require("./monitor_processos");
 const { semCpf } = require("../netlify/functions/_cpf");
@@ -33,7 +33,8 @@ const GATEWAY = "https://gateway.apiserpro.serpro.gov.br";
 const BASE = process.env.INTEGRA_COMPRAS_BASE || `${GATEWAY}/integra-compras/v1`;
 const DEMO = { base: `${GATEWAY}/integra-compras-trial/v1`, token: "06aef429-a981-3ec5-a1f8-71d38d86481e" }; // público, na documentação
 const MAX_MES = Math.max(1, Number(process.env.INTEGRA_COMPRAS_MAX_MES || 300));
-const HORAS_APOS_MS = Math.max(1, Number(process.env.INTEGRA_COMPRAS_HORAS_APOS || 72)) * 3600000;
+// 360 h = os 15 dias inteiros: com 72 h o pregão parado no fim de semana saía da leitura e a mensagem de segunda não chegava (07/12).
+const HORAS_APOS_MS = Math.max(1, Number(process.env.INTEGRA_COMPRAS_HORAS_APOS || 360)) * 3600000;
 const PAUSA_MS = Math.max(1000, Number(process.env.PAUSA_INTEGRA_MS ?? 2000)); // o gateway devolve 429 em rajada (visto na demonstração)
 const LIMITE_MS = Math.max(0.5, Number(process.env.LIMITE_MINUTOS_CHAT || 2.5)) * 60000;
 const ANTES_MS = 10 * 60000, DEPOIS_MS = 15 * 24 * 3600000;

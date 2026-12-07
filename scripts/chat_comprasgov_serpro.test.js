@@ -109,7 +109,8 @@ test("naJanela: modalidade aceita, sessão começando, sem compra encerrada, par
   assert.equal(naJanela(l, null, inicio - 30 * 60000), false, "cedo demais");
   assert.equal(naJanela({ ...l, id_compra: "92500101900012026" }, null, inicio), false, "modalidade 01 fora da API");
   assert.equal(naJanela({ ...l, situacao: "Revogada" }, null, inicio), false);
-  assert.equal(naJanela(l, null, inicio + 73 * 3600000), false, "72 h sem novidade");
+  assert.equal(naJanela(l, null, inicio + 73 * 3600000), true, "fim de semana parado não tira o pregão da leitura");
+  assert.equal(naJanela(l, null, inicio + 16 * 24 * 3600000), false, "15 dias depois da sessão");
   assert.equal(naJanela(l, { visto_em: new Date(inicio + 70 * 3600000).toISOString() }, inicio + 73 * 3600000), true);
   assert.equal(naJanela({ ...l, encerramento_propostas: null }, null, inicio), false);
 });
@@ -243,7 +244,7 @@ test("sessão do CRM mais tarde que a do PNCP: a compra entra na janela e o log 
   const tudo = logs.join("\n");
   assert.ok(!tudo.includes(id) && !tudo.includes(CNPJ) && !tudo.includes("Segredo") && !tudo.includes("Tendencia"), tudo);
 
-  // Sem a sessão do CRM, a mesma compra (PNCP de 6 dias atrás, 72 h sem novidade) fica de fora.
-  assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-27T12:00:00+00:00" }, null, agora), false);
+  // Sem a sessão do CRM, a mesma compra com PNCP de mais de 15 dias atrás fica de fora.
+  assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-10T12:00:00+00:00" }, null, agora), false);
   assert.equal(naJanela({ id_compra: id, encerramento_propostas: "2026-11-27T12:00:00+00:00", data_sessao: "2026-12-03T18:00:00+00:00" }, null, agora), true);
 });

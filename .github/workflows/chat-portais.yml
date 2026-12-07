@@ -5,7 +5,11 @@ name: Chat do pregoeiro (modo vigia)
 # (scripts/avisos_celular.js) e o e-mail (scripts/lembretes_licitacoes.py, só mudanças e chat).
 # Pré-requisito: supabase/chat_portais_esboco.sql aplicado.
 #
-# Quem dispara: o próprio banco (supabase/chat_vigia_auto_20261203.sql). A cada 5 min o pg_cron confere se algum
+# Quem dispara (07/12): a agenda abaixo, a cada 20 min, o dia todo. Um vigia dura 5h50; o disparo seguinte fica na fila
+# do grupo "chat-portais" e entra assim que o atual acaba, então sempre há um vigia rodando, sem ninguém ligar nada.
+# Antes dependia do banco + token no Vault + botão "Vigiar chat": sem os dois o vigia ficou parado de 03/12 a 07/12
+# e mensagem do pregoeiro não chegou. O cron do GitHub atrasa e pula horários; por isso a folga de 20 min.
+# Disparo pelo banco (continua valendo se o token for posto no Vault): o próprio banco (supabase/chat_vigia_auto_20261203.sql). A cada 5 min o pg_cron confere se algum
 # processo marcado com "🔔 Vigiar chat do pregoeiro" tem sessão começando, e chama este workflow_dispatch pela API do
 # GitHub (token só no Vault do Supabase; passo a passo em _historico/ativar-chat-automatico.md). Um disparo cobre 5h50.
 # Não usa cron do GitHub: o de hora em hora rodou só 2 a 3 vezes por dia (26/11 a 01/12).
@@ -19,6 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 on:
+  schedule:
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       minutos:
