@@ -75,20 +75,34 @@ test("lembrete: mesmo momento do e-mail (dia do prazo em Brasília - dias_antes,
   assert.equal(av.momentoDoLembrete({ data_final_proposta: null }), null);
 });
 
+// u1 acessa a organização "o" inteira; "u" só a empresa "e".
+const MEMBROS = [{ usuario_id: "u1", organizacao_id: "o", empresa_id: null }, { usuario_id: "u", organizacao_id: "o", empresa_id: "e" }];
+
+test("quem perdeu o acesso à empresa do processo não recebe aviso de mudança nem de prazo", () => {
+  const proc = (empresa, org = "o") => ({ objeto: "Café", criado_por: "u", organizacao_id: org, empresa_id: empresa });
+  const mud = (id, p) => ({ id, processo_id: "p", empresa_id: p.empresa_id, tipo: "data", resumo: "x", operacao_processos: p });
+  const prz = (id, p) => ({ id, processo_id: "p", titulo: "Proposta", vencimento: "2026-11-25T21:00:00Z", operacao_processos: p });
+  // "u" ficou só com a empresa "e": o processo de "e2" e o de outra organização saem; sem lista de vínculos não sai nada.
+  assert.deepEqual(av.avisosDeMudancas([mud(1, proc("e")), mud(2, proc("e2")), mud(3, proc("e", "outra"))], MEMBROS).map((a) => a.chave), ["mud:1"]);
+  assert.deepEqual(av.avisosDePrazosProcesso([prz("a", proc("e")), prz("b", proc("e2"))], MEMBROS).map((a) => a.tag), ["prz:a"]);
+  assert.deepEqual(av.avisosDeMudancas([mud(1, proc("e"))], []), []);
+  assert.deepEqual(av.avisosDePrazosProcesso([prz("a", proc("e"))], undefined), []);
+});
+
 test("mudanças: chat vira aviso do pregoeiro, o resto aviso do edital; sem dono do processo não avisa", () => {
-  const proc = { objeto: "Café", criado_por: "u1" };
+  const proc = { objeto: "Café", criado_por: "u1", organizacao_id: "o", empresa_id: "e" };
   const avisos = av.avisosDeMudancas([
     { id: 1, processo_id: "p", empresa_id: "e", tipo: "chat", resumo: "Sessão suspensa", operacao_processos: proc },
     { id: 2, processo_id: "p", empresa_id: "e", tipo: "data", resumo: "Prazo mudou", operacao_processos: proc },
     { id: 3, processo_id: "p", empresa_id: "e", tipo: "data", resumo: "x", operacao_processos: { objeto: "y", criado_por: null } },
-  ]);
+  ], MEMBROS);
   assert.deepEqual(avisos.map((a) => [a.tipo, a.chave]), [["pregoeiro", "mud:1"], ["edital", "mud:2"]]);
   assert.equal(avisos[0].url, "https://licitaplena.com.br/processos.html?processo=p&aba=chat");
   assert.equal(avisos[0].processo_id, "p");
   assert.match(avisos[1].url, /\/sistema\?empresa=e&processo=p$/);
   assert.equal(avisos[0].titulo, "Mensagem do pregoeiro");
   const [comOrgao] = av.avisosDeMudancas([{ id: 4, processo_id: "p", empresa_id: "e", tipo: "chat", resumo: "Enviem a proposta ajustada",
-    operacao_processos: { objeto: "Café", orgao: "Prefeitura de Manaus", numero: "90012/2026", criado_por: "u1" } }]);
+    operacao_processos: { objeto: "Café", orgao: "Prefeitura de Manaus", numero: "90012/2026", criado_por: "u1", organizacao_id: "o", empresa_id: "e" } }], MEMBROS);
   assert.equal(comOrgao.titulo, "Mensagem do pregoeiro — Prefeitura de Manaus · nº 90012/2026");
   assert.equal(comOrgao.corpo, "Café: Enviem a proposta ajustada");
 });
@@ -100,6 +114,8 @@ test("certidão: avisa gestor da organização e operador só da própria empres
   const avisos = av.avisosDeCertidoes(docs, membros);
   assert.deepEqual(avisos.map((a) => a.usuario), ["g", "op1"]);
   assert.match(avisos[0].corpo, /CND de ACME vence em 25\/11\/2026/);
+  // O toque abre os documentos já na empresa da certidão (antes abria a empresa que estivesse ativa).
+  assert.equal(avisos[0].url, "https://licitaplena.com.br/operacao.html?aba=documentos&empresa=e1");
 });
 
 test("preferências: tipo desligado não envia; sem preferência gravada envia tudo", () => {
@@ -118,14 +134,16 @@ test("boletim: um aviso por rodada com oportunidade; sem oportunidade ou sem cli
   assert.deepEqual(avisos.map((a) => [a.usuario, a.tipo, a.chave]), [["u1", "boletim", "bol:2026-11-20T10:05:00Z"], ["u1", "boletim", "bol:2026-11-20T16:05:00Z"]]);
   assert.match(avisos[0].corpo, /3 licitações no seu filtro/);
   assert.match(avisos[1].corpo, /1 licitação no seu filtro/);
-  assert.match(avisos[0].url, /painel\.html#boletim$/);
+  // Link com a edição do dia (Brasília): o painel troca para a empresa dona da edição se não for a ativa.
+  assert.match(avisos[0].url, /painel\.html\?edicao=2026-11-20#boletim$/);
+  assert.match(av.avisosDeBoletim([{ cliente_id: "u1", quantidade_editais: 1, executado_em: "2026-11-21T01:30:00Z" }])[0].url, /\?edicao=2026-11-20#boletim$/);
   assert.deepEqual(av.filtrarPorPreferencia(avisos, [{ usuario_id: "u1", boletim: false }]), []);
 });
 
 test("prazo de processo de exemplo (funil_exemplos.sql) não vira aviso no celular", () => {
   const base = { id: "p1", processo_id: "x", titulo: "Prazo de propostas (Boletim)", vencimento: "2026-11-25T21:00:00Z" };
   const avisos = av.avisosDePrazosProcesso([
-    { ...base, operacao_processos: { objeto: "[Exemplo] Limpeza predial", empresa_id: "e", criado_por: "u" } },
-    { ...base, id: "p2", operacao_processos: { objeto: "Limpeza predial", empresa_id: "e", criado_por: "u" } }]);
+    { ...base, operacao_processos: { objeto: "[Exemplo] Limpeza predial", organizacao_id: "o", empresa_id: "e", criado_por: "u" } },
+    { ...base, id: "p2", operacao_processos: { objeto: "Limpeza predial", organizacao_id: "o", empresa_id: "e", criado_por: "u" } }], MEMBROS);
   assert.deepEqual(avisos.map((a) => a.tag), ["prz:p2"]);
 });

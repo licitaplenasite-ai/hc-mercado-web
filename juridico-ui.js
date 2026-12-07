@@ -222,10 +222,17 @@
       h(doc, 'div', { classe: 'jur-revisao' }, revisado, h(doc, 'label', { for: 'jur-revisado', texto: 'Revisei fatos, fundamentos, dados da empresa, destinatário e prazo.' })),
       h(doc, 'div', { classe: 'jur-acoes' }, word, pdf, copiar), aviso);
     trocar();
-    const carregados = Promise.resolve(ctx.listarProcessos?.()).then((lista) => {
+    // Lista da empresa ativa. Recarrega na troca de empresa (lp:empresa-ativa): processo de outra empresa sai da lista (o texto já digitado fica).
+    const carregar = () => Promise.resolve(ctx.listarProcessos?.()).then((lista) => {
       processos = Array.isArray(lista) ? lista : [];
-      for (const p of processos) processo.append(h(doc, 'option', { value: p.id, texto: [p.numero, p.orgao, p.objeto].filter(Boolean).join(' · ').slice(0, 120) }));
+      const escolhido = processo.value;
+      processo.replaceChildren(h(doc, 'option', { value: '', texto: 'Preencher à mão' }),
+        ...processos.map((p) => h(doc, 'option', { value: p.id, texto: [p.numero, p.orgao, p.objeto].filter(Boolean).join(' · ').slice(0, 120) })));
+      processo.value = processos.some((p) => p.id === escolhido) ? escolhido : '';
+      if (processo.value !== escolhido) processoAtual = null;
     }).catch(() => { /* Sem processos: o preenchimento à mão continua. */ });
+    let carregados = carregar();
+    raiz.addEventListener?.('lp:empresa-ativa', () => { carregados = carregar(); });
     // Usado pela busca, pelos artigos, pela calculadora e pelo link do Funil / "Mudou algo no edital?".
     return {
       // dados: campos já montados pelo agente (aba "Montar peça"); sobrepõem o que veio do processo e da empresa.
@@ -233,7 +240,10 @@
         if (modelo && base.obterModelo(modelo)) { seletor.value = modelo; trocar(); }
         if (processoId && UUID.test(processoId)) {
           await carregados;
+          // Link com &empresa=: o painel grava a empresa do link depois da primeira leitura; lê de novo antes de desistir.
+          if (!processos.some((p) => p.id === processoId)) await (carregados = carregar());
           if (processos.some((p) => p.id === processoId)) { processo.value = processoId; processo.onchange(); }
+          else aviso.textContent = 'Este processo não está na empresa ativa. Troque a empresa no topo da tela e abra de novo, ou preencha à mão.';
         }
         if (dados) {
           for (const [k, v] of Object.entries(dados)) if (entradas[k] && v) entradas[k].value = v;
@@ -311,13 +321,15 @@
       h(doc, 'div', { classe: 'jur-revisao' }, usarIA, h(doc, 'label', { for: 'jur-ag-ia', texto: 'Usar a IA para redigir fatos e fundamentos (conta no uso justo da IA)' })),
       h(doc, 'div', { classe: 'jur-acoes' }, montar), status, lido, h(doc, 'p', { classe: 'jur-pendente', texto: A.AVISO }));
     desenhar();
-    Promise.resolve(ctx.listarProcessos?.()).then((lista) => {
+    const carregar = () => Promise.resolve(ctx.listarProcessos?.()).then((lista) => {
       processos = A.processosDaEmpresa(lista, ctx.empresaAtivaId?.());
       processo.replaceChildren(...(processos.length
         ? processos.map((p) => h(doc, 'option', { value: p.id, texto: [p.numero, p.orgao, p.objeto].filter(Boolean).join(' · ').slice(0, 120) }))
         : [h(doc, 'option', { value: '', texto: 'Nenhum processo desta empresa no Funil' })]));
       desenhar();
     }).catch(() => processo.replaceChildren(h(doc, 'option', { value: '', texto: 'Não foi possível carregar os processos' })));
+    void carregar();
+    raiz.addEventListener?.('lp:empresa-ativa', () => { void carregar(); }); // troca de empresa: a lista é só da ativa
   }
 
   // ---------- Calculadora de prazos ----------

@@ -83,14 +83,14 @@ def test_envio_falho_devolve_lembrete_para_a_fila():
 
 # ---------- "Mudou algo no edital?" ----------
 AGORA = utc(2026, 11, 19, 12)
-PROC = {"objeto": "Contact center <b>", "numero": "90102/2025", "criado_por": "U1"}
+PROC = {"objeto": "Contact center <b>", "numero": "90102/2025", "criado_por": "U1", "organizacao_id": "O1", "empresa_id": "E1"}
 
 
 def _mudanca(i, processo="P1", tipo="situacao", detectado="2026-11-19T11:00:00+00:00"):
     return {"id": i, "processo_id": processo, "empresa_id": "E1", "tipo": tipo, "resumo": "Mudou " + i, "detectado_em": detectado, "operacao_processos": PROC}
 
 
-def _avisar(pendentes, ganhas, envio_falha=False):
+def _avisar(pendentes, ganhas, envio_falha=False, vinculos=({"empresa_id": None},)):
     chamadas = []
 
     def enviar(email, nome, assunto, texto, html_corpo):
@@ -100,6 +100,7 @@ def _avisar(pendentes, ganhas, envio_falha=False):
     with patch.multiple(
         lic,
         carregar_mudancas_pendentes=lambda: pendentes,
+        _requisicao_supabase=lambda caminho: list(vinculos) if "operacao_membros?usuario_id=eq.U1&organizacao_id=eq.O1" in caminho else [],
         buscar_cliente=lambda _id: {"email": "a@b.c", "nome": "A"},
         reservar_mudancas=lambda ids: chamadas.append(("reservar", sorted(ids))) or [i for i in ids if i in ganhas],
         liberar_mudancas=lambda ids: chamadas.append(("liberar", sorted(ids))),
@@ -115,6 +116,14 @@ def test_mudancas_um_email_por_processo_so_com_as_reservadas():
     assert ch[0] == ("reservar", ["m1", "m2"]) and ch[2] == ("reservar", ["m3"])
     envio = ch[1]
     assert envio[0] == "enviar" and "Mudou m1" in envio[2] and "vira regra do edital" in envio[2]
+
+
+def test_quem_perdeu_o_acesso_a_empresa_do_processo_nao_recebe_aviso():
+    # Saiu da organização, ou ficou só com outra empresa: nada é reservado nem enviado.
+    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=()) == (0, [])
+    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=({"empresa_id": "E2"},)) == (0, [])
+    # Vínculo só com a empresa do processo continua recebendo.
+    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=({"empresa_id": "E1"},))[0] == 1
 
 
 def test_mudanca_velha_fecha_sem_enviar():
@@ -184,6 +193,7 @@ def test_chat_vai_ao_email_do_aviso_e_o_edital_ao_da_conta_sem_email_no_log():
         lic,
         carregar_mudancas_pendentes=lambda: [dict(_mudanca("m1"), operacao_processos=proc), chat],
         buscar_cliente=lambda _id: {"email": "conta@x.com", "nome": "A"},
+        ainda_tem_acesso=lambda usuario, org, empresa: True,
         email_do_chat=lambda usuario, cliente: "alertas@empresa.com",
         reservar_mudancas=lambda ids: ids,
         liberar_mudancas=lambda ids: None,

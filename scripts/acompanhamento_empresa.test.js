@@ -60,12 +60,18 @@ test("o banco reconstitui dois acompanhamentos independentes e ignora processos 
     lerMapa: (nome, empresa) => mapas.get(`${empresa}:${nome}`) || {},
     salvarMapa: (nome, valor, empresa) => mapas.set(`${empresa}:${nome}`, valor),
     sincronizacoesOperacionais: new Map(),
+    // Empresa ativa na tela: rymo. Estado global do Funil (arquivados e selos) só pode vir da leitura dela.
+    empresaOperacionalId: "rymo", arquivadosFunil: ["da ativa"], esteiraPorProcesso: "da ativa", esteiraEtapasPorProcesso: "da ativa",
     Map, Set, Promise, Object, Array, Date, String,
   };
   vm.runInNewContext(`${html.slice(inicioEmpresa, fimEmpresa)}
     this.carregar = carregarAcompanhamentosEmpresa;`, contexto);
   await contexto.carregar("org", "hcm");
+  // Regressão (07/12): leitura atrasada de outra empresa gravava arquivados e selos por cima dos da ativa.
+  assert.deepEqual([contexto.arquivadosFunil, contexto.esteiraPorProcesso, contexto.esteiraEtapasPorProcesso], [["da ativa"], "da ativa", "da ativa"]);
   await contexto.carregar("org", "rymo");
+  assert.deepEqual(Array.from(contexto.arquivadosFunil, (p) => p.id), ["p-arquivado"]);
+  assert.deepEqual({ ...contexto.esteiraPorProcesso }, {});
   assert.equal(mapas.get("hcm:status-licitacao")["edital-1"], "interesse");
   assert.equal(mapas.get("rymo:status-licitacao")["edital-1"], "participando");
   assert.equal(mapas.get("rymo:status-licitacao")["edital-2"], undefined);

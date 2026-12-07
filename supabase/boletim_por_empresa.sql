@@ -8,7 +8,8 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 do $$ begin
-  if to_regprocedure('public.pode_acessar_empresa_operacao(uuid,uuid)') is null or to_regclass('public.filtros_salvos') is null then
+  if to_regprocedure('public.pode_acessar_empresa_operacao(uuid,uuid)') is null
+    or to_regprocedure('public.pode_escrever_empresa_operacao(uuid,uuid)') is null or to_regclass('public.filtros_salvos') is null then
     raise exception 'Aplique antes seguranca_aprovacao_20261119.sql e filtros_salvos.sql';
   end if;
 end $$;
@@ -50,8 +51,9 @@ create policy boletim_filtros_empresa_leitura on public.boletim_filtros_empresa 
   using (public.pode_acessar_empresa_operacao(organizacao_id, empresa_id));
 drop policy if exists boletim_filtros_empresa_escrita on public.boletim_filtros_empresa;
 create policy boletim_filtros_empresa_escrita on public.boletim_filtros_empresa for all to authenticated
-  using (public.pode_acessar_empresa_operacao(organizacao_id, empresa_id))
-  with check (public.pode_acessar_empresa_operacao(organizacao_id, empresa_id));
+  -- Gravar o filtro é só para gestor/operador da empresa; papel leitura lê (policy acima) e não altera.
+  using (public.pode_escrever_empresa_operacao(organizacao_id, empresa_id))
+  with check (public.pode_escrever_empresa_operacao(organizacao_id, empresa_id));
 revoke all on public.boletim_filtros_empresa from public, anon;
 grant select, insert, update, delete on public.boletim_filtros_empresa to authenticated;
 grant all on public.boletim_filtros_empresa to service_role;

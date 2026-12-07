@@ -43,9 +43,14 @@ function momentoDoLembrete(l) {
 
 const processoCurto = (p) => { const t = [curto(p.orgao, 40), p.numero && `nº ${curto(p.numero, 25)}`].filter(Boolean).join(" · "); return t ? ` — ${t}` : ""; };
 
+// Quem cadastrou o processo só recebe enquanto tiver acesso à empresa dele: mesma regra de pode_acessar_empresa_operacao
+// (supabase/acesso_empresa_convites.sql), vínculo na organização e (organização inteira ou a empresa do processo).
+const temAcesso = (membros, p) => Boolean(p?.criado_por) && (membros || []).some((m) => m.usuario_id === p.criado_por
+  && m.organizacao_id === p.organizacao_id && (!m.empresa_id || m.empresa_id === p.empresa_id));
+
 // Avisos de mudança no edital e mensagens do pregoeiro (o robô do monitor já grava as duas).
-function avisosDeMudancas(mudancas) {
-  return mudancas.filter((m) => m.operacao_processos?.criado_por).map((m) => {
+function avisosDeMudancas(mudancas, membros) {
+  return mudancas.filter((m) => temAcesso(membros, m.operacao_processos)).map((m) => {
     const chat = m.tipo === "chat";
     return { usuario: m.operacao_processos.criado_por, chave: `mud:${m.id}`, tipo: chat ? "pregoeiro" : "edital",
       // Órgão e nº do processo no título: com vários pregões abertos, o cliente sabe de qual é sem abrir.
@@ -67,9 +72,9 @@ function avisosDeLembretes(lembretes, agora) {
   });
 }
 
-function avisosDePrazosProcesso(prazos) {
+function avisosDePrazosProcesso(prazos, membros) {
   // Exemplo do primeiro acesso (funil_exemplos.sql) não vira aviso: o banco garante o prefixo "[Exemplo] " no objeto.
-  return prazos.filter((p) => p.operacao_processos?.criado_por && !String(p.operacao_processos.objeto || "").startsWith("[Exemplo] ")).map((p) => ({ usuario: p.operacao_processos.criado_por, chave: `prz:${p.id}:${p.vencimento}`,
+  return prazos.filter((p) => temAcesso(membros, p.operacao_processos) &&!String(p.operacao_processos.objeto || "").startsWith("[Exemplo] ")).map((p) => ({ usuario: p.operacao_processos.criado_por, chave: `prz:${p.id}:${p.vencimento}`,
     tipo: "prazo", titulo: "Prazo vencendo", tag: `prz:${p.id}`, corpo: `${curto(p.titulo, 80)} (${curto(p.operacao_processos.objeto, 60)})`,
     url: linkProcesso(p.operacao_processos.empresa_id, p.processo_id) }));
 }
@@ -78,7 +83,8 @@ function avisosDeCertidoes(documentos, membros) {
   return documentos.flatMap((d) => membros.filter((m) => m.organizacao_id === d.organizacao_id && (!m.empresa_id || m.empresa_id === d.empresa_id))
     .map((m) => ({ usuario: m.usuario_id, chave: `doc:${d.id}:${d.vencimento}`, tipo: "certidao", titulo: "Certidão vencendo", tag: `doc:${d.id}`,
       corpo: `${curto(d.titulo || d.tipo, 70)} de ${curto(d.operacao_empresas?.razao_social, 50)} vence em ${d.vencimento.split("-").reverse().join("/")}.`,
-      url: `${SITE_URL}/operacao.html` })));
+      // Mesmo endereço de linkDocumentos (app-comercial-core.js): abre a aba de documentos já na empresa da certidão.
+      url: `${SITE_URL}/operacao.html?aba=documentos&empresa=${encodeURIComponent(d.empresa_id || "")}` })));
 }
 
 // Boletim com oportunidade nova: o robô do e-mail grava uma linha "enviado" por cliente e rodada (3 por dia útil).
@@ -86,7 +92,9 @@ function avisosDeBoletim(logs) {
   return logs.filter((l) => l.cliente_id && Number(l.quantidade_editais) > 0 && l.executado_em).map((l) => {
     const n = Number(l.quantidade_editais);
     return { usuario: l.cliente_id, chave: `bol:${l.executado_em}`, tipo: "boletim", titulo: "Oportunidade nova no boletim", tag: "boletim",
-      corpo: `O boletim chegou com ${n} licitaç${n > 1 ? "ões" : "ão"} no seu filtro. Toque para ver.`, url: `${SITE_URL}/painel.html#boletim` };
+      corpo: `O boletim chegou com ${n} licitaç${n > 1 ? "ões" : "ão"} no seu filtro. Toque para ver.`,
+      // ?edicao= (dia de Brasília do envio): o painel abre a edição do dia e, se ela for de outra empresa do usuário, troca para ela.
+      url: `${SITE_URL}/painel.html?edicao=${new Date(Date.parse(l.executado_em) - BRASILIA_MS).toISOString().slice(0, 10)}#boletim` };
   });
 }
 
@@ -103,16 +111,18 @@ async function coletarAvisos(usuarios, agora) {
   const limiteDoc = new Date(agora - BRASILIA_MS + CERTIDAO_DIAS * 24 * HORA).toISOString().slice(0, 10);
   const desdeBoletim = new Date(agora - BOLETIM_MAX_HORAS * HORA).toISOString();
   const [mudancas, lembretes, prazos, membros, boletins] = await Promise.all([
-    ler(`operacao_monitor_mudancas?alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,orgao,numero,criado_por)&operacao_processos.criado_por=in.${u}`),
+    ler(`operacao_monitor_mudancas?alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,orgao,numero,criado_por,organizacao_id,empresa_id)&operacao_processos.criado_por=in.${u}`),
     ler(`lembretes?cliente_id=in.${u}&data_final_proposta=gt.${new Date(agora).toISOString()}&select=id,cliente_id,objeto_resumo,data_final_proposta,dias_antes,hora_aviso`),
-    ler(`operacao_prazos_processo?concluido_em=is.null&vencimento=gt.${new Date(agora).toISOString()}&vencimento=lte.${ate}&limit=500&select=id,processo_id,titulo,vencimento,operacao_processos!operacao_prazos_processo_processo_id_fkey!inner(objeto,empresa_id,criado_por)&operacao_processos.criado_por=in.${u}`),
-    ler(`operacao_membros?usuario_id=in.${u}&papel=in.(gestor,operador)&select=organizacao_id,usuario_id,empresa_id`),
+    ler(`operacao_prazos_processo?concluido_em=is.null&vencimento=gt.${new Date(agora).toISOString()}&vencimento=lte.${ate}&limit=500&select=id,processo_id,titulo,vencimento,operacao_processos!operacao_prazos_processo_processo_id_fkey!inner(objeto,organizacao_id,empresa_id,criado_por)&operacao_processos.criado_por=in.${u}`),
+    // Todos os papéis: o vínculo decide quem ainda recebe aviso de processo; certidão segue só para gestor/operador.
+    ler(`operacao_membros?usuario_id=in.${u}&select=organizacao_id,usuario_id,empresa_id,papel`),
     // Falha nesta fonte (tabela de log fora do ar) não derruba os outros avisos.
     ler(`logs_boletim?status=eq.enviado&executado_em=gte.${desdeBoletim}&cliente_id=in.${u}&order=executado_em.asc&limit=500&select=cliente_id,quantidade_editais,executado_em`).catch(() => []),
   ]);
-  const orgs = new Set(membros.map((m) => m.organizacao_id));
+  const cuidam = membros.filter((m) => m.papel === "gestor" || m.papel === "operador");
+  const orgs = new Set(cuidam.map((m) => m.organizacao_id));
   const documentos = orgs.size ? await ler(`operacao_documentos?organizacao_id=in.${lista(orgs)}&vencimento=gte.${hoje}&vencimento=lte.${limiteDoc}&limit=500&select=id,organizacao_id,empresa_id,tipo,titulo,vencimento,operacao_empresas!operacao_documentos_empresa_id_fkey(razao_social)`) : [];
-  return [...avisosDeMudancas(mudancas), ...avisosDeLembretes(lembretes, agora), ...avisosDePrazosProcesso(prazos), ...avisosDeCertidoes(documentos, membros), ...avisosDeBoletim(Array.isArray(boletins) ? boletins : [])];
+  return [...avisosDeMudancas(mudancas, membros), ...avisosDeLembretes(lembretes, agora), ...avisosDePrazosProcesso(prazos, membros), ...avisosDeCertidoes(documentos, cuidam), ...avisosDeBoletim(Array.isArray(boletins) ? boletins : [])];
 }
 
 // Reserva: só voltam as linhas que esta rodada inseriu (as já existentes são ignoradas pelo on_conflict).

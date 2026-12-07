@@ -16,6 +16,8 @@ function cenario({ prefs, mudancas, jaHoje = [], meta = () => ({ status: 200, bo
     if (u.startsWith("https://graph.facebook.com/")) { log.meta.push({ url: u, op, corpo: JSON.parse(op.body) }); const r = meta(log.meta.length); return json(r.status, r.body); }
     if (u.includes("/avisos_celular_preferencias?")) return json(200, prefs);
     if (u.includes("/operacao_monitor_mudancas?")) return json(200, mudancas);
+    // Quem cadastrou segue com acesso à organização inteira (a perda de acesso é testada em avisos_celular.test.js).
+    if (u.includes("/operacao_membros?")) return json(200, mudancas.map((m) => ({ usuario_id: m.operacao_processos.criado_por, organizacao_id: "o1", empresa_id: null })));
     if (u.includes("/avisos_celular_enviados?") && op.method === "POST") {
       const novas = JSON.parse(op.body).filter((x) => !reservadas.has(`${x.usuario_id}|${x.chave}`));
       novas.forEach((x) => reservadas.add(`${x.usuario_id}|${x.chave}`));
@@ -29,7 +31,7 @@ function cenario({ prefs, mudancas, jaHoje = [], meta = () => ({ status: 200, bo
 }
 
 const mud = (id, usuario, resumo = "Pregoeiro: enviar proposta ajustada") =>
-  ({ id, processo_id: `p${id}`, empresa_id: "e1", tipo: "chat", resumo, operacao_processos: { objeto: "Café", orgao: "Prefeitura de Manaus", numero: "PE 12/2026", criado_por: usuario } });
+  ({ id, processo_id: `p${id}`, empresa_id: "e1", tipo: "chat", resumo, operacao_processos: { objeto: "Café", orgao: "Prefeitura de Manaus", numero: "PE 12/2026", criado_por: usuario, organizacao_id: "o1", empresa_id: "e1" } });
 const pref = (usuario, numero, extra = {}) => ({ usuario_id: usuario, pregoeiro: true, whatsapp_numero: numero, whatsapp_consentido_em: "2026-12-01T00:00:00Z", ...extra });
 
 async function rodar(c, env = ENV) {

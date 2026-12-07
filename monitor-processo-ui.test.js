@@ -30,6 +30,10 @@ test("link do Jurídico só quando saiu resultado, chat ou recurso, e só com pr
   const id = "11111111-2222-3333-4444-555555555555";
   assert.equal(M.linkRecurso(id, [{ tipo: "resultado", resumo: "Resultado publicado" }]), `painel.html?juridico=recurso&processo=${id}#juridico`);
   assert.equal(M.linkRecurso(id, [{ tipo: "outro", resumo: "Recurso interposto pela empresa X" }]), `painel.html?juridico=recurso&processo=${id}#juridico`);
+  // Com a empresa da mudança, o link troca a empresa ativa do painel; id que não é UUID fica fora.
+  const empresa = "aaaaaaaa-2222-3333-4444-555555555555";
+  assert.equal(M.linkRecurso(id, [{ tipo: "resultado", empresa_id: empresa }]), `painel.html?juridico=recurso&empresa=${empresa}&processo=${id}#juridico`);
+  assert.equal(M.linkRecurso(id, [{ tipo: "resultado", empresa_id: "x&y" }]), `painel.html?juridico=recurso&processo=${id}#juridico`);
   assert.equal(M.linkRecurso(id, [{ tipo: "arquivo_novo", resumo: "Anexo do edital" }]), null);
   assert.equal(M.linkRecurso("nao-e-uuid", [{ tipo: "resultado" }]), null);
   assert.equal(M.linkRecurso(id, null), null);

@@ -336,8 +336,20 @@ def marcar_como_enviado(lembrete_id, enviado=True):
 def carregar_mudancas_pendentes():
     return _requisicao_supabase(
         "/rest/v1/operacao_monitor_mudancas?alerta=eq.true&avisado_em=is.null&order=detectado_em.asc&limit=500"
-        "&select=id,processo_id,empresa_id,tipo,resumo,detalhe,detectado_em,operacao_processos(objeto,numero,orgao,criado_por)"
+        "&select=id,processo_id,empresa_id,tipo,resumo,detalhe,detectado_em,operacao_processos(objeto,numero,orgao,criado_por,organizacao_id,empresa_id)"
     ) or []
+
+
+def ainda_tem_acesso(usuario_id, organizacao_id, empresa_id):
+    # Mesma regra de pode_acessar_empresa_operacao (supabase/acesso_empresa_convites.sql): vínculo na organização e
+    # (acesso à organização inteira ou à empresa do processo). Quem saiu da equipe não recebe mais aviso do processo.
+    if not (usuario_id and organizacao_id and empresa_id):
+        return False
+    vinculos = _requisicao_supabase(
+        "/rest/v1/operacao_membros?usuario_id=eq." + urllib.parse.quote(usuario_id)
+        + "&organizacao_id=eq." + urllib.parse.quote(organizacao_id) + "&select=empresa_id"
+    ) or []
+    return any(v.get("empresa_id") in (None, empresa_id) for v in vinculos)
 
 
 def _ids_filtro(ids):
@@ -437,6 +449,14 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
     # Roda também no vigia do chat (repositório público, log aberto): o log nunca leva e-mail, processo nem texto.
     for (processo_id, chat), mudancas in por_processo.items():
         processo = mudancas[0].get("operacao_processos") or {}
+        try:
+            com_acesso = ainda_tem_acesso(processo.get("criado_por"), processo.get("organizacao_id"), processo.get("empresa_id"))
+        except Exception as e:
+            log("ERRO ao conferir o acesso de quem cadastrou 1 processo: " + str(e) + " (nada enviado)")
+            continue
+        if processo.get("criado_por") and not com_acesso:
+            log("AVISO: quem cadastrou 1 processo não tem mais acesso à empresa; a mudança fica só no sistema.")
+            continue
         cliente = buscar_cliente(processo["criado_por"]) if processo.get("criado_por") else None
         email = email_do_chat(processo["criado_por"], cliente) if chat and processo.get("criado_por") else (cliente or {}).get("email")
         if not email:

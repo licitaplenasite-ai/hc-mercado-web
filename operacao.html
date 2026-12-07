@@ -293,6 +293,8 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     let preferida = ""; try { preferida = localStorage.getItem("licitaplena_empresa_operacional_id") || ""; } catch (_) {}
     const empresaLink = contextoInicial ? OperacaoIdentificacao.empresaDoLink(location.search, estado.empresas) : undefined;
     contextoInicial = false;
+    // ?empresa= válida para o usuário (empresaDoLink conferiu na lista dele) vira a empresa ativa das outras telas.
+    if (empresaLink) try { localStorage.setItem("licitaplena_empresa_operacional_id", empresaLink); } catch (_) {}
     estado.empresaId = empresaLink !== undefined ? empresaLink : estado.empresas.some(e => e.id === estado.empresaId) ? estado.empresaId : estado.empresas.some(e => e.id === preferida) ? preferida : estado.empresas[0]?.id;
     select.value = estado.empresaId || ""; await carregarDados();
     if (empresaLink === null) { identificacao.limpar("A empresa do link não está disponível no seu acesso. Selecione uma empresa autorizada."); aviso("A empresa do link não está disponível no seu acesso.", "erro"); }
@@ -301,7 +303,10 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   const catalogo = CatalogoProdutos.montar({ alvo: $("catalogo-produtos"), sb, carregarPdfLib });
   async function carregarDados() { atualizarBotaoEditarEmpresa(); carregarIdentificacao(); if (!estado.empresaId) return; fecharAviso(); await Promise.all([carregarDocumentos(), carregarAgenda(), catalogo.abrir({ orgId: estado.orgId, empresaId: estado.empresaId, papel: estado.acessoPapel }), CatalogoProdutos.carregarResumo({ alvo: $("resumo-custos-vendas"), sb, empresaId: estado.empresaId })]); }
   async function carregarDocumentos() {
-    const { data, error } = await sb.from("operacao_documentos").select("*").eq("empresa_id", estado.empresaId).order("vencimento", { ascending: true, nullsFirst: false });
+    const empresaId = estado.empresaId;
+    const { data, error } = await sb.from("operacao_documentos").select("*").eq("empresa_id", empresaId).order("vencimento", { ascending: true, nullsFirst: false });
+    // Trocou de empresa durante a leitura: a resposta antiga não entra (Editar/Excluir agiriam em documento da outra empresa).
+    if (estado.empresaId !== empresaId) return false;
     if (error) { aviso("Não foi possível carregar os documentos agora. Clique em Atualizar em instantes.", "erro"); return false; }
     estado.documentos = data || []; estado.pdfOrdem = estado.pdfOrdem.filter(id => estado.documentos.some(d => d.id === id && d.arquivo_caminho)); renderizarDocumentos(); renderizarSecoesSicaf(); atualizarPdfUnico([]); renderizarMetricas(); renderizarChecklist();
     return true;
@@ -370,7 +375,9 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     // Mesmos rótulos do seletor de categoria do formulário: o banco guarda o código ("impugnacao").
     const CATEGORIAS_AGENDA = { sessao: "Sessão", esclarecimento: "Esclarecimento", impugnacao: "Impugnação", proposta: "Proposta", diligencia: "Diligência", recurso: "Recurso", entrega: "Entrega", vigencia: "Vigência", reajuste: "Reajuste", repactuacao: "Repactuação", renovacao: "Renovação", outro: "Outro" };
     const agora = new Date();
-    const { data, error } = await sb.from("operacao_agenda").select("*").eq("empresa_id", estado.empresaId).is("concluido_em", null).order("vencimento").limit(100);
+    const empresaId = estado.empresaId;
+    const { data, error } = await sb.from("operacao_agenda").select("*").eq("empresa_id", empresaId).is("concluido_em", null).order("vencimento").limit(100);
+    if (estado.empresaId !== empresaId) return; // resposta atrasada da empresa anterior
     const alvo = $("lista-agenda");
     if (error) { alvo.innerHTML = `<p class="nota">Não foi possível carregar a agenda agora. Clique em Atualizar em instantes.</p>`; return; }
     if (!data?.length) { alvo.innerHTML = `<div class="vazio">Nenhum compromisso pendente cadastrado.</div>`; return; }
