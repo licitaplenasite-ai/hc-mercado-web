@@ -1,7 +1,8 @@
 // Popup, seção "Acompanhar chat". Injeta vigiarChat na aba ativa (clique do usuário) ou para o acompanhamento.
 // Empresa/opções ficam no localStorage do popup (só no navegador). A permissão de site do LicitaPlena só é pedida se
-// o usuário marcar "gravar no LicitaPlena".
+// o usuário deixar marcado "avisar também no celular e no e-mail" (padrão: marcado, é o que faz o aviso chegar na hora).
 import { pararChat, vigiarChat } from './acompanhar-chat.mjs';
+import { PREFIXO_ABA, estadoVigia } from './acompanhar-estado.mjs';
 import { PLATAFORMAS, STATUS, origensPlataforma, plataformaDe, vigiarChatPlataforma } from './chat-plataformas.mjs';
 import { PORTAL, ehPortal, origensLicitaPlena } from './diagnostico.mjs';
 import { oferecerDiagnostico } from './diagnostico-popup.mjs';
@@ -23,11 +24,29 @@ const g = guardado();
 $('acompanharCnpj').value = g.cnpj || '';
 $('acompanharNome').value = g.nome || '';
 $('acompanharSom').checked = g.som !== false;
-$('acompanharGravar').checked = !!g.gravar;
+$('acompanharGravar').checked = g.gravar !== false;
 
 // URL da aba ativa lida ao abrir o popup (activeTab), para o pedido de permissão sair síncrono no clique.
 let abaAtual = null;
 void chrome.tabs.query({ active: true, currentWindow: true }).then(([a]) => { abaAtual = a; }).catch(() => {});
+// Estado ao vivo ("Vigiando o chat de X — última leitura há N s"): lê o registro que o service worker guarda. Mostra a
+// aba atual; se ela não está sendo vigiada, mostra outra aba que esteja (o usuário abriu o popup fora da sala).
+const mostrarEstado = async () => {
+  const tudo = await chrome.storage.session.get(null);
+  const abas = Object.entries(tudo).filter(([k]) => k.startsWith(PREFIXO_ABA));
+  const daqui = abas.find(([k]) => k === PREFIXO_ABA + abaAtual?.id) || abas[0];
+  $('acompanharEstado').textContent = estadoVigia(daqui?.[1]).texto;
+};
+const atualizarEstado = () => { void mostrarEstado().catch(() => {}); };
+atualizarEstado();
+globalThis.setInterval(atualizarEstado, 1000);
+// Sem aba do LicitaPlena aberta a mensagem não tem por onde sair (a extensão não faz rede): abre uma em segundo plano.
+const garantirLicitaPlena = async () => {
+  const origens = origensLicitaPlena(chrome.runtime.getManifest());
+  if ((await chrome.tabs.query({ url: origens })).length) return '';
+  await chrome.tabs.create({ url: origens[0].replace('*', 'sistema'), active: false });
+  return '\nAbri o LicitaPlena em outra aba: entre na sua conta e deixe essa aba aberta, é por ela que o aviso vai para o celular e o e-mail.';
+};
 const executar = async (tabId, func, args = []) => (await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func, args }))?.[0]?.result;
 
 $('acompanharIniciar').addEventListener('click', () => {
@@ -43,17 +62,21 @@ $('acompanharIniciar').addEventListener('click', () => {
   const pedido = chrome.permissions.request({ origins: [...origens, ...(cfg.gravar ? origensLicitaPlena(chrome.runtime.getManifest()) : [])] });
   (async () => {
     const aceito = await pedido.catch(() => false);
-    if (!aceito && cfg.gravar) { status.textContent = 'Sem permissão para gravar no LicitaPlena. Desmarque "gravar" ou aceite.'; return; }
+    if (!aceito && cfg.gravar) { status.textContent = 'Sem a permissão do LicitaPlena não consigo avisar no celular e no e-mail. Aceite o pedido do Chrome ou desmarque essa opção.'; return; }
     const [aba] = await chrome.tabs.query({ active: true, currentWindow: true });
     const r = await executar(aba.id, plataforma ? vigiarChatPlataforma : vigiarChat, [{ empresaCnpj: cnpj, empresaNome: cfg.nome, som: cfg.som, gravar: cfg.gravar }]);
+    const lp = cfg.gravar && r?.status === 'iniciado' ? await garantirLicitaPlena().catch(() => '') : '';
+    atualizarEstado();
     if (plataforma && r?.status === 'iniciado') {
       status.textContent = `${PLATAFORMAS[plataforma].nome} (${STATUS[plataforma]}): acompanhando esta aba (${r.jaNaTela} mensagens do órgão já na tela, não alertam). Mantenha a aba aberta e o computador ligado.`;
       if (!r.jaNaTela) { status.textContent += '\nNão reconheci nenhuma mensagem do pregoeiro na tela. Abra o chat/mensagens da sessão; se elas aparecem e mesmo assim nada é lido, avise a equipe.'; }
+      status.textContent += lp;
       return;
     }
     status.textContent = r?.status === 'iniciado'
-      ? `Acompanhando esta aba (${r.jaNaTela} mensagens já na tela, não alertam). Mantenha a aba aberta e o computador ligado.${aceito ? ' Se a página recarregar, volto a acompanhar sozinho.' : ' Sem a permissão do portal: se a página recarregar, clique "Acompanhar" de novo.'}`
+      ? `Acompanhando esta aba (${r.jaNaTela} mensagens já na tela, não alertam). Mantenha a aba aberta e o computador ligado.${aceito ? ' Se a página recarregar ou a sessão cair, volto a vigiar sozinho quando a sala reabrir.' : ' Sem a permissão do portal: se a página recarregar, clique "Acompanhar" de novo.'}`
       : MSG[r?.status] || 'Não foi possível iniciar nesta aba.';
+    status.textContent += lp;
     // Chat visível mas 0 mensagens lidas = seletor diferente (sala de disputa ainda não mapeada).
     if (r?.status === 'iniciado' && r.jaNaTela === 0) status.textContent += '\nNão achei nenhuma mensagem na tela. Se o chat está aberto e tem mensagens, envie o diagnóstico abaixo.';
     if ((r?.status === 'iniciado' && r.jaNaTela === 0) || (r?.status === 'pagina_nao_suportada' && ehPortal(aba.url))) oferecerDiagnostico('acompanhar', r.jaNaTela === 0 ? 'chat_vazio' : r.status);
@@ -64,6 +87,7 @@ $('acompanharParar').addEventListener('click', () => {
   (async () => {
     const [aba] = await chrome.tabs.query({ active: true, currentWindow: true });
     const r = await executar(aba.id, pararChat);
+    atualizarEstado();
     status.textContent = r?.status === 'parado' ? 'Parei de acompanhar esta aba.' : MSG[r?.status] || 'Não foi possível parar.';
   })().catch(() => { status.textContent = 'Falha ao parar. Feche ou recarregue a aba do pregão.'; });
 });

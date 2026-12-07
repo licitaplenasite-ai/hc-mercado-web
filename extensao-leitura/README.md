@@ -247,3 +247,33 @@ manifesto só como permissão opcional, pedida no clique "Acompanhar" e só da p
 as mensagens pela aba do LicitaPlena para `/api/chat-extensao` (`netlify/functions/chat-extensao.js`), que liga ao
 processo do CRM com aquele link. Status de cada uma: `STATUS` (todas "a homologar") e
 `_historico/chat-outras-plataformas-20261203.md`.
+
+## Aviso do chat na hora (0.6.0, 07/12/2026) — aguarda aprovação
+
+Objetivo: o pregoeiro escreveu, o aviso chega em segundos (computador, celular, e-mail), sem esperar o vigia do GitHub.
+
+- **Leitura** (`acompanhar-chat.mjs` e `chat-plataformas.mjs`): `MutationObserver` + releitura a cada 3 s. Com a aba
+  oculta a leitura é imediata (o Chrome atrasa temporizadores de aba em segundo plano; o observer não). A cada 3 s o
+  vigia manda `pulso` (sinal de vida) ao worker.
+- **Envio**: toda mensagem nova do órgão vai para `/api/chat-extensao` pela aba logada do LicitaPlena (a extensão segue
+  sem rede própria). Compras.gov usa `plataforma: "comprasgov"` e o link com `compra=<17 dígitos>`. Fila por aba em
+  `chrome.storage.session` (máx. 100, sem repetir): sem aba do LicitaPlena, sem login ou sem rede a mensagem fica na
+  fila e é reenviada a cada pulso/ronda; 400/413 descartam. A caixa "Avisar também no celular e no e-mail" vem marcada;
+  o popup abre o LicitaPlena em segundo plano se não houver aba dele.
+- **Servidor**: `chat-extensao.js` grava e chama `_aviso_chat.js`, que manda push (Web Push, urgência alta) e e-mail
+  (ZeptoMail) na mesma requisição, com as mesmas reservas dos robôs (`avisos_celular_enviados` `mud:<id>` e
+  `avisado_em`): 1 mensagem = 1 aviso por canal. Se o envio falhar, a reserva volta e o robô manda na volta seguinte.
+- **Sem repetir com os robôs do Compras.gov**: a linha gravada leva `detalhe.na_hora`; `semAvisoRepetido`
+  (`scripts/monitor_processos.js`, usado também pelo robô do Serpro) grava a mesma mensagem sem alerta; no sentido
+  contrário, `semRepetidas` no servidor descarta o que o robô já gravou.
+- **Sessão e aba dormindo** (`acompanhar-worker.mjs`): com a permissão do portal, sessão caída ou saída da sala não
+  encerra o vigia: fica "esperando" (aviso único "Sessão do portal caiu, entre de novo") e volta sozinho quando a sala
+  reabre na mesma aba. `chrome.alarms` (`lp-vigia`, 30 s, o mínimo do Chrome) reenvia filas e reinjeta o vigia em aba
+  sem pulso há mais de 90 s; o alarme some quando não há aba vigiada. A aba vigiada recebe `autoDiscardable: false`.
+- **Popup**: linha de estado ao vivo (`acompanhar-estado.mjs`): "Vigiando o chat de <pregão> — última leitura há N s",
+  "Abra a sala do pregão para vigiar", "Sessão do portal caiu, entre de novo".
+- **Permissão nova**: `alarms` (sem aviso na instalação). Continua sem `host_permissions`, sem `content_scripts`, sem
+  senha/certificado, sem resolver captcha, sem responder ao pregoeiro.
+
+Não provado ao vivo: seletores da sala de disputa logada do Compras.gov e das outras plataformas (seguem "a homologar"),
+push pelo Cloudflare (`node:crypto` no workerd e o teto de 10 ms de CPU) e o comportamento com a janela minimizada.

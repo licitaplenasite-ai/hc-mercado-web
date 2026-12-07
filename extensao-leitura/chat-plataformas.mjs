@@ -186,6 +186,7 @@ export function vigiarChatPlataforma(entrada) {
 
   const varrer = () => {
     if (parou) return;
+    ultimaVarredura = g.Date.now();
     const novas = [];
     for (const m of lerPagina(g.document, g.document.body?.innerText)) {
       const k = `${m.data_hora}|${semAcento(m.autor)}|${semAcento(m.texto)}`;
@@ -203,7 +204,13 @@ export function vigiarChatPlataforma(entrada) {
     if (g.document.hidden) naoLidas += novas.length;
     if (!enviar({ tipo: 'mensagens', itens: novas, naoLidas })) parar('extensao', false);
   };
-  const agendar = () => { if (!timer) timer = g.setTimeout(() => { timer = null; varrer(); }, 500); };
+  // Aba em segundo plano: o Chrome atrasa o setTimeout (1 s; 1 min depois de 5 min oculta), mas não o MutationObserver.
+  // Então, oculta, lê na hora (no máximo 1 leitura por segundo); à vista, junta as mudanças por 500 ms.
+  let ultimaVarredura = 0;
+  const agendar = () => {
+    if (g.document.hidden && g.Date.now() - ultimaVarredura >= 1000) return varrer();
+    if (!timer) timer = g.setTimeout(() => { timer = null; varrer(); }, 500);
+  };
   const observer = new g.MutationObserver(agendar);
   const aoVoltar = () => { if (!g.document.hidden && naoLidas) { naoLidas = 0; enviar({ tipo: 'visto' }); } };
   const aoSair = () => parar('recarregou');
@@ -221,16 +228,25 @@ export function vigiarChatPlataforma(entrada) {
   // Sala que troca de rota sem recarregar (SPA): se a página mudou, para; sessão encerrada também.
   const conferir = () => {
     if (`${g.location.href}`.split('#')[0] !== `${u.origin}${u.pathname}${u.search}`) return parar('saiu');
-    if (/sess[aã]o\s+(expirou|expirada|encerrada)/i.test(String(g.document.body?.innerText || '').slice(0, 20000))) return parar('sessao');
+    // "sessão encerrada" sozinho não vale: o pregoeiro escreve isso no chat e o vigia pararia no meio do pregão.
+    if (/sess[aã]o\s+(expirou|expirada|inv[aá]lida)|sua\s+sess[aã]o\s+(foi\s+)?(encerrada|finalizada)|fa[cç]a\s+(o\s+)?login\s+novamente/i.test(String(g.document.body?.innerText || '').slice(0, 20000))) return parar('sessao');
   };
 
   g.__lpAcompanhar = { chave, vistas, parar };
   varrer();
   pronto = true;
   observer.observe(g.document.body, { childList: true, subtree: true, characterData: true });
-  tick = g.setInterval(conferir, 3000);
+  // A cada 3 s: confere a rota/sessão, relê o chat (rede de segurança se o observer perder uma mudança) e dá sinal de
+  // vida ao worker, que mostra "última leitura há N s" no popup e reenvia o que ficou sem gravar.
+  tick = g.setInterval(() => {
+    conferir();
+    if (parou) return;
+    varrer();
+    if (!enviar({ tipo: 'pulso' })) parar('extensao', false);
+  }, 3000);
   g.addEventListener('pagehide', aoSair);
   g.document.addEventListener('visibilitychange', aoVoltar);
-  enviar({ tipo: 'iniciou', empresaCnpj: cnpj, empresaNome: String(entrada?.empresaNome || '').slice(0, 120), jaNaTela: vistas.size });
+  enviar({ tipo: 'iniciou', empresaCnpj: cnpj, empresaNome: String(entrada?.empresaNome || '').slice(0, 120), jaNaTela: vistas.size,
+    titulo: String(g.document.title || '').replace(/\s+/g, ' ').trim().slice(0, 60) || plataforma });
   return { status: 'iniciado', jaNaTela: vistas.size, plataforma };
 }

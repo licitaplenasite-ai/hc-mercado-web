@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { pararChat, vigiarChat } from './acompanhar-chat.mjs';
 import { criarWorkerAcompanhar, textoAlerta } from './acompanhar-worker.mjs';
+import { estadoVigia } from './acompanhar-estado.mjs';
 
 // ---- DOM mínimo: só o que o vigia usa (.classe, descendentes, parentElement, textContent) ----
 class No {
@@ -232,9 +233,10 @@ test('worker: notificação destacada com trecho/hora, badge, som opcional e sem
   assert.equal(textoAlerta([{ trecho: 'a', hora: null, motivos: [], importante: false }, { trecho: 'b', hora: null, motivos: [], importante: false }]).contextMessage, '2 mensagens novas');
 });
 
-test('worker: "parei de acompanhar" avisa; parar pelo botão não; remetente estranho é ignorado', () => {
+test('worker: "parei de acompanhar" avisa; parar pelo botão não; remetente estranho é ignorado', async () => {
   const r = chromeFalso(); criarWorkerAcompanhar(r.chrome);
   r.ouvintes.msg({ tipo: 'parou', motivo: 'sessao' }, rem);
+  await esperar();
   assert.match(r.notificacoes[0].title, /Parei de acompanhar/);
   assert.match(r.notificacoes[0].message, /sessão/);
   r.ouvintes.msg({ tipo: 'parou', motivo: 'voce' }, rem);
@@ -270,7 +272,7 @@ test('worker: clicar na notificação traz a aba de volta', async () => {
 
 test('manifesto de produção: permissões mínimas, sem <all_urls>, sem 127.0.0.1, sem content_scripts', () => {
   const m = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(m.permissions, ['activeTab', 'scripting', 'notifications', 'storage']);
+  assert.deepEqual(m.permissions, ['activeTab', 'scripting', 'notifications', 'storage', 'alarms']);
   assert.doesNotMatch(JSON.stringify(m), /127\.0\.0\.1|<all_urls>|\*:\/\/\*/);
   assert.equal('content_scripts' in m, false);
   assert.equal('host_permissions' in m, false);
@@ -299,7 +301,8 @@ test('reconexão: com "desde", o que chegou durante a recarga alerta já na 1ª 
   assert.equal(r.jaNaTela, 3);
   const itens = mensagens(c.env).flatMap(m => m.itens);
   assert.deepEqual(itens.map(i => i.trecho), ['Convocação enviada durante a recarga.']);
-  assert.deepEqual({ ...c.env.enviadas.find(m => m.tipo === 'iniciou') }, { tipo: 'iniciou', empresaCnpj: '', empresaNome: '', jaNaTela: 3, compra: 'p:19302805900082025', som: false, gravar: false });
+  assert.deepEqual({ ...c.env.enviadas.find(m => m.tipo === 'iniciou') }, { tipo: 'iniciou', empresaCnpj: '', empresaNome: '', jaNaTela: 3, compra: 'p:19302805900082025', som: false, gravar: false,
+    link: `${BASE}?compra=19302805900082025`, titulo: 'nº 90008/2025 (UASG 193028)' });
 });
 
 function chromeComSessao(opcoes = {}) {
@@ -309,8 +312,11 @@ function chromeComSessao(opcoes = {}) {
   r.permitido = opcoes.permitido ?? true;
   r.ouvintes.atualizada = null;
   r.ouvintes.removida = null;
-  r.chrome.storage = { session: { get: async k => ({ [k]: guardado[k] }), set: async o => Object.assign(guardado, o), remove: async k => { delete guardado[k]; } } };
+  r.chrome.storage = { session: { get: async k => (k === null ? { ...guardado } : { [k]: guardado[k] }), set: async o => Object.assign(guardado, o), remove: async k => { delete guardado[k]; } } };
   r.chrome.permissions = { contains: async () => r.permitido };
+  r.alarmes = [];
+  r.chrome.alarms = { create: (n, o) => r.alarmes.push([n, o]), clear: n => r.alarmes.push(['clear', n]), onAlarm: { addListener: f => { r.ouvintes.alarme = f; } } };
+  r.chrome.tabs.get = async () => ({ url: r.urlAba || '' });
   r.chrome.tabs.onUpdated = { addListener: f => { r.ouvintes.atualizada = f; } };
   r.chrome.tabs.onRemoved = { addListener: f => { r.ouvintes.removida = f; } };
   r.reinjecao = opcoes.reinjecao ?? { status: 'iniciado', jaNaTela: 2 };
@@ -353,7 +359,18 @@ test('worker: reconexão que volta sem chat na tela avisa para reabrir; página 
   s.ouvintes.msg({ tipo: 'parou', motivo: 'recarregou' }, rem); await esperar();
   s.ouvintes.atualizada(7, { status: 'complete' }); await esperar();
   assert.match(s.notificacoes.at(-1).title, /Parei de acompanhar/);
-  assert.deepEqual(s.guardado, {});
+  assert.match(s.notificacoes.at(-1).message, /volto a vigiar sozinho/);
+  // Fica esperando a sala voltar nesta aba: outra página carregada não avisa de novo; a sala de volta retoma calado.
+  assert.equal(s.guardado['lp-acompanhar:7'].esperando, 'recarregou');
+  const avisos = s.notificacoes.length;
+  s.ouvintes.atualizada(7, { status: 'complete' }); await esperar();
+  assert.equal(s.notificacoes.length, avisos);
+  s.reinjecao = { status: 'iniciado', jaNaTela: 2 };
+  s.ouvintes.atualizada(7, { url: 'https://cnetmobile.estaleiro.serpro.gov.br/x' }); await esperar(); // troca de rota sem recarregar
+  assert.equal(s.exec.length, 3);
+  s.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', jaNaTela: 2 }, rem); await esperar();
+  assert.equal(s.guardado['lp-acompanhar:7'].esperando, undefined);
+  assert.equal(s.notificacoes.length, avisos);
 });
 
 test('worker: sem permissão do portal, ou recargas demais em 10 min, avisa "parei" na hora; fechar a aba avisa e limpa', async () => {
@@ -385,4 +402,172 @@ test('reconexão com "chave" só retoma na mesma compra', () => {
   const c = cenario({ html: HIST });
   assert.equal(c.iniciar({ chave: 'p:19302805900082026' }).status, 'pagina_nao_suportada');
   assert.equal(c.iniciar({ chave: 'p:19302805900082025' }).status, 'iniciado');
+});
+
+// ---- aviso na hora (0.6.0) ----
+test('aba em segundo plano: mensagem nova é lida na hora, sem esperar temporizador (o Chrome atrasa timers de aba oculta)', () => {
+  const c = cenario({ html: HIST });
+  c.iniciar({ gravar: true });
+  c.dom.hidden = true;
+  c.env.agora += 5000;
+  c.nova('', 'Convocação do item 3.', '01/12/2026 11:59');
+  c.env.observadores.at(-1).f(); // só o observer; nenhum timer rodou
+  const [m] = mensagens(c.env);
+  assert.equal(m.itens[0].trecho, 'Convocação do item 3.');
+  assert.equal(m.link, `${BASE}?compra=19302805900082025`);
+  assert.deepEqual({ ...m.itens[0].mensagem }, { autor: 'Pregoeiro', data_hora: '2026-12-01T11:59:00', texto: 'Convocação do item 3.' });
+  // Rajada de mudanças na mesma hora não relê a página a cada uma: cai no temporizador.
+  c.nova('', 'Segunda.', '01/12/2026 11:59');
+  c.env.observadores.at(-1).f();
+  assert.equal(mensagens(c.env).length, 1);
+  assert.equal(c.env.timers.length, 1);
+});
+
+test('a cada 3 s relê o chat (rede de segurança do observer) e dá sinal de vida; extensão recarregada para calado', () => {
+  const c = cenario({ html: HIST });
+  c.iniciar({});
+  c.nova('', 'Mensagem que o observer perdeu.', '01/12/2026 11:59');
+  c.env.intervalos[0]();
+  assert.deepEqual(c.env.enviadas.slice(-2).map(m => m.tipo), ['mensagens', 'pulso']);
+  c.env.intervalos[0]();
+  assert.equal(mensagens(c.env).length, 1, 'não reenvia a mesma mensagem');
+  c.janela.chrome.runtime.sendMessage = () => { throw new Error('Extension context invalidated'); };
+  c.env.intervalos[0]();
+  assert.equal('__lpAcompanhar' in c.janela, false);
+});
+
+test('"sessão encerrada" escrita pelo pregoeiro não para o vigia; aviso de sessão do portal para', () => {
+  const c = cenario({ html: HIST });
+  c.iniciar({});
+  c.dom.body.innerText = 'Pregoeiro: Sessão encerrada por hoje, retornamos amanhã às 9h.';
+  c.env.intervalos[0]();
+  assert.equal(c.env.enviadas.some(m => m.tipo === 'parou'), false);
+  for (const texto of ['Sua sessão foi encerrada.', 'Sessão inválida', 'Faça login novamente']) {
+    const d = cenario({ html: HIST });
+    d.iniciar({});
+    d.dom.body.innerText = texto;
+    d.env.intervalos[0]();
+    assert.equal(d.env.enviadas.at(-1).motivo, 'sessao', texto);
+  }
+});
+
+const LINK_GOV = `${BASE}?compra=19302805900082025`;
+const itemGov = (texto, data_hora = '2026-12-01T11:59:00') => ({ trecho: texto, hora: '11:59', motivos: [], citaEmpresa: false, importante: false, mensagem: { autor: 'Pregoeiro', data_hora, texto } });
+const enviosChat = r => r.envios.filter(e => e[1] === '/api/chat-extensao').map(e => e[0]);
+function chromeChat({ abas = [], envio = { ok: true, processos: 1 } } = {}) {
+  const r = chromeComSessao({ abas, envio });
+  r.envios = [];
+  const exec = r.chrome.scripting.executeScript;
+  r.chrome.scripting.executeScript = async o => { if (o.func.name === 'enviarNaPagina') r.envios.push(o.args); return exec(o); };
+  return r;
+}
+
+test('worker: mensagem do Compras.gov vai na hora para /api/chat-extensao; sem aba do LicitaPlena fica na fila e vai depois, uma vez só', async () => {
+  const abas = [], envio = { ok: true, processos: 1 };
+  const r = chromeChat({ abas, envio }); const w = criarWorkerAcompanhar(r.chrome);
+  r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:19302805900082025', link: LINK_GOV, titulo: 'nº 90008/2025', gravar: true, jaNaTela: 1 }, rem); await esperar();
+  assert.deepEqual(r.alarmes[0], ['lp-vigia', { periodInMinutes: 0.5 }]);
+  r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Convocação.')], link: LINK_GOV, gravar: true }, rem); await esperar();
+  assert.equal(enviosChat(r).length, 0);
+  assert.match(r.notificacoes.at(-1).message, /Abra o LicitaPlena/);
+  assert.equal(r.guardado['lp-acompanhar:7'].fila.length, 1);
+  // Mesma mensagem reenviada pelo vigia (recarga) não duplica na fila; outra entra.
+  r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Convocação.'), itemGov('Prazo de 2 horas.')], link: LINK_GOV, gravar: true }, rem); await esperar();
+  assert.equal(r.guardado['lp-acompanhar:7'].fila.length, 2);
+  // Usuário abriu o LicitaPlena: a ronda do alarme envia tudo e esvazia a fila.
+  abas.push({ id: 3 });
+  r.ouvintes.alarme({ name: 'lp-vigia' }); await esperar();
+  assert.deepEqual(enviosChat(r), [{ plataforma: 'comprasgov', link: LINK_GOV, mensagens: [itemGov('Convocação.').mensagem, itemGov('Prazo de 2 horas.').mensagem] }]);
+  assert.deepEqual(r.guardado['lp-acompanhar:7'].fila, []);
+  await w.ronda(); await esperar();
+  assert.equal(enviosChat(r).length, 1, 'fila vazia não reenvia');
+});
+
+test('worker: falha passageira (sem login, sem rede, limite) mantém na fila e repete; recusa pelo formato descarta', async () => {
+  const envio = { ok: false, status: 401, erro: 'Entre no LicitaPlena nesta janela e tente de novo.' };
+  const r = chromeChat({ abas: [{ id: 3 }], envio }); const w = criarWorkerAcompanhar(r.chrome);
+  r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', link: LINK_GOV, gravar: true, jaNaTela: 1 }, rem); await esperar();
+  r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Aceito a proposta.')], link: LINK_GOV, gravar: true }, rem); await esperar();
+  assert.equal(r.guardado['lp-acompanhar:7'].fila.length, 1);
+  assert.match(r.notificacoes.at(-1).message, /Entre no LicitaPlena/);
+  Object.assign(envio, { status: 0, erro: 'Sem conexão com o LicitaPlena.' });
+  await w.ronda(); await esperar();
+  assert.equal(r.guardado['lp-acompanhar:7'].fila.length, 1);
+  Object.assign(envio, { status: 400, erro: 'Mensagem sem texto ou com data/hora inválida.' });
+  await w.ronda(); await esperar();
+  assert.deepEqual(r.guardado['lp-acompanhar:7'].fila, []);
+  assert.equal(enviosChat(r).length, 3);
+  // Sinal de vida atualiza a "última leitura" que o popup mostra.
+  r.guardado['lp-acompanhar:7'].ultimaLeitura = 1;
+  r.ouvintes.msg({ tipo: 'pulso' }, rem); await esperar();
+  assert.ok(r.guardado['lp-acompanhar:7'].ultimaLeitura > 1);
+});
+
+test('worker: sem "gravar" nada sai do computador; página sem a compra na URL não envia', async () => {
+  const r = chromeChat({ abas: [{ id: 3 }] }); criarWorkerAcompanhar(r.chrome);
+  r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', link: LINK_GOV, gravar: false, jaNaTela: 1 }, rem); await esperar();
+  r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Oi.')], link: LINK_GOV, gravar: false }, rem); await esperar();
+  r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Oi 2.')], link: null, gravar: true }, rem); await esperar();
+  assert.deepEqual(enviosChat(r), []);
+  assert.equal(r.notificacoes.filter(n => /pregoeiro/i.test(n.title)).length, 2, 'o aviso local sai nos dois casos');
+});
+
+test('worker: sessão do portal caiu -> avisa uma vez "entre de novo", espera e volta sozinho quando a sala reabre', async () => {
+  const r = chromeComSessao({ reinjecao: { status: 'pagina_nao_suportada' } }); criarWorkerAcompanhar(r.chrome);
+  r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', som: true, jaNaTela: 2 }, rem); await esperar();
+  r.ouvintes.msg({ tipo: 'parou', motivo: 'sessao', som: true }, rem); await esperar();
+  assert.match(r.notificacoes.at(-1).title, /Sessão do portal caiu, entre de novo/);
+  assert.equal(r.guardado['lp-acompanhar:7'].esperando, 'sessao');
+  r.ouvintes.atualizada(7, { status: 'complete' }); await esperar(); // tela de login carregou
+  assert.equal(r.notificacoes.length, 1);
+  r.reinjecao = { status: 'iniciado', jaNaTela: 2 };
+  r.ouvintes.atualizada(7, { status: 'complete' }); await esperar(); // logou e voltou à sala
+  assert.equal(typeof r.exec.at(-1)[1].desde, 'number');
+  assert.equal(r.notificacoes.length, 1);
+
+  // Recarregou e caiu na tela de login: o motivo é a sessão, não "recarregou".
+  const l = chromeComSessao({ reinjecao: { status: 'pagina_nao_suportada' } }); criarWorkerAcompanhar(l.chrome);
+  l.urlAba = 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/login';
+  l.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', jaNaTela: 2 }, rem); await esperar();
+  l.ouvintes.msg({ tipo: 'parou', motivo: 'recarregou' }, rem); await esperar();
+  l.ouvintes.atualizada(7, { status: 'complete' }); await esperar();
+  assert.match(l.notificacoes.at(-1).title, /Sessão do portal caiu/);
+});
+
+test('worker: ronda do alarme acorda aba sem sinal de vida; se não responde, avisa uma vez; sem abas, desliga o alarme', async () => {
+  const r = chromeComSessao(); const w = criarWorkerAcompanhar(r.chrome);
+  r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', jaNaTela: 2 }, rem); await esperar();
+  await w.ronda(); await esperar();
+  assert.equal(r.exec.length, 0, 'com sinal de vida recente não mexe na aba');
+  r.guardado['lp-acompanhar:7'].ultimaLeitura = Date.now() - 200e3;
+  await w.ronda(); await esperar();
+  assert.equal(r.exec.at(-1)[0], 'vigiarChat');
+  assert.equal(r.notificacoes.length, 0);
+
+  const s = chromeComSessao({ reinjecao: { status: 'falhou' } }); const ws = criarWorkerAcompanhar(s.chrome);
+  s.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', jaNaTela: 2 }, rem); await esperar();
+  s.guardado['lp-acompanhar:7'].ultimaLeitura = Date.now() - 200e3;
+  await ws.ronda(); await esperar();
+  assert.match(s.notificacoes.at(-1).message, /parou de responder/);
+  assert.equal(s.guardado['lp-acompanhar:7'].esperando, 'sem_resposta');
+  await ws.ronda(); await esperar();
+  assert.equal(s.notificacoes.length, 1);
+  s.ouvintes.removida(7); await esperar();
+  await ws.ronda();
+  assert.deepEqual(s.alarmes.at(-1), ['clear', 'lp-vigia']);
+});
+
+test('popup: estado do vigia em palavras de leigo', () => {
+  const agora = 1_000_000_000;
+  const base = { titulo: 'nº 90008/2025 (UASG 193028)', gravar: true, ultimaLeitura: agora - 4000, fila: [] };
+  assert.match(estadoVigia(null, agora).texto, /Abra a sala do pregão para vigiar/);
+  assert.equal(estadoVigia(base, agora).texto, 'Vigiando o chat de nº 90008/2025 (UASG 193028) — última leitura há 4 s.');
+  assert.match(estadoVigia({ ...base, gravar: false }, agora).texto, /só neste computador/);
+  assert.match(estadoVigia({ ...base, fila: [{}, {}] }, agora).texto, /2 mensagem\(ns\) esperando envio: deixe o LicitaPlena aberto e logado/);
+  assert.match(estadoVigia({ ...base, esperando: 'sessao' }, agora).texto, /^Sessão do portal caiu, entre de novo/);
+  assert.match(estadoVigia({ ...base, esperando: 'saiu' }, agora).texto, /a aba saiu da sala/);
+  assert.match(estadoVigia({ ...base, recarregando: agora }, agora).texto, /recarregando/);
+  const parado = estadoVigia({ ...base, ultimaLeitura: agora - 5 * 60e3 }, agora);
+  assert.deepEqual([parado.tipo, /há 5 min/.test(parado.texto)], ['sem_resposta', true]);
+  assert.match(estadoVigia({ ultimaLeitura: agora }, agora).texto, /este pregão/);
 });

@@ -161,3 +161,22 @@ test("comAlerta: mensagem do pregoeiro (extensão) avisa mesmo de item fora dos 
   assert.equal(m.comAlerta(sistema, false, [1, 2]), false);
   assert.equal(m.comAlerta(pregoeiro, true, [1, 2]), false, "1ª verificação: histórico sem alerta");
 });
+
+test("semAvisoRepetido: mensagem que a extensão já avisou na hora entra sem alerta; o resto fica igual; falha na leitura não trava", async () => {
+  const linhas = [
+    { processo_id: "p1", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão (item 3): "Envie a proposta ajustada em 2 horas"' },
+    { processo_id: "p1", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão: "Outra mensagem"' },
+    { processo_id: "p2", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão: "Envie a proposta ajustada em 2 horas"' }, // outro processo
+    { processo_id: "p1", tipo: "status", alerta: true, resumo: "Situação mudou" },
+  ];
+  const consultas = [];
+  const rest = async (c) => { consultas.push(c); return { json: async () => [{ processo_id: "p1", resumo: 'Pregoeiro no chat: "Envie a proposta ajustada em 2 horas"' }] }; };
+  const r = await m.semAvisoRepetido(linhas, rest, Date.parse("2026-12-07T15:00:00Z"));
+  assert.deepEqual(r.map((l) => l.alerta), [false, true, true, true]);
+  assert.match(consultas[0], /processo_id=in\.\(p1,p2\)&tipo=eq\.chat&detalhe->>na_hora=eq\.true/);
+  assert.equal(linhas[0].alerta, true, "não altera a linha recebida");
+  assert.deepEqual(await m.semAvisoRepetido(linhas, async () => { throw new Error("fora do ar"); }), linhas);
+  assert.equal(consultas.length, 1);
+  assert.deepEqual(await m.semAvisoRepetido([linhas[3]], rest), [linhas[3]]);
+  assert.equal(consultas.length, 1, "sem chat com alerta não consulta o banco");
+});

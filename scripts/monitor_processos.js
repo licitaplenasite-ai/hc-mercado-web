@@ -193,6 +193,24 @@ function comAlerta(m, inicial, itens) {
   return !(itens?.length && doItem.length && !doItem.some((n) => itens.includes(n)));
 }
 
+// Mensagem do chat que a extensão do cliente já gravou e avisou na hora (netlify/functions/chat-extensao.js, linhas com
+// detalhe.na_hora) entra sem alerta: a mesma mensagem lida por dois caminhos = 1 aviso. Compara o começo do texto
+// (120 caracteres) no mesmo processo, últimas 6 h. Falha na consulta não segura a gravação (o pior caso é repetir).
+async function semAvisoRepetido(linhas, rest, agora = Date.now()) {
+  const doChat = (l) => l.tipo === "chat" && l.alerta;
+  const ids = [...new Set(linhas.filter(doChat).map((l) => l.processo_id))];
+  if (!ids.length) return linhas;
+  try {
+    const ja = await (await rest(`operacao_monitor_mudancas?processo_id=in.(${ids.join(",")})&tipo=eq.chat&detalhe->>na_hora=eq.true` +
+      `&detectado_em=gte.${q(iso(agora - 6 * 3600000))}&select=processo_id,resumo&limit=500`)).json();
+    const trechos = ja.map((j) => { const r = String(j.resumo || ""); return { p: j.processo_id, t: r.slice(r.indexOf('"')).replace(/"$/, "").slice(0, 121) }; })
+      .filter((x) => x.t.length > 1);
+    return linhas.map((l) => (doChat(l) && trechos.some((x) => x.p === l.processo_id && String(l.resumo).includes(x.t)) ? { ...l, alerta: false } : l));
+  } catch {
+    return linhas;
+  }
+}
+
 // ---------- rede ----------
 
 function criarLeitor({ fetchImpl = (...a) => fetch(...a), esperar = (ms) => new Promise((r) => setTimeout(r, ms)), agora = Date.now } = {}) {
@@ -340,8 +358,8 @@ async function rodar({ rest = restFetch, leitor = criarLeitor(), agora = Date.no
       if (r.mudancas.length) {
         // Representação = só as linhas realmente novas (a mesma chave já gravada é ignorada pelo banco).
         novas = await (await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=alerta", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-          body: JSON.stringify(r.mudancas.map((m) => ({ organizacao_id: linha.organizacao_id, empresa_id: linha.empresa_id, processo_id: linha.processo_id,
-            chave: m.chave.slice(0, 200), tipo: m.tipo, resumo: curto(m.resumo, 600), detalhe: m.detalhe || {}, fonte: m.fonte, ocorrido_em: m.ocorrido_em, alerta: m.alerta }))) })).json();
+          body: JSON.stringify(await semAvisoRepetido(r.mudancas.map((m) => ({ organizacao_id: linha.organizacao_id, empresa_id: linha.empresa_id, processo_id: linha.processo_id,
+            chave: m.chave.slice(0, 200), tipo: m.tipo, resumo: curto(m.resumo, 600), detalhe: m.detalhe || {}, fonte: m.fonte, ocorrido_em: m.ocorrido_em, alerta: m.alerta })), rest, agora())) })).json();
       }
       patch = r.patch;
       contagem.verificados += 1; contagem.mudancas += novas.filter((m) => m.alerta).length;
@@ -361,4 +379,4 @@ if (require.main === module) {
 }
 
 module.exports = { rodar, verificarProcesso, encerramentoAGravar, referenciaDoProcesso, idCompraDoLink, partesPncp, classificarTexto, mudancasDoHistorico,
-  mudancasDaCompra, retratoDaCompra, mudancasDosItens, retratoDosItens, mudancasDoChat, citaCnpj, comAlerta, criarLeitor, dataPncp };
+  mudancasDaCompra, retratoDaCompra, mudancasDosItens, retratoDosItens, mudancasDoChat, citaCnpj, comAlerta, semAvisoRepetido, criarLeitor, dataPncp };

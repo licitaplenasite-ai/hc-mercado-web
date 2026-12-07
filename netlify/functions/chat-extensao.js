@@ -2,14 +2,18 @@
 // Licitações-e, Licitanet, Licitar Digital, BBMNET, Compras RJ/MG, BEC SP, e-Compras AM, Petronect. A extensão lê a
 // aba que o próprio usuário abriu e manda só as mensagens novas do órgão; aqui elas viram linhas de
 // operacao_monitor_mudancas (tipo "chat", fonte "extensao") dos processos DO USUÁRIO que têm esse link colado no CRM.
-// Dali o aviso já existente leva ao celular (scripts/avisos_celular.js) e ao e-mail (scripts/lembretes_licitacoes.py).
-//   POST {plataforma, link, mensagens:[{autor, data_hora, texto}]} -> {ok, processos, novas}
+// Compras.gov (07/12): plataforma "comprasgov", link = página da compra (?compra=<17 dígitos>); o processo é achado
+// pela compra (operacao_monitor_processos.id_compra ou link do CRM com esse compra=), não pelo link exato.
+// O aviso sai NA HORA, daqui mesmo (_aviso_chat.js: push e e-mail); os robôs (scripts/avisos_celular.js e
+// scripts/lembretes_licitacoes.py) seguem como rede de segurança, com a mesma reserva (sem aviso repetido).
+//   POST {plataforma, link, mensagens:[{autor, data_hora, texto}]} -> {ok, processos, novas, avisos:{push, email}}
 // Por que não /api/pregao-gravado: aquela base é a compartilhada do Compras.gov (id de 17 dígitos); esta mensagem é
 // do processo do cliente e fica só na organização dele (RLS de operacao_monitor_mudancas).
 // Rota registrada em functions/api/[nome].js ("chat-extensao").
 const crypto = require("node:crypto");
 const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario } = require("./_auth");
 const { semCpf } = require("./_cpf");
+const { avisarNaHora } = require("./_aviso_chat");
 
 const SUPABASE_URL = "https://lsqjamqvmrcyrvowndiu.supabase.co";
 const LIMITE_DIARIO = 3000; // cada lote de mensagens novas = 1 chamada; uma sessão agitada dá dezenas por hora
@@ -24,6 +28,10 @@ const HOSTS = {
   "compras-rj": ["www.compras.rj.gov.br"], "compras-mg": ["compras.mg.gov.br", "www.compras.mg.gov.br"], "bec-sp": ["www.bec.sp.gov.br"],
   "e-compras-am": ["e-compras.am.gov.br", "www.e-compras.am.gov.br"], petronect: ["www.petronect.com.br"],
 };
+const HOST_COMPRASGOV = "cnetmobile.estaleiro.serpro.gov.br";
+// Mesmo endereço que o robô do Serpro grava em detalhe.link (scripts/chat_comprasgov_serpro.js, ACOMPANHAR).
+const ACOMPANHAR = `https://${HOST_COMPRASGOV}/comprasnet-web/public/compras/acompanhamento-compra?compra=`;
+const REPETIDA_HORAS = 6;
 const STATUS_FORA = "perdido,arquivado,contratado";
 const PAPEL = /^(pregoeir[oa]|agente de contrata|presidente da comiss|comiss[aã]o|equipe de apoio|leiloeir|autoridade competente|comprador|sistema)/i;
 // Mesma regra do robô da nuvem (scripts/chat_portais.js, SISTEMA_IMPORTA): "Sistema" só alerta quando muda o rumo.
@@ -37,10 +45,20 @@ function linkNormal(plataforma, link) {
   return `${u.origin}${u.pathname}${u.search}`.slice(0, 500);
 }
 
+// Compras.gov: só https no host oficial, com compra=<17 dígitos>. Devolve o id da compra ou null.
+function compraDoLink(link) {
+  let u;
+  try { u = new URL(String(link || "")); } catch { return null; }
+  const c = u.searchParams.getAll("compra");
+  return u.protocol === "https:" && !u.username && !u.password && u.hostname === HOST_COMPRASGOV && c.length === 1 && /^\d{17}$/.test(c[0]) ? c[0] : null;
+}
+
 function validar(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return { erro: "Pedido inválido." };
-  if (!Object.hasOwn(HOSTS, d.plataforma)) return { erro: "Plataforma não suportada." };
-  const link = linkNormal(d.plataforma, d.link);
+  const comprasgov = d.plataforma === "comprasgov";
+  if (!comprasgov && !Object.hasOwn(HOSTS, d.plataforma)) return { erro: "Plataforma não suportada." };
+  const idCompra = comprasgov ? compraDoLink(d.link) : null;
+  const link = comprasgov ? idCompra && ACOMPANHAR + idCompra : linkNormal(d.plataforma, d.link);
   if (!link) return { erro: "O link não é de um site oficial da plataforma." };
   if (!Array.isArray(d.mensagens) || !d.mensagens.length || d.mensagens.length > MAX_MENSAGENS) return { erro: `Envie de 1 a ${MAX_MENSAGENS} mensagens.` };
   const mensagens = [];
@@ -52,11 +70,13 @@ function validar(d) {
     if (!PAPEL.test(autor)) continue; // licitante (ou desconhecido) não é guardado: não é do órgão
     mensagens.push({ autor, data_hora: dataHora, texto });
   }
-  return { dados: { plataforma: d.plataforma, link, mensagens } };
+  return { dados: { plataforma: d.plataforma, link, mensagens, ...(idCompra ? { idCompra } : {}) } };
 }
 
 // Mensagens -> linhas de operacao_monitor_mudancas para um processo. Chave estável = sem aviso repetido.
-function mudancas(mensagens, { processo, link, agora = Date.now() }) {
+// naHora (Compras.gov): marca a linha para os robôs que leem o mesmo chat por outro caminho não avisarem de novo
+// (semAvisoRepetido em scripts/monitor_processos.js).
+function mudancas(mensagens, { processo, link, agora = Date.now(), naHora = false }) {
   const cnpj = String(processo.operacao_empresas?.cnpj || "").replace(/\D/g, "");
   return mensagens.map((m) => {
     const quando = Date.parse(`${m.data_hora}-03:00`);
@@ -65,7 +85,7 @@ function mudancas(mensagens, { processo, link, agora = Date.now() }) {
     return { organizacao_id: processo.organizacao_id, empresa_id: processo.empresa_id, processo_id: processo.id,
       chave: crypto.createHash("md5").update(`${link}|${m.data_hora}|${m.autor}|${m.texto}`).digest("hex"), tipo: "chat",
       resumo: `${m.autor} no chat: "${m.texto.slice(0, 500)}"`.slice(0, 600),
-      detalhe: { autor: m.autor, link, ...(citaCnpj ? { cita_cnpj: true } : {}) }, fonte: "extensao",
+      detalhe: { autor: m.autor, link, ...(citaCnpj ? { cita_cnpj: true } : {}), ...(naHora ? { na_hora: true } : {}) }, fonte: "extensao",
       ocorrido_em: new Date(quando).toISOString(), alerta: importa && agora - quando <= JANELA_MS };
   });
 }
@@ -75,7 +95,8 @@ async function rest(caminho, opcoes = {}) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, { ...opcoes, signal: globalThis.AbortSignal.timeout(15000),
     headers: { apikey: chave, Authorization: `Bearer ${chave}`, "Content-Type": "application/json", ...(opcoes.headers || {}) } });
   if (!r.ok) throw new Error(`Supabase ${caminho.split("?")[0]} HTTP ${r.status}`);
-  return r.json();
+  const texto = await r.text(); // DELETE e PATCH com return=minimal voltam sem corpo
+  return texto ? JSON.parse(texto) : null;
 }
 
 // Processos do usuário com esse link: só nas organizações em que ele é membro (e na empresa dele, se o papel for
@@ -97,6 +118,31 @@ async function processosDoUsuario(userId, link, ler = rest) {
   });
 }
 
+// Compras.gov: processos do usuário ligados a esta compra, pelo monitor (id_compra) ou pelo link colado no CRM.
+// Mesmas travas de processosDoUsuario: só organizações do usuário, empresa do papel e nunca papel "leitura".
+async function processosDaCompra(userId, idCompra, ler = rest) {
+  const membros = (await ler(`operacao_membros?usuario_id=eq.${encodeURIComponent(userId)}&papel=neq.leitura&select=organizacao_id,empresa_id,papel`))
+    .filter((m) => m.papel !== "leitura");
+  if (!membros.length) return [];
+  const orgs = [...new Set(membros.map((m) => m.organizacao_id))].join(",");
+  const ids = (await ler(`operacao_monitor_processos?id_compra=eq.${idCompra}&organizacao_id=in.(${orgs})&select=processo_id&limit=50`)).map((l) => l.processo_id);
+  const procs = await ler(`operacao_processos?organizacao_id=in.(${orgs})&status=not.in.(${STATUS_FORA})` +
+    `&or=(${ids.length ? `id.in.(${ids.join(",")}),` : ""}url_origem.like.*compra%3D${idCompra}*)` +
+    "&select=id,organizacao_id,empresa_id,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj)&limit=50");
+  return procs.filter((p) => membros.some((m) => m.organizacao_id === p.organizacao_id && (!m.empresa_id || m.empresa_id === p.empresa_id)));
+}
+
+// Compras.gov: mensagem que o robô do Serpro ou o monitor já gravou para o processo (mesmo começo de texto, últimas
+// horas) não entra de novo: 1 mensagem = 1 aviso. shortcut: compara os 120 primeiros caracteres; pregoeiro que repetir
+// a mesma frase em menos de 6 h fica só com o aviso do robô (até 3 min depois).
+async function semRepetidas(mensagens, processoId, ler = rest, agora = Date.now()) {
+  const desde = new Date(agora - REPETIDA_HORAS * 3600000).toISOString();
+  const ja = await ler(`operacao_monitor_mudancas?processo_id=eq.${processoId}&tipo=eq.chat&detectado_em=gte.${desde}&select=resumo,chave&limit=500`);
+  // Só linhas dos robôs (chave "sp:" do Serpro ou "chat|" do monitor); as desta função o banco já barra pela chave.
+  const dosRobos = (ja || []).filter((j) => /^(sp:|chat\|)/.test(j.chave || "")).map((j) => String(j.resumo || ""));
+  return mensagens.filter((m) => !dosRobos.some((r) => r.includes(`"${m.texto.slice(0, 120)}`)));
+}
+
 exports.handler = async (event) => {
   const headers = { ...cabecalhosPadrao(event), "Cache-Control": "no-store" };
   const responder = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify(body) });
@@ -113,12 +159,19 @@ exports.handler = async (event) => {
   try {
     const cota = await verificarLimiteDiario(auth.userId, "chat-extensao", LIMITE_DIARIO);
     if (!cota.ok) return responder(cota.status, { erro: cota.erro });
-    const procs = await processosDoUsuario(auth.userId, v.dados.link);
-    const linhas = procs.flatMap((p) => mudancas(v.dados.mensagens, { processo: p, link: v.dados.link }));
+    const { idCompra, link, mensagens } = v.dados;
+    const procs = idCompra ? await processosDaCompra(auth.userId, idCompra) : await processosDoUsuario(auth.userId, link);
+    const linhas = [];
+    for (const p of procs.slice(0, 5)) {
+      linhas.push(...mudancas(idCompra ? await semRepetidas(mensagens, p.id) : mensagens, { processo: p, link, naHora: Boolean(idCompra) }));
+    }
     if (!linhas.length) return responder(200, { ok: true, processos: procs.length, novas: 0 });
-    const novas = await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=alerta", { method: "POST",
-      headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(linhas) });
-    return responder(200, { ok: true, processos: procs.length, novas: novas.filter((m) => m.alerta).length });
+    // Representação = só as linhas realmente novas: mensagem reenviada pela extensão não volta e não avisa de novo.
+    const novas = (await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=id,processo_id,resumo,detalhe,alerta", { method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(linhas) })).filter((m) => m.alerta);
+    // Aviso na hora; se falhar, a mensagem já está gravada e o robô avisa na próxima volta.
+    const avisos = novas.length ? await avisarNaHora(novas, { rest }).catch((e) => { console.error("chat-extensao aviso:", e.message); return { push: 0, email: 0 }; }) : { push: 0, email: 0 };
+    return responder(200, { ok: true, processos: procs.length, novas: novas.length, avisos });
   } catch (e) {
     console.error("chat-extensao:", e.message);
     return responder(502, { erro: "Não foi possível gravar o chat agora. Tente novamente." });
@@ -128,4 +181,6 @@ exports.handler = async (event) => {
 exports.validar = validar;
 exports.mudancas = mudancas;
 exports.processosDoUsuario = processosDoUsuario;
+exports.processosDaCompra = processosDaCompra;
+exports.semRepetidas = semRepetidas;
 exports.HOSTS = HOSTS;
