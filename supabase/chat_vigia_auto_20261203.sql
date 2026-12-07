@@ -132,6 +132,8 @@ do $$ begin
     execute 'alter publication supabase_realtime add table public.operacao_monitor_mudancas';
   end if;
 end $$;
+--    A mesma publicação serve o aviso do chat em qualquer tela aberta (aviso-chat.js, 07/12); o índice da releitura de
+--    reserva dele fica junto da tabela, em operacao_monitor_edital.sql (operacao_monitor_mudancas_chat_idx).
 
 -- 5) E-mail do aviso do chat (decisão do dono, 03/12: e-mail é o canal principal; WhatsApp parado). Fica na linha de
 --    preferências do aviso no celular (avisos_celular.sql), que o próprio usuário já lê (select só da própria linha).

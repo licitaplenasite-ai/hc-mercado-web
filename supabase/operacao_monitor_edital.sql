@@ -58,6 +58,9 @@ create table if not exists public.operacao_monitor_mudancas (
 );
 create index if not exists operacao_monitor_mudancas_processo_idx on public.operacao_monitor_mudancas (processo_id, detectado_em desc);
 create index if not exists operacao_monitor_mudancas_aviso_idx on public.operacao_monitor_mudancas (detectado_em) where alerta and avisado_em is null;
+-- Aviso do chat em qualquer tela aberta (aviso-chat.js, 07/12): cada tela relê as mensagens de chat das últimas 12 h
+-- (a cada 20 s se o Realtime cair). Índice só dessas linhas, por data, para a releitura não varrer a tabela inteira.
+create index if not exists operacao_monitor_mudancas_chat_idx on public.operacao_monitor_mudancas (detectado_em desc) where tipo = 'chat' and alerta;
 
 alter table public.operacao_monitor_processos enable row level security;
 alter table public.operacao_monitor_mudancas enable row level security;
