@@ -313,7 +313,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = { situacao
     const sit = situacao();
     // No iPhone fora da Tela de Início o próprio interruptor já mostra os 3 passos de instalar.
     const chave = interruptor();
-    const fixos = () => [chave, ehIphone ? null : blocoInstalar()].filter(Boolean);
+    // Som e filtro do aviso do chat com a tela aberta (aviso-chat.js): não dependem do push, aparecem em qualquer aparelho.
+    const chatNaTela = window.LicitaAvisoChat?.blocoPreferencias?.();
+    const fixos = () => [chave, chatNaTela, ehIphone ? null : blocoInstalar()].filter(Boolean);
     corpo.replaceChildren(...fixos(), criar("p", { className: "lp-dica", textContent: "Carregando…" }));
     fundo.querySelector(".lp-gaveta-fechar").focus();
     if (sit === "ios-antigo" || sit === "sem-suporte") { corpo.replaceChildren(...fixos()); return; }
