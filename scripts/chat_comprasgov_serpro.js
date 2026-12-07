@@ -25,7 +25,7 @@
 // Env: SERPRO_INTEGRA_COMPRAS_KEY e SERPRO_INTEGRA_COMPRAS_SECRET (sem elas o robô avisa e sai sem erro; nunca vão ao
 //   log). Opcionais: INTEGRA_COMPRAS_MAX_MES (300), INTEGRA_COMPRAS_HORAS_APOS (360), PAUSA_INTEGRA_MS (2000, mínimo
 //   1000 entre chamadas), INTEGRA_COMPRAS_BASE (produção), LIMITE_MINUTOS_CHAT (2,5 por rodada).
-const { mudancasDoChat } = require("./monitor_processos");
+const { mudancasDoChat, semAvisoRepetido } = require("./monitor_processos");
 const { semCpf } = require("../netlify/functions/_cpf");
 const { nucleosDoNome, citaNome, vigiar, avisarQueParou, executarAvisos, SISTEMA_IMPORTA, JANELA_MS, inicioDaSessao, idsComSessaoNoCrm, trechoDosIds } = require("./chat_portais");
 
@@ -236,7 +236,8 @@ async function rodar({ rest = require("./supabase_dados").restFetch, cliente, ag
       if (corpo.length) {
         // (processo_id, chave) é único: mensagem já gravada é ignorada e não volta na resposta (sem aviso repetido).
         const novas = await (await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=alerta", { method: "POST",
-          headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(corpo) })).json();
+          // Mensagem que a extensão do cliente já avisou na hora entra sem alerta (1 mensagem = 1 aviso).
+          headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(await semAvisoRepetido(corpo, rest, agora())) })).json();
         c.novas += novas.filter((m) => m.alerta).length;
         chegou = novas.length > 0;
       }

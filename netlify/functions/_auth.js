@@ -263,6 +263,7 @@ const LIMITE_POR_MINUTO_CONTA = {
   "analise-cnpj": 5, "analise-cnpj-buscar": 10, "analise-cnpj-cadastro": 5,
   "licitacao-anterior": 5, "licitacao-anterior-orgaos": 10, "sancoes": 20, "despesas-fornecedor": 10,
   "pagometro": 10, "orgao-pncp": 20, "orgao-pncp-buscar": 30, "conferir-cbs-ibs": 10, "contador-ia": 6, "contador-calculo": 20, "planilha-ia": 8, "juridico-peca": 3,
+  "chat-extensao": 20, // cada chamada pode gerar e-mail/push a quem cadastrou o processo; sessão real manda poucas por minuto
 };
 // Proxies do PNCP/Compras.gov: a busca do painel abre 1 página por UF e por termo ao mesmo tempo (27 UFs x 5 termos
 // = 135 pedidos num clique), por isso o teto é bem maior que o das rotas de IA.
@@ -303,4 +304,4 @@ async function limitarFilaDossies(userId) {
 }
 
 
-module.exports = { SUPABASE_URL, SUPABASE_ANON_KEY, redeDoIp, cabecalhosPadrao, exigirUsuarioLogado, exigirClienteAprovado, exigirUsuarioAprovado, verificarLimiteDiario, origemPermitida, limitarPorIp, limitarContaPorMinuto, exigirAprovadoComLimite, limitarFilaDossies };
+module.exports = { contarUso, SUPABASE_URL, SUPABASE_ANON_KEY, redeDoIp, cabecalhosPadrao, exigirUsuarioLogado, exigirClienteAprovado, exigirUsuarioAprovado, verificarLimiteDiario, origemPermitida, limitarPorIp, limitarContaPorMinuto, exigirAprovadoComLimite, limitarFilaDossies };

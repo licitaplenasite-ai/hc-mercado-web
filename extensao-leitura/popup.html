@@ -39,15 +39,16 @@
   </section>
   <section aria-labelledby="acompanharTitulo">
     <h2 id="acompanharTitulo">Acompanhar chat</h2>
-    <p>Na aba do pregão que você já abriu, avisa (notificação, ícone e som opcional) quando o pregoeiro escrever. Só funciona com a aba aberta e o computador ligado. Se a página recarregar, volta a acompanhar sozinha (o Chrome pede uma vez a permissão do portal).</p>
+    <p id="acompanharEstado" role="status" aria-live="polite">Abra a sala do pregão para vigiar e clique em "Acompanhar este pregão".</p>
+    <p>Na aba do pregão que você já abriu (você logado no portal), avisa na hora quando o pregoeiro escrever: notificação e contador no ícone neste computador e, com o LicitaPlena aberto em outra aba, também no celular e no e-mail. Só funciona com a aba aberta e o computador ligado. Se a página recarregar ou a sessão cair, volta a vigiar sozinha quando a sala reabrir (o Chrome pede uma vez a permissão do portal).</p>
     <label for="acompanharCnpj">CNPJ da sua empresa (para destacar quando for citada)</label><input id="acompanharCnpj" autocomplete="off" maxlength="18" inputmode="numeric">
     <label for="acompanharNome">Nome da empresa (opcional)</label><input id="acompanharNome" autocomplete="off" maxlength="120">
     <label><input id="acompanharSom" type="checkbox" checked> Tocar som no aviso</label>
-    <label><input id="acompanharGravar" type="checkbox"> Também gravar no LicitaPlena (só página pública)</label>
+    <label><input id="acompanharGravar" type="checkbox" checked> Avisar também no celular e no e-mail (grava a mensagem no seu processo do LicitaPlena)</label>
     <button id="acompanharIniciar" type="button">Acompanhar este pregão</button>
     <button id="acompanharParar" type="button">Parar de acompanhar</button>
     <p id="acompanharStatus" role="status" aria-live="polite">Não está acompanhando.</p>
-    <p>Não faz requisições próprias, não recarrega nem navega, não resolve captcha. Se o portal deslogar, a aba sair da página ou não der para voltar depois de recarregar, avisa "parei de acompanhar".</p>
+    <p>Não pede nem guarda senha, não faz requisições ao portal, não recarrega nem navega, não resolve captcha, não responde ao pregoeiro. Se o portal deslogar, avisa "sessão do portal caiu, entre de novo".</p>
   </section>
   <section aria-labelledby="lanceTitulo">
     <h2 id="lanceTitulo">Lance com 1 clique</h2>

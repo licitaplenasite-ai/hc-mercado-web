@@ -5,6 +5,8 @@
 // notificação e o badge. As funções exportadas são autocontidas (executeScript serializa só o corpo).
 // Seletores do chat = os da página pública "Acompanhar contratação" (mapa de 19/11); a sala de disputa do
 // fornecedor logado NÃO foi mapeada: se usar outras classes, nada é detectado (ver README).
+// Aviso na hora (0.6.0): cada mensagem nova leva junto o que o servidor precisa ({autor, data_hora, texto}) e o link
+// público da compra; o worker manda para /api/chat-extensao, que dispara o push e o e-mail. Sinal de vida a cada 3 s.
 
 export function vigiarChat(entrada) {
   const g = globalThis;
@@ -30,6 +32,11 @@ export function vigiarChat(entrada) {
     return `${pub ? 'p' : 's'}:${c[0] || u.pathname}`;
   };
   const chave = chaveDe(g.location.href);
+  // Compra (17 dígitos: UASG 6 + modalidade 2 + número 5 + ano 4) -> link público e nome curto para o popup. Sem ela
+  // (sala cuja URL não traz a compra) o aviso fica só neste computador.
+  const idCompra = /(?<!\d)\d{17}(?!\d)/.exec(chave || '')?.[0] || null;
+  const link = idCompra ? `https://${HOST}/comprasnet-web/public/compras/acompanhamento-compra?compra=${idCompra}` : null;
+  const titulo = idCompra ? `nº ${Number(idCompra.slice(8, 13))}/${idCompra.slice(13)} (UASG ${idCompra.slice(0, 6)})` : '';
   // Reconexão só na MESMA compra/página: se a aba foi para outra, não segue acompanhando sozinho.
   if (!chave || (entrada?.chave && entrada.chave !== chave)) return { status: 'pagina_nao_suportada' };
   const anterior = g.__lpAcompanhar;
@@ -57,6 +64,7 @@ export function vigiarChat(entrada) {
 
   const varrer = () => {
     if (parou) return;
+    ultimaVarredura = g.Date.now();
     const novas = [];
     for (const t of g.document.querySelectorAll('.mensagens-texto')) {
       const caixa = t.parentElement;
@@ -72,12 +80,17 @@ export function vigiarChat(entrada) {
       if (dh && g.Date.now() - horario > JANELA_MS) continue; // histórico aberto agora
       const c = classificar(texto);
       const ini = Number.isFinite(c.primeiro) ? Math.max(0, c.primeiro - 60) : 0;
-      novas.push({ trecho: semCpf(texto.slice(ini, ini + 200)), hora: dh?.hora || null, motivos: c.motivos, citaEmpresa: c.cita, importante: c.cita || c.motivos.length > 0 });
+      novas.push({ trecho: semCpf(texto.slice(ini, ini + 200)), hora: dh?.hora || null, motivos: c.motivos, citaEmpresa: c.cita, importante: c.cita || c.motivos.length > 0,
+        // Sem data na tela não vai ao servidor (a chave da mensagem depende dela); o alerta local sai do mesmo jeito.
+        // shortcut: autor fixo "Pregoeiro" — as páginas vistas (fixtures) só distinguem participante/fornecedor, não
+        // trazem marca de mensagem do sistema; mensagem automática do sistema também avisa. Quando a sala logada for
+        // mapeada e tiver classe/rótulo do remetente, mandar "Sistema" (o servidor já filtra pelo que muda o rumo).
+        ...(dh ? { mensagem: { autor: 'Pregoeiro', data_hora: dh.iso, texto: semCpf(texto).slice(0, 4000) } } : {}) });
     }
     if (!novas.length) return;
     if (g.document.hidden) naoLidas += novas.length;
     if (entrada?.som && novas.some(n => n.importante)) bipe();
-    if (!enviar({ tipo: 'mensagens', itens: novas, naoLidas })) parar('extensao', false);
+    if (!enviar({ tipo: 'mensagens', itens: novas, naoLidas, link })) parar('extensao', false);
   };
   // Bipe na própria aba: toca mesmo com o som de notificação do Windows desligado. Sem áudio liberado, fica só a notificação.
   const bipe = () => {
@@ -90,7 +103,13 @@ export function vigiarChat(entrada) {
       o.onended = () => ctx.close();
     } catch { /* sem AudioContext ou autoplay bloqueado */ }
   };
-  const agendar = () => { if (!timer) timer = g.setTimeout(() => { timer = null; varrer(); }, 300); };
+  // Aba em segundo plano: o Chrome atrasa o setTimeout (1 s; 1 min depois de 5 min oculta), mas não o MutationObserver.
+  // Então, oculta, lê na hora (no máximo 1 leitura por segundo); à vista, junta as mudanças por 300 ms.
+  let ultimaVarredura = 0;
+  const agendar = () => {
+    if (g.document.hidden && g.Date.now() - ultimaVarredura >= 1000) return varrer();
+    if (!timer) timer = g.setTimeout(() => { timer = null; varrer(); }, 300);
+  };
 
   const observer = new g.MutationObserver(agendar);
   const aoVoltar = () => { if (!g.document.hidden && naoLidas) { naoLidas = 0; enviar({ tipo: 'visto' }); } };
@@ -109,17 +128,25 @@ export function vigiarChat(entrada) {
   // Saída de rota, logout, sessão encerrada: o Angular troca a rota sem recarregar, então confere a URL a cada 3 s.
   const conferir = () => {
     if (chaveDe(g.location.href) !== chave) return parar('saiu');
-    if (/sess[aã]o\s+(expirou|expirada|encerrada)/i.test(String(g.document.body?.innerText || '').slice(0, 20000))) return parar('sessao');
+    // "sessão encerrada" sozinho não vale: o pregoeiro escreve isso no chat e o vigia pararia no meio do pregão.
+    if (/sess[aã]o\s+(expirou|expirada|inv[aá]lida)|sua\s+sess[aã]o\s+(foi\s+)?(encerrada|finalizada)|fa[cç]a\s+(o\s+)?login\s+novamente/i.test(String(g.document.body?.innerText || '').slice(0, 20000))) return parar('sessao');
   };
 
   g.__lpAcompanhar = { chave, vistas, parar };
   varrer();
   pronto = true;
   observer.observe(g.document.body, { childList: true, subtree: true, characterData: true });
-  tick = g.setInterval(conferir, 3000);
+  // A cada 3 s: confere a rota/sessão, relê o chat (rede de segurança se o observer perder uma mudança) e dá sinal de
+  // vida ao worker, que mostra "última leitura há N s" no popup e reenvia o que ficou sem gravar.
+  tick = g.setInterval(() => {
+    conferir();
+    if (parou) return;
+    varrer();
+    if (!enviar({ tipo: 'pulso' })) parar('extensao', false);
+  }, 3000);
   g.addEventListener('pagehide', aoSair);
   g.document.addEventListener('visibilitychange', aoVoltar);
-  enviar({ tipo: 'iniciou', empresaCnpj: cnpj, empresaNome: String(entrada?.empresaNome || '').slice(0, 120), jaNaTela: vistas.size });
+  enviar({ tipo: 'iniciou', empresaCnpj: cnpj, empresaNome: String(entrada?.empresaNome || '').slice(0, 120), jaNaTela: vistas.size, link, titulo });
   return { status: 'iniciado', jaNaTela: vistas.size };
 }
 
