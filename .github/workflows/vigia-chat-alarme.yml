@@ -1,0 +1,56 @@
+name: Alarme do vigia do chat
+
+# Confere de fora se o vigia do chat do pregoeiro (chat-portais.yml) está lendo (scripts/vigia_chat_alarme.js).
+# Se há pregão para ler e a última leitura tem mais de 20 min, tenta religar o chat-portais.yml e avisa a equipe
+# por e-mail (no máximo 1 aviso por hora). Arquivo separado de propósito: de 03/12 a 07/12 o chat-portais.yml ficou
+# com YAML inválido, nenhum disparo rodou e o aviso "parei" (que mora dentro dele) nunca saiu.
+# Agenda: a cada 15 min, dias úteis das 7h às 19h59 de Brasília (10h às 22h59 UTC, sem horário de verão). A regra de
+# horário que vale é a do robô; a agenda só evita rodar à toa.
+# Repositório público: o log é aberto. O robô só imprime contagens e status HTTP.
+concurrency:
+  group: vigia-chat-alarme
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "*/15 10-22 * * 1-5"
+  workflow_dispatch:
+
+# actions: write para o GITHUB_TOKEN deste job disparar o workflow_dispatch do chat-portais.yml e ver os disparos dele.
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  alarme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # O e-mail do aviso sai pelo scripts/lembretes_licitacoes.py.
+      - name: Configurar Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      # Sem npm ci: o robô só usa módulos do Node e a biblioteca padrão do Python.
+      # As 2 chaves do Serpro entram só para o robô saber se o Compras.gov está ativado; ele não chama o Serpro.
+      - name: Conferir se o vigia está lendo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SERPRO_INTEGRA_COMPRAS_KEY: ${{ secrets.SERPRO_INTEGRA_COMPRAS_KEY }}
+          SERPRO_INTEGRA_COMPRAS_SECRET: ${{ secrets.SERPRO_INTEGRA_COMPRAS_SECRET }}
+          VAPID_CHAVE_PUBLICA: ${{ secrets.VAPID_CHAVE_PUBLICA }}
+          VAPID_CHAVE_PRIVADA: ${{ secrets.VAPID_CHAVE_PRIVADA }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_ID: ${{ secrets.WHATSAPP_PHONE_ID }}
+          WHATSAPP_TEMPLATE: ${{ vars.WHATSAPP_TEMPLATE }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VIGIA_ALARME_MINUTOS: ${{ vars.VIGIA_ALARME_MINUTOS || '20' }}
+        run: |
+          node scripts/vigia_chat_alarme.js
