@@ -2,7 +2,7 @@
 // Aviso NA HORA de mensagem no chat do pregão (07/12, dono: "o pregoeiro escreveu e eu tenho que ver na hora, com o
 // LicitaPlena aberto, no computador e no celular"). Com qualquer tela logada aberta:
 //   - faixa fixa no topo "Pregoeiro escreveu no chat — <órgão / nº>: <trecho>", com "Abrir chat" e "Marcar como lida";
-//   - som que repete a cada 15 s até marcar como lida ou abrir (navegador que bloqueia som: botão "Ativar som");
+//   - um toque de som só quando chega mensagem nova (dono, 07/12: som repetindo "é chato"); nunca ao abrir a tela;
 //   - título da aba piscando com o contador.
 // De onde vem: robôs e extensão gravam cada mensagem em operacao_monitor_mudancas (tipo chat). Esta tela só LÊ, com o
 // cliente supabase do usuário: a RLS (pode_acessar_empresa_operacao) decide o que chega, aqui e no Realtime. Chega por
@@ -14,7 +14,6 @@
 (function (global) {
   "use strict";
   const JANELA_MS = 12 * 60 * 60 * 1000; // mensagem mais velha que isso não vira faixa ao abrir a tela
-  const REPETE_SOM_MS = 15000;
   const RESERVA_MS = 20000, RESERVA_ESCONDIDA_MS = 60000, RESERVA_COM_REALTIME_MS = 120000;
   const MAX_LIDAS = 400;
   const PREFS_PADRAO = Object.freeze({ som: true, soCitou: false, palavras: "" });
@@ -32,7 +31,7 @@
     const t = Date.parse(quando);
     const texto = textoDoResumo(m.resumo);
     return {
-      id: String(m.id), processoId: m.processo_id, empresaId: m.empresa_id, texto, quando,
+      id: String(m.id), processoId: m.processo_id, empresaId: m.empresa_id, texto, quando, detectado: m.detectado_em || quando,
       chave: `${m.processo_id}|${Number.isFinite(t) ? Math.floor(t / 60000) : "sem"}|${normal(texto).slice(0, 120)}`,
       onde: [proc.orgao, proc.numero].filter(Boolean).join(" / ") || String(proc.objeto || "").slice(0, 80) || "Pregão acompanhado",
       pregoeiro: !/^sistema$/i.test(m.detalhe?.autor || ""),
@@ -41,12 +40,15 @@
   }
 
   // Junta a releitura ao que já está na faixa: sem repetir e sem trazer de volta o que já foi lido.
-  function somar(atuais, linhas, lidas) {
+  // lidoAte ("Marcar todas como lidas"): tudo detectado até esse instante está lido, mesmo o que não coube na faixa.
+  function somar(atuais, linhas, lidas, lidoAte = "") {
+    const corte = Date.parse(lidoAte) || 0;
     const vistos = new Set(atuais.flatMap((a) => [a.id, a.chave]));
     const novas = [];
     for (const m of linhas || []) {
       if (m.tipo !== "chat" || m.alerta === false) continue;
       const a = paraAviso(m);
+      if (corte && (Date.parse(a.detectado) || 0) <= corte) continue;
       if ([a.id, a.chave].some((k) => vistos.has(k) || lidas.has(k))) continue;
       vistos.add(a.id); vistos.add(a.chave);
       novas.push(a);
@@ -86,32 +88,28 @@
   function linkChat(a) {
     return UUID.test(a.processoId || "") && UUID.test(a.empresaId || "") ? `processos.html?empresa=${a.empresaId}&processo=${a.processoId}&aba=chat` : null;
   }
-  // Som que insiste: toca ao ligar, repete a cada 15 s e para quando não há mais nada a avisar.
-  function criarSirene({ tocar, repetir = setInterval, parar = clearInterval, intervaloMs = REPETE_SOM_MS }) {
-    let relogio = null;
-    return {
-      ajustar(ligar, { novas = false } = {}) {
-        if (!ligar) { if (relogio !== null) { parar(relogio); relogio = null; } return; }
-        if (relogio === null) { relogio = repetir(tocar, intervaloMs); tocar(); } else if (novas) tocar();
-      },
-      ligada: () => relogio !== null,
-    };
+  // Instante até onde "Marcar todas como lidas" vale: agora ou a mensagem mais nova da faixa, o que for maior
+  // (relógio do aparelho atrasado não pode deixar mensagem de fora).
+  function corteDeLeitura(avisos, agoraMs) {
+    return new Date(Math.max(agoraMs, ...avisos.map((a) => Date.parse(a.detectado) || 0))).toISOString();
   }
 
-  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, criarSirene, PREFS_PADRAO, MAX_LIDAS };
+  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS };
   if (typeof module === "object" && module.exports) module.exports = api;
   global.LicitaAvisoChat = api;
   if (typeof document === "undefined" || !document.head) return;
 
   // ---------- tela ----------
   const CHAVE_PREFS = "lp-aviso-chat-prefs", CHAVE_SOM_OK = "lp-aviso-chat-som-ok";
-  const guardado = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
-  const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento: vale só nesta página */ } };
+  // Armazenamento cheio ou bloqueado (07/12: "marcar como lidas" não marcava): o valor fica na memória desta página.
+  const memoria = new Map();
+  const guardado = (k) => { if (memoria.has(k)) return memoria.get(k); try { return localStorage.getItem(k); } catch { return null; } };
+  const guardar = (k, v) => { try { localStorage.setItem(k, v); memoria.delete(k); } catch { memoria.set(k, v); } };
   const criar = (tag, props = {}, filhos = []) => { const no = Object.assign(document.createElement(tag), props); no.append(...[].concat(filhos).filter((f) => f != null)); return no; };
 
   let cliente = null, chaveLidas = "", naoLidas = [], prefs = lerPrefs(guardado(CHAVE_PREFS));
   let statusCanal = null, canal = null, relogioReserva = null, lendo = false, pedeDeNovo = false, desligado = false;
-  let faixa = null, relogioTitulo = null, tituloOriginal = "", ctx = null, somBloqueado = false, esperandoSom = false;
+  let faixa = null, relogioTitulo = null, tituloOriginal = "", ctx = null, somBloqueado = false, esperandoSom = false, primeiraLeitura = true;
 
   const lidasAgora = () => { try { return new Set(JSON.parse(guardado(chaveLidas) || "[]")); } catch { return new Set(); } };
 
@@ -134,10 +132,9 @@
       bloquearSom(true);
       if (esperandoSom) return;
       esperandoSom = true;
-      ctx.resume().then(() => { esperandoSom = false; bloquearSom(false); if (sirene.ligada()) bip(); }, () => { esperandoSom = false; });
+      ctx.resume().then(() => { esperandoSom = false; bloquearSom(false); bip(); }, () => { esperandoSom = false; });
     } catch { /* aparelho sem som: ficam a faixa e o título */ }
   }
-  const sirene = criarSirene({ tocar });
   function destravarSom() {
     if (ctx && ctx.state !== "running") ctx.resume().then(() => bloquearSom(false), () => {});
   }
@@ -168,7 +165,8 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
 @media (prefers-reduced-motion:reduce){#lp-aviso-chat,.lpac-pulso{animation:none}}` }));
   }
 
-  function marcar(avisos) {
+  function marcar(avisos, todas = false) {
+    if (todas) guardar(`${chaveLidas}:ate`, corteDeLeitura(avisos, Date.now()));
     guardar(chaveLidas, JSON.stringify(marcarLidas([...lidasAgora()], avisos)));
     naoLidas = filtrarLidas(naoLidas, lidasAgora());
     desenhar();
@@ -191,7 +189,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
   function desenhar(novas = []) {
     const n = naoLidas.length;
     const soa = deveSoar(naoLidas, prefs);
-    sirene.ajustar(soa, { novas: deveSoar(novas, prefs) });
+    if (deveSoar(novas, prefs)) tocar(); // um toque por chegada; não repete
     piscarTitulo(n);
     if (!n) { faixa?.remove(); faixa = null; return; }
     estilo();
@@ -212,7 +210,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
       acoes.append(abrir);
     }
     const lida = criar("button", { type: "button", className: "lpac-lida", textContent: n > 1 ? "Marcar todas como lidas" : "Marcar como lida" });
-    lida.addEventListener("click", () => marcar(naoLidas));
+    lida.addEventListener("click", () => marcar(naoLidas, true));
     acoes.append(lida);
     const nova = criar("div", { id: "lp-aviso-chat" }, [criar("span", { className: "lpac-pulso" }), texto,
       n > 1 ? criar("span", { className: "lpac-mais", textContent: `+${n - 1} ${n === 2 ? "mensagem" : "mensagens"}` }) : null, acoes]);
@@ -234,9 +232,11 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
         .order("detectado_em", { ascending: false }).limit(50);
       if (semTabela(r.error)) { desligar(); return; } // banco sem o monitor: nada a avisar
       if (!r.error) {
-        const { lista, novas } = somar(naoLidas, r.data, lidasAgora());
+        const { lista, novas } = somar(naoLidas, r.data, lidasAgora(), guardado(`${chaveLidas}:ate`) || "");
         naoLidas = lista;
-        if (novas.length) desenhar(novas);
+        // Ao abrir a tela mostra a faixa do que está pendente, sem som: som é só para o que chega depois.
+        if (novas.length) desenhar(primeiraLeitura ? [] : novas);
+        primeiraLeitura = false;
       }
     } catch { /* sem rede: a próxima volta tenta de novo */ } finally {
       lendo = false;
@@ -284,7 +284,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     for (const c of [som, soCitou, palavras]) c.addEventListener("change", salvar);
     return criar("div", { className: "lp-cartao" }, [
       criar("h3", { textContent: "Chat do pregão com o LicitaPlena aberto" }),
-      criar("p", { className: "lp-dica", textContent: "Quando o pregoeiro escreve, aparece uma faixa no topo de qualquer tela. O som repete a cada 15 segundos até você marcar como lida. Vale para este aparelho." }),
+      criar("p", { className: "lp-dica", textContent: "Quando o pregoeiro escreve, aparece uma faixa no topo de qualquer tela. O som toca uma vez quando a mensagem chega. Vale para este aparelho." }),
       criar("label", { className: "lp-opcao" }, [som, "Tocar som quando o pregoeiro escrever"]),
       criar("label", { className: "lp-opcao" }, [soCitou, "Som só quando a mensagem citar minha empresa, meu CNPJ ou as palavras abaixo"]),
       criar("label", { htmlFor: "lp-aviso-chat-palavras", textContent: "Palavras-chave (separe por vírgula)" }), palavras, testar,
@@ -306,7 +306,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "hidden") { void ler(); agendarReserva(); } });
     // Outra aba marcou como lida ou mudou as opções: esta acompanha (para de tocar junto).
     window.addEventListener("storage", (e) => {
-      if (e.key === chaveLidas) { naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); }
+      if (e.key === chaveLidas || e.key === `${chaveLidas}:ate`) { naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); }
       if (e.key === CHAVE_PREFS) { prefs = lerPrefs(e.newValue); desenhar(); }
     });
     await ler();

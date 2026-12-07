@@ -99,25 +99,21 @@ test("intervaloReserva: realtime ligado relê devagar; caiu, relê a cada 20 s c
   assert.equal(A.intervaloReserva("CLOSED", false), 60000);
 });
 
-test("sirene toca na hora, repete a cada 15 s e para ao marcar como lida", () => {
-  const toques = []; let rodando = null, limpou = 0;
-  const s = A.criarSirene({ tocar: () => toques.push(1), repetir: (fn, ms) => { rodando = { fn, ms }; return 7; }, parar: (id) => { assert.equal(id, 7); rodando = null; limpou++; } });
-  s.ajustar(true);
-  assert.equal(toques.length, 1);
-  assert.equal(rodando.ms, 15000);
-  s.ajustar(true); // nova leitura com as mesmas não lidas: não reinicia nem toca em dobro
-  assert.equal(toques.length, 1);
-  rodando.fn(); rodando.fn();
-  assert.equal(toques.length, 3);
-  s.ajustar(false);
-  assert.equal(rodando, null);
-  assert.equal(limpou, 1);
-  s.ajustar(false);
-  assert.equal(limpou, 1);
-  s.ajustar(true, { novas: true });
-  assert.equal(toques.length, 4);
-  s.ajustar(true, { novas: true }); // mensagem nova com a sirene já ligada: toca na hora, sem esperar os 15 s
-  assert.equal(toques.length, 5);
+test("marcar todas como lidas: nada detectado até o corte volta, nem o que não coube na faixa", () => {
+  const linha = (id, detectado) => ({ id, tipo: "chat", alerta: true, processo_id: "p", empresa_id: "e", resumo: `Pregoeiro: "msg ${id}"`, ocorrido_em: detectado, detectado_em: detectado });
+  const linhas = [linha(1, "2026-12-07T15:00:00Z"), linha(2, "2026-12-07T16:00:00Z"), linha(3, "2026-12-07T17:00:00Z")];
+  const faixa = A.somar([], linhas.slice(0, 2), new Set()).lista;
+  // Relógio do aparelho atrasado (14:00): o corte sobe até a mensagem mais nova da faixa.
+  const corte = A.corteDeLeitura(faixa, Date.parse("2026-12-07T14:00:00Z"));
+  assert.equal(corte, "2026-12-07T16:00:00.000Z");
+  assert.deepEqual(A.somar([], linhas, new Set(), corte).lista.map((a) => a.id), ["3"]);
+  assert.equal(A.corteDeLeitura(faixa, Date.parse("2026-12-07T18:00:00Z")), "2026-12-07T18:00:00.000Z");
+});
+
+test("som toca uma vez por chegada: o arquivo não tem mais repetição por relógio", () => {
+  const fonte = fs.readFileSync(path.join(__dirname, "aviso-chat.js"), "utf8");
+  assert.doesNotMatch(fonte, /criarSirene|REPETE_SOM_MS/);
+  assert.match(fonte, /desenhar\(primeiraLeitura \? \[\] : novas\)/);
 });
 
 // ---------- ligação com o resto do site ----------

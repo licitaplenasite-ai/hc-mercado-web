@@ -209,10 +209,12 @@
       fechado = true; if (timer) clearInterval(timer);
       try { if (canal) cliente.removeChannel(canal); } catch { /* já fechado */ }
     };
-    const ler = async () => {
+    const ler = async (primeira) => {
       if (fechado) return;
       if (!alvo.isConnected) { fechar(); return; }
-      if (doc.visibilityState === 'hidden' || alvo.offsetParent === null) return; // aba escondida ou janela do processo fechada
+      // Aba escondida ou janela do processo fechada: pula. A primeira leitura nunca pula (07/12: o dossiê aberto pelo
+      // aviso do chat chamava antes de a janela aparecer e o cartão ficava vazio até a volta seguinte).
+      if (primeira !== true && (doc.visibilityState === 'hidden' || alvo.offsetParent === null)) return;
       try {
         if (idCompra === undefined) {
           const m = await cliente.from('operacao_monitor_processos').select('id_compra').eq('processo_id', processoId).maybeSingle();
@@ -233,9 +235,9 @@
         if (novas.length) bip(doc);
       } catch { /* sem rede: tenta na próxima volta */ }
     };
-    await ler();
+    await ler(true);
     if (fechado) return { fechar };
-    timer = setInterval(ler, intervaloMs);
+    timer = setInterval(() => { void ler(); }, intervaloMs);
     try {
       canal = cliente.channel?.(`chat-${processoId}`)
         ?.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'operacao_monitor_mudancas', filter: `processo_id=eq.${processoId}` }, () => { void ler(); })
