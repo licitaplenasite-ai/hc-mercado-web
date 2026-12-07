@@ -174,6 +174,24 @@ function liberarNoMes(estado, ids, agora, maxMes = MAX_MES) {
 
 const estadoVazio = () => ({ mes: null, compras: {}, cursores: {}, historico: {}, teto_avisado_em: null });
 
+// Linhas do monitor do Compras.gov na janela da sessão em "inicio", e os processos delas por id.
+// A rodada e o alarme (vigia_chat_alarme.js) usam a mesma seleção.
+async function selecionarJanela(rest, cursores, inicio) {
+  const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
+  const crm = await idsComSessaoNoCrm(rest, ate, desde);
+  const monitor = await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,id_compra,situacao,encerramento_propostas,chat_lido_em" +
+    `&id_compra=not.is.null&or=(and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})${trechoDosIds(crm)})&order=chat_lido_em.asc.nullsfirst&limit=2000`)).json();
+  // 1ª peneira só com o PNCP (ou sessão do CRM na janela); a 2ª, depois de ler data_sessao, decide de vez.
+  const doCrm = new Set(crm);
+  const candidatos = monitor.filter((l) => doCrm.has(l.processo_id) || naJanela(l, cursores[l.id_compra], inicio));
+  const procs = candidatos.length ? await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
+    "&select=id,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json() : [];
+  const porId = new Map(procs.map((p) => [p.id, p]));
+  const janela = candidatos.filter((l) => porId.has(l.processo_id)
+    && naJanela({ ...l, data_sessao: porId.get(l.processo_id).data_sessao }, cursores[l.id_compra], inicio));
+  return { janela, porId };
+}
+
 // Rodada: monitor -> compras na janela (1 por id_compra) -> teto do mês -> chat + diligências -> mudanças.
 async function rodar({ rest = require("./supabase_dados").restFetch, cliente, agora = Date.now, maxMes = MAX_MES,
   lerEstado = () => require("./supabase_dados").buscarBlob("dados_robo", CHAVE_ESTADO),
@@ -182,18 +200,7 @@ async function rodar({ rest = require("./supabase_dados").restFetch, cliente, ag
   const inicio = agora();
   const estado = { ...estadoVazio(), ...((await lerEstado()) || {}) };
   estado.cursores ||= {};
-  const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
-  const crm = await idsComSessaoNoCrm(rest, ate, desde);
-  const monitor = await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,id_compra,situacao,encerramento_propostas,chat_lido_em" +
-    `&id_compra=not.is.null&or=(and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})${trechoDosIds(crm)})&order=chat_lido_em.asc.nullsfirst&limit=2000`)).json();
-  // 1ª peneira só com o PNCP (ou sessão do CRM na janela); a 2ª, depois de ler data_sessao, decide de vez.
-  const doCrm = new Set(crm);
-  const candidatos = monitor.filter((l) => doCrm.has(l.processo_id) || naJanela(l, estado.cursores[l.id_compra], inicio));
-  const procs = candidatos.length ? await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
-    "&select=id,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json() : [];
-  const porId = new Map(procs.map((p) => [p.id, p]));
-  const janela = candidatos.filter((l) => porId.has(l.processo_id)
-    && naJanela({ ...l, data_sessao: porId.get(l.processo_id).data_sessao }, estado.cursores[l.id_compra], inicio));
+  const { janela, porId } = await selecionarJanela(rest, estado.cursores, inicio);
   const porCompra = new Map();
   for (const l of janela) porCompra.set(l.id_compra, [...(porCompra.get(l.id_compra) || []), l]);
   const { liberadas, barradas } = liberarNoMes(estado, [...porCompra.keys()], inicio, maxMes);
@@ -302,4 +309,4 @@ if (require.main === module) {
   tarefa?.catch((e) => { console.error(`${LOG} ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { horarioDePregao, criarCliente, mudancasDoSerpro, naJanela, liberarNoMes, rodar, cursorDe, instante, credenciais, usuariosVigiados, estadoVazio };
+module.exports = { horarioDePregao, criarCliente, mudancasDoSerpro, naJanela, liberarNoMes, selecionarJanela, CHAVE_ESTADO, rodar, cursorDe, instante, credenciais, usuariosVigiados, estadoVazio };

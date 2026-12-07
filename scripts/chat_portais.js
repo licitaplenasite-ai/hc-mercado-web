@@ -440,5 +440,5 @@ if (require.main === module) {
   tarefa.catch((e) => { console.error(`[chat-portais] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { inicioDaSessao, idsComSessaoNoCrm, trechoDosIds, fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
+module.exports = { inicioDaSessao, idsComSessaoNoCrm, trechoDosIds, selecionar, linkLegivel, fonteDoLink, podeLerPeloRobots, lerChatPcp, mudancasDoPortal, nucleosDoNome, citaNome, criarLeitor, cadastrarLinksPcp, rodar, vigiar,
   avisarQueParou, outroVigiaAtivo, vigiaSubstituido, executarAvisos, SISTEMA_IMPORTA, JANELA_MS };
