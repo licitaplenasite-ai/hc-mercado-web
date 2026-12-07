@@ -18,7 +18,7 @@
 // Só modalidades aceitas pela API: 03 Concorrência, 05 Pregão, 06 Dispensa, 20 Concurso.
 //
 // Uso: node scripts/chat_comprasgov_serpro.js                 uma rodada (precisa de SUPABASE_SERVICE_ROLE_KEY)
-//      node scripts/chat_comprasgov_serpro.js --vigia [min]   a cada 3 min: rodada + avisos no celular + e-mail
+//      node scripts/chat_comprasgov_serpro.js --vigia [min]   a cada 1 min: rodada + avisos no celular + e-mail
 //      node scripts/chat_comprasgov_serpro.js --parei "<motivo>"   só o aviso "parei de vigiar" (passo de falha)
 //      node scripts/chat_comprasgov_serpro.js <chaveCompra>   só lê e imprime (produção: conta 1 compra no mês do Serpro)
 //      node scripts/chat_comprasgov_serpro.js --demo [chave]  ambiente de demonstração do Serpro (token público, grátis)
@@ -38,6 +38,7 @@ const HORAS_APOS_MS = Math.max(1, Number(process.env.INTEGRA_COMPRAS_HORAS_APOS 
 const PAUSA_MS = Math.max(1000, Number(process.env.PAUSA_INTEGRA_MS ?? 2000)); // o gateway devolve 429 em rajada (visto na demonstração)
 const LIMITE_MS = Math.max(0.5, Number(process.env.LIMITE_MINUTOS_CHAT || 2.5)) * 60000;
 const ANTES_MS = 10 * 60000, DEPOIS_MS = 15 * 24 * 3600000;
+const INTERVALO_MS = 60000; // 1 volta por minuto: compra já contada no mês não custa mais, e o dono quer o aviso na hora
 const PAGINAS_MAX = 25; // a API devolve no máximo 20 por página
 const MODALIDADES = new Set(["03", "05", "06", "20"]);
 const ENCERRADA = /revogad|anulad|desert|fracassad|homologad|cancelad/i;
@@ -279,7 +280,7 @@ if (require.main === module) {
   } else if (arg === "--vigia") {
     const minutos = Math.min(350, Math.max(1, Number(valor) || 350));
     const cliente = criarCliente(credenciais());
-    tarefa = vigiar({ minutos, parar: (motivo, usuarios) => avisarQueParou(`Compras.gov (Serpro): ${motivo}`, usuarios),
+    tarefa = vigiar({ minutos, intervaloMs: INTERVALO_MS, parar: (motivo, usuarios) => avisarQueParou(`Compras.gov (Serpro): ${motivo}`, usuarios),
       rodada: async () => { const c = await rodar({ cliente }); executarAvisos(); return c; } });
   } else if (arg === "--parei") {
     tarefa = (async () => avisarQueParou(`Compras.gov (Serpro): ${String(valor || "o vigia parou sem dizer o motivo").slice(0, 280)}`,
