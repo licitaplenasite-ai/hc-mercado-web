@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { pararChat, vigiarChat } from './acompanhar-chat.mjs';
-import { criarWorkerAcompanhar, textoAlerta } from './acompanhar-worker.mjs';
+import { RECUO_MS, criarWorkerAcompanhar, textoAlerta } from './acompanhar-worker.mjs';
 import { estadoVigia } from './acompanhar-estado.mjs';
 
 // ---- DOM mínimo: só o que o vigia usa (.classe, descendentes, parentElement, textContent) ----
@@ -570,4 +570,26 @@ test('popup: estado do vigia em palavras de leigo', () => {
   const parado = estadoVigia({ ...base, ultimaLeitura: agora - 5 * 60e3 }, agora);
   assert.deepEqual([parado.tipo, /há 5 min/.test(parado.texto)], ['sem_resposta', true]);
   assert.match(estadoVigia({ ultimaLeitura: agora }, agora).texto, /este pregão/);
+});
+
+test('worker: recusa do servidor (403, 429, 502) reenvia com espera crescente e volta ao normal quando aceita', async () => {
+  const real = Date.now; let salto = 0; Date.now = () => real() + salto;
+  try {
+    const envio = { ok: false, status: 429, erro: 'Muitas consultas.' };
+    const r = chromeChat({ abas: [{ id: 3 }], envio }); const w = criarWorkerAcompanhar(r.chrome);
+    r.ouvintes.msg({ tipo: 'iniciou', compra: 'p:x', link: LINK_GOV, gravar: true, jaNaTela: 1 }, rem); await esperar();
+    r.ouvintes.msg({ tipo: 'mensagens', itens: [itemGov('Convoco a empresa.')], link: LINK_GOV, gravar: true }, rem); await esperar();
+    const tenta = async ms => { salto += ms; await w.ronda(); await esperar(); return enviosChat(r).length; };
+    assert.equal(await tenta(4000), 1, '1ª recusa: espera 5 s');
+    assert.equal(await tenta(1500), 2);
+    assert.equal(await tenta(14000), 2, '2ª recusa: espera 15 s');
+    assert.equal(await tenta(1500), 3);
+    assert.equal(await tenta(59000), 3, '3ª recusa: espera 60 s');
+    assert.equal(await tenta(1500), 4);
+    Object.assign(envio, { ok: true, status: 200, processos: 1 });
+    assert.equal(await tenta(299000), 4, '4ª recusa em diante: espera 5 min');
+    assert.equal(await tenta(1500), 5);
+    assert.deepEqual(r.guardado['lp-acompanhar:7'].fila, []);
+    assert.deepEqual(RECUO_MS, [5e3, 15e3, 60e3, 300e3]);
+  } finally { Date.now = real; }
 });

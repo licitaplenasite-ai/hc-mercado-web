@@ -20,6 +20,10 @@ const PREFIXO = 'lp-chat';
 const ALARME = 'lp-vigia';
 const ENTRE_GRAVACOES_MS = 30e3;
 const ENTRE_ENVIOS_MS = 5e3; // reenvio da fila: no máximo 1 tentativa a cada 5 s por aba
+// Servidor recusou sem ser pelo formato (403 sem acesso, 429 limite, 502 fora do ar): insistir a cada 5 s só piora.
+// Espera cresce a cada recusa seguida e volta ao normal no primeiro envio aceito. Sem login (401), sem rede ou sem
+// aba do LicitaPlena não recua: é o usuário entrando ou a rede voltando, e a mensagem tem de sair logo.
+export const RECUO_MS = [5e3, 15e3, 60e3, 300e3];
 const MAX_FILA = 100; // mesmo teto de mensagens por chamada do servidor
 const REINJETAR_MAX_MS = 10e3; // aba congelada não responde ao executeScript: desiste e avisa
 const VOLTA = ' Quando a sala do pregão abrir de novo nesta aba, volto a vigiar sozinho.';
@@ -65,7 +69,11 @@ export function criarWorkerAcompanhar(chrome) {
     return p;
   };
   const ultimaGravacao = new Map();
+  // Em memória: se o worker dormir, o recuo recomeça do zero (a ronda de 30 s é o piso nesse caso).
   const ultimoEnvio = new Map();
+  const recuoAte = new Map();
+  const recusas = new Map();
+  const podeReenviar = tabId => Date.now() >= (recuoAte.get(tabId) || 0);
   const enviando = new Set();
   // Contador no ícone: o da aba (só aparece com ela à frente) e o geral (aparece em qualquer aba).
   const badge = (tabId, text, color, geral) => {
@@ -124,6 +132,12 @@ export function criarWorkerAcompanhar(chrome) {
     } catch { falha(tabId, 'Falha ao enviar. O alerta no computador continua funcionando e tento de novo em instantes.'); }
     enviando.delete(tabId);
     if (!r) return;
+    if (r.ok || r.status === 400 || r.status === 413) { recusas.delete(tabId); recuoAte.delete(tabId); }
+    else if (r.status >= 402) {
+      const n = (recusas.get(tabId) || 0) + 1;
+      recusas.set(tabId, n);
+      recuoAte.set(tabId, Date.now() + RECUO_MS[Math.min(n, RECUO_MS.length) - 1]);
+    }
     // Aceita, ou recusada pelo formato (repetir não muda): sai da fila. Sem login, sem rede ou limite: fica e repete.
     if (r.ok || r.status === 400 || r.status === 413) {
       const idas = new Set(corpo.mensagens.map(chaveMsg));
@@ -155,7 +169,7 @@ export function criarWorkerAcompanhar(chrome) {
     }
     else if (m.tipo === 'pulso') {
       void mudarAba(tabId, a => a && { ...a, ultimaLeitura: Date.now() }).then(a => {
-        if (a?.fila?.length && Date.now() - (ultimoEnvio.get(tabId) || 0) >= ENTRE_ENVIOS_MS) void gravarChat(tabId, null);
+        if (a?.fila?.length && podeReenviar(tabId) && Date.now() - (ultimoEnvio.get(tabId) || 0) >= ENTRE_ENVIOS_MS) void gravarChat(tabId, null);
       });
     }
     else if (m.tipo === 'visto') badge(tabId, 'ON', '#188038', '');
@@ -221,7 +235,7 @@ export function criarWorkerAcompanhar(chrome) {
     if (!abas.length) return void chrome.alarms?.clear(ALARME);
     for (const [k, a] of abas) {
       const tabId = Number(k.slice(PREFIXO_ABA.length));
-      if (a.fila?.length) void gravarChat(tabId, null);
+      if (a.fila?.length && podeReenviar(tabId)) void gravarChat(tabId, null);
       if (a.esperando || a.recarregando || Date.now() - (a.ultimaLeitura || 0) < SEM_PULSO_MS) continue;
       void mudarAba(tabId, x => x && { ...x, recarregando: x.ultimaLeitura || Date.now() }).then(() => reconectar(tabId, { motivoFalha: 'sem_resposta' }));
     }

@@ -6,12 +6,13 @@
 // pela compra (operacao_monitor_processos.id_compra ou link do CRM com esse compra=), não pelo link exato.
 // O aviso sai NA HORA, daqui mesmo (_aviso_chat.js: push e e-mail); os robôs (scripts/avisos_celular.js e
 // scripts/lembretes_licitacoes.py) seguem como rede de segurança, com a mesma reserva (sem aviso repetido).
-//   POST {plataforma, link, mensagens:[{autor, data_hora, texto}]} -> {ok, processos, novas, avisos:{push, email}}
+//   POST {plataforma, link, mensagens:[{autor, data_hora, texto}]} -> {ok, processos, novas[, avisos:{push, email}]}
+//   (avisos só vem quando o aviso foi esperado na resposta; no Cloudflare ele segue ao fundo)
 // Por que não /api/pregao-gravado: aquela base é a compartilhada do Compras.gov (id de 17 dígitos); esta mensagem é
 // do processo do cliente e fica só na organização dele (RLS de operacao_monitor_mudancas).
 // Rota registrada em functions/api/[nome].js ("chat-extensao").
 const crypto = require("node:crypto");
-const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario } = require("./_auth");
+const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario, limitarContaPorMinuto } = require("./_auth");
 const { semCpf } = require("./_cpf");
 const { avisarNaHora } = require("./_aviso_chat");
 
@@ -32,6 +33,7 @@ const HOST_COMPRASGOV = "cnetmobile.estaleiro.serpro.gov.br";
 // Mesmo endereço que o robô do Serpro grava em detalhe.link (scripts/chat_comprasgov_serpro.js, ACOMPANHAR).
 const ACOMPANHAR = `https://${HOST_COMPRASGOV}/comprasnet-web/public/compras/acompanhamento-compra?compra=`;
 const REPETIDA_HORAS = 6;
+const MESMA_HORA_MS = 2 * 60000; // relógio do portal x o do robô: até 2 min de diferença ainda é a mesma mensagem
 const STATUS_FORA = "perdido,arquivado,contratado";
 const PAPEL = /^(pregoeir[oa]|agente de contrata|presidente da comiss|comiss[aã]o|equipe de apoio|leiloeir|autoridade competente|comprador|sistema)/i;
 // Mesma regra do robô da nuvem (scripts/chat_portais.js, SISTEMA_IMPORTA): "Sistema" só alerta quando muda o rumo.
@@ -118,6 +120,14 @@ async function processosDoUsuario(userId, link, ler = rest) {
   });
 }
 
+// Link do CRM é desta compra? compra=<id> exato (sem dígito a mais) em página https do governo. Não exige o host da
+// sala: o cliente cola o link de qualquer página do Compras.gov (mesma leitura de idCompraDoLink nos robôs).
+function linkDaCompra(link, idCompra) {
+  let u;
+  try { u = new URL(String(link || "").trim()); } catch { return false; }
+  return u.protocol === "https:" && /(^|\.)gov\.br$/.test(u.hostname) && u.searchParams.get("compra") === idCompra;
+}
+
 // Compras.gov: processos do usuário ligados a esta compra, pelo monitor (id_compra) ou pelo link colado no CRM.
 // Mesmas travas de processosDoUsuario: só organizações do usuário, empresa do papel e nunca papel "leitura".
 async function processosDaCompra(userId, idCompra, ler = rest) {
@@ -128,22 +138,29 @@ async function processosDaCompra(userId, idCompra, ler = rest) {
   const ids = (await ler(`operacao_monitor_processos?id_compra=eq.${idCompra}&organizacao_id=in.(${orgs})&select=processo_id&limit=50`)).map((l) => l.processo_id);
   const procs = await ler(`operacao_processos?organizacao_id=in.(${orgs})&status=not.in.(${STATUS_FORA})` +
     `&or=(${ids.length ? `id.in.(${ids.join(",")}),` : ""}url_origem.like.*compra%3D${idCompra}*)` +
-    "&select=id,organizacao_id,empresa_id,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj)&limit=50");
-  return procs.filter((p) => membros.some((m) => m.organizacao_id === p.organizacao_id && (!m.empresa_id || m.empresa_id === p.empresa_id)));
+    "&select=id,organizacao_id,empresa_id,url_origem,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj)&limit=50");
+  return procs.filter((p) => (ids.includes(p.id) || linkDaCompra(p.url_origem, idCompra)) && membros.some((m) => m.organizacao_id === p.organizacao_id && (!m.empresa_id || m.empresa_id === p.empresa_id)));
 }
 
-// Compras.gov: mensagem que o robô do Serpro ou o monitor já gravou para o processo (mesmo começo de texto, últimas
-// horas) não entra de novo: 1 mensagem = 1 aviso. shortcut: compara os 120 primeiros caracteres; pregoeiro que repetir
-// a mesma frase em menos de 6 h fica só com o aviso do robô (até 3 min depois).
+// Compras.gov: mensagem que o robô do Serpro ou o monitor já gravou para o processo não entra de novo: 1 mensagem =
+// 1 aviso. É a mesma quando o horário bate (até 2 min) e o texto é igual: inteiro se tem até 120 caracteres, senão os
+// 120 primeiros. Linha do robô sem horário não segura nada (repetir é melhor que perder).
+// Não é atômico: se o robô e a extensão gravarem a mesma mensagem no mesmo instante, as duas consultas passam e saem
+// dois avisos. shortcut: aceito porque o robô roda a cada 3 min e a extensão em segundos; para fechar de vez, a chave
+// das duas fontes teria de ser a mesma (mudança de formato nos robôs).
 async function semRepetidas(mensagens, processoId, ler = rest, agora = Date.now()) {
   const desde = new Date(agora - REPETIDA_HORAS * 3600000).toISOString();
-  const ja = await ler(`operacao_monitor_mudancas?processo_id=eq.${processoId}&tipo=eq.chat&detectado_em=gte.${desde}&select=resumo,chave&limit=500`);
+  const ja = await ler(`operacao_monitor_mudancas?processo_id=eq.${processoId}&tipo=eq.chat&detectado_em=gte.${desde}&select=resumo,chave,ocorrido_em&limit=500`);
   // Só linhas dos robôs (chave "sp:" do Serpro ou "chat|" do monitor); as desta função o banco já barra pela chave.
-  const dosRobos = (ja || []).filter((j) => /^(sp:|chat\|)/.test(j.chave || "")).map((j) => String(j.resumo || ""));
-  return mensagens.filter((m) => !dosRobos.some((r) => r.includes(`"${m.texto.slice(0, 120)}`)));
+  const dosRobos = (ja || []).filter((j) => /^(sp:|chat\|)/.test(j.chave || ""));
+  return mensagens.filter((m) => {
+    const trecho = m.texto.length <= 120 ? `"${m.texto}"` : `"${m.texto.slice(0, 120)}`;
+    const quando = Date.parse(`${m.data_hora}-03:00`);
+    return !dosRobos.some((j) => Math.abs(Date.parse(j.ocorrido_em) - quando) <= MESMA_HORA_MS && String(j.resumo || "").includes(trecho));
+  });
 }
 
-exports.handler = async (event) => {
+exports.handler = async (event, contexto) => {
   const headers = { ...cabecalhosPadrao(event), "Cache-Control": "no-store" };
   const responder = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify(body) });
   if (event.httpMethod === "OPTIONS") return responder(204, {});
@@ -157,6 +174,9 @@ exports.handler = async (event) => {
   const v = validar(corpo);
   if (v.erro) return responder(400, { erro: v.erro });
   try {
+    // Cada chamada pode virar e-mail e push para outra pessoa (quem cadastrou o processo): teto por minuto além do diário.
+    const ritmo = await limitarContaPorMinuto(auth.userId, "chat-extensao");
+    if (!ritmo.ok) return responder(ritmo.status, { erro: ritmo.erro });
     const cota = await verificarLimiteDiario(auth.userId, "chat-extensao", LIMITE_DIARIO);
     if (!cota.ok) return responder(cota.status, { erro: cota.erro });
     const { idCompra, link, mensagens } = v.dados;
@@ -170,8 +190,14 @@ exports.handler = async (event) => {
     const novas = (await rest("operacao_monitor_mudancas?on_conflict=processo_id,chave&select=id,processo_id,resumo,detalhe,alerta", { method: "POST",
       headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(linhas) })).filter((m) => m.alerta);
     // Aviso na hora; se falhar, a mensagem já está gravada e o robô avisa na próxima volta.
-    const avisos = novas.length ? await avisarNaHora(novas, { rest }).catch((e) => { console.error("chat-extensao aviso:", e.message); return { push: 0, email: 0 }; }) : { push: 0, email: 0 };
-    return responder(200, { ok: true, processos: procs.length, novas: novas.length, avisos });
+    const aviso = novas.length ? avisarNaHora(novas, { rest }).catch((e) => { console.error("chat-extensao aviso:", e.message); return { push: 0, email: 0 }; }) : null;
+    // Cloudflare: responde já e o aviso termina ao fundo (waitUntil). Esperar na resposta deixava o aviso morrer entre a
+    // reserva e o envio quando a extensão ou a rede cortava a requisição. Sem waitUntil (Netlify, teste), espera como antes.
+    if (aviso && typeof contexto?.waitUntil === "function") {
+      contexto.waitUntil(aviso);
+      return responder(200, { ok: true, processos: procs.length, novas: novas.length });
+    }
+    return responder(200, { ok: true, processos: procs.length, novas: novas.length, avisos: aviso ? await aviso : { push: 0, email: 0 } });
   } catch (e) {
     console.error("chat-extensao:", e.message);
     return responder(502, { erro: "Não foi possível gravar o chat agora. Tente novamente." });

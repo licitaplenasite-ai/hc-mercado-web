@@ -82,6 +82,9 @@ export function vigiarChat(entrada) {
       const ini = Number.isFinite(c.primeiro) ? Math.max(0, c.primeiro - 60) : 0;
       novas.push({ trecho: semCpf(texto.slice(ini, ini + 200)), hora: dh?.hora || null, motivos: c.motivos, citaEmpresa: c.cita, importante: c.cita || c.motivos.length > 0,
         // Sem data na tela não vai ao servidor (a chave da mensagem depende dela); o alerta local sai do mesmo jeito.
+        // shortcut: autor fixo "Pregoeiro" — as páginas vistas (fixtures) só distinguem participante/fornecedor, não
+        // trazem marca de mensagem do sistema; mensagem automática do sistema também avisa. Quando a sala logada for
+        // mapeada e tiver classe/rótulo do remetente, mandar "Sistema" (o servidor já filtra pelo que muda o rumo).
         ...(dh ? { mensagem: { autor: 'Pregoeiro', data_hora: dh.iso, texto: semCpf(texto).slice(0, 4000) } } : {}) });
     }
     if (!novas.length) return;

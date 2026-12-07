@@ -8,13 +8,24 @@
 // WhatsApp não sai daqui (desligado por decisão do dono).
 // Limite do Cloudflare Pages grátis (10 ms de CPU, 50 subrequisições): no máximo MAX_POR_CHAMADA mensagens e
 // MAX_APARELHOS aparelhos por chamada; o que passar disso fica para o robô.
+// Conta do pior caso (3 mensagens, 3 processos de 3 pessoas, tudo falhando):
+//   chat-extensao.js antes do aviso: login/cadastro/plano 3 + ritmo 1 + cota 2 + membros 1 + monitor 1 + processos 1 +
+//     repetidas 5 + gravação 1 = 15
+//   aqui: processos 1 + membros 1 = 2
+//   push: aparelhos 1 + preferências 1 + reserva 1 + 3 x (3 aparelhos + 1 devolução) = 15
+//   e-mail: clientes 1 + preferências 1 + 3 x (teto 1 + reserva 1 + ZeptoMail 1 + devolução 1) = 14
+//   total 46 (< 50).
+// Teto de e-mails: MAX_EMAILS_DIA por destinatário/dia (o texto vem de quem está na sala, não do dono da caixa);
+// acima disso não reserva e o robô segue avisando no ritmo dele.
 // Env: VAPID_CHAVE_PUBLICA + VAPID_CHAVE_PRIVADA (sem a privada o push fica com o robô), VAPID_CONTATO, ZEPTOMAIL_TOKEN
 // (sem ele o e-mail fica com o robô), SITE_URL.
 const { enviarPush } = require("../../scripts/web_push");
 const { ZEPTOMAIL_URL, RESPONDER_PARA, emailValido, normalizarTokenZepto } = require("./enviar-resumo-edital").compartilhado;
+const { contarUso } = require("./_auth");
 
 const MAX_POR_CHAMADA = 3;
-const MAX_APARELHOS = 5;
+const MAX_APARELHOS = 3;
+const MAX_EMAILS_DIA = 60;
 // Mesmo remetente dos avisos do robô (scripts/lembretes_licitacoes.py).
 const REMETENTE = { address: "avisos@licitaplena.com.br", name: "LicitaPlena Avisos" };
 
@@ -49,7 +60,9 @@ async function avisarPush(avisos, { rest, env, push, site }) {
     body: JSON.stringify(alvo.map((a) => ({ usuario_id: a.p.criado_por, chave: `mud:${a.m.id}` }))) })) || []).map((x) => x.chave));
   let entregues = 0;
   for (const a of alvo.filter((x) => ganhos.has(`mud:${x.m.id}`))) {
-    const status = await Promise.all(dele(a).map((ap) => push(ap, dadosDoPush(a.m, a.p, site), vapid, { urgencia: "high" }).catch(() => 0)));
+    // Só o nome do erro (nunca endpoint nem texto): o push no Workers depende de node:crypto e não pode falhar calado.
+    const status = await Promise.all(dele(a).map((ap) => push(ap, dadosDoPush(a.m, a.p, site), vapid, { urgencia: "high" })
+      .catch((e) => { console.error("aviso-chat: push falhou:", e?.name || "erro"); return 0; })));
     if (status.some((s) => s >= 200 && s < 300)) entregues++;
     else await rest(`avisos_celular_enviados?usuario_id=eq.${encodeURIComponent(a.p.criado_por)}&chave=eq.${encodeURIComponent(`mud:${a.m.id}`)}`, { method: "DELETE" }).catch(() => {});
   }
@@ -77,14 +90,23 @@ function montarEmail(nome, p, mudancas, site) {
   };
 }
 
-async function avisarEmail(avisos, { rest, env, fetchFn, site }) {
+async function avisarEmail(avisos, { rest, env, fetchFn, site, contar }) {
   const token = normalizarTokenZepto(env.ZEPTOMAIL_TOKEN);
   if (!token) return 0;
+  // Uma leitura por chamada para todos os destinatários (não por processo): cabe no teto de subrequisições.
+  const u = lista(avisos.map((a) => a.p.criado_por));
+  const [clientes, prefs] = await Promise.all([
+    rest(`clientes?id=in.${u}&select=id,nome,empresa,email`),
+    // Coluna email_aviso_chat ainda não criada ou falha na leitura: segue com o e-mail da conta (como o robô).
+    rest(`avisos_celular_preferencias?usuario_id=in.${u}&select=usuario_id,email_aviso_chat`).catch(() => []),
+  ]);
   const porProcesso = new Map();
   for (const a of avisos) porProcesso.set(a.p.id, [...(porProcesso.get(a.p.id) || []), a.m]);
   let enviados = 0;
   for (const [processoId, todas] of porProcesso) {
     const p = avisos.find((a) => a.p.id === processoId).p;
+    // null = contador fora do ar: libera, como os outros tetos do projeto (_auth.js).
+    if ((await contar(`email-chat:${p.criado_por}`, "aviso-chat-email")) > MAX_EMAILS_DIA) continue;
     const ids = `operacao_monitor_mudancas?id=in.${lista(todas.map((m) => m.id))}`;
     // PATCH condicional: só as linhas que esta chamada ganhou; as outras o robô já avisou.
     const ganhas = new Set(((await rest(`${ids}&avisado_em=is.null&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" },
@@ -93,10 +115,8 @@ async function avisarEmail(avisos, { rest, env, fetchFn, site }) {
     if (!mudancas.length) continue;
     let ok = false;
     try {
-      const usuario = encodeURIComponent(p.criado_por);
-      const [cliente] = (await rest(`clientes?id=eq.${usuario}&select=nome,empresa,email`)) || [];
-      // Coluna email_aviso_chat ainda não criada ou falha na leitura: segue com o e-mail da conta (como o robô).
-      const [pref] = (await rest(`avisos_celular_preferencias?usuario_id=eq.${usuario}&select=email_aviso_chat`).catch(() => [])) || [];
+      const cliente = (clientes || []).find((c) => c.id === p.criado_por);
+      const pref = (prefs || []).find((x) => x.usuario_id === p.criado_por);
       const email = String(pref?.email_aviso_chat || "").trim() || cliente?.email;
       const nome = cliente?.empresa || cliente?.nome || "Cliente";
       if (emailValido(email)) {
@@ -111,14 +131,14 @@ async function avisarEmail(avisos, { rest, env, fetchFn, site }) {
       console.error("aviso-chat: e-mail falhou:", e.message);
     }
     if (ok) enviados++;
-    else await rest(ids, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ avisado_em: null }) }).catch(() => {});
+    else await rest(`operacao_monitor_mudancas?id=in.${lista(mudancas.map((m) => m.id))}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ avisado_em: null }) }).catch(() => {});
   }
   return enviados;
 }
 
 // mudancas: linhas recém-gravadas de operacao_monitor_mudancas ({id, processo_id, resumo, detalhe, alerta}).
 // rest(caminho, opcoes) -> JSON (ou null). Devolve quantos avisos saíram por canal; falha de um canal não derruba o outro.
-async function avisarNaHora(mudancas, { rest, env = process.env, fetchFn = (...a) => fetch(...a), push = enviarPush } = {}) {
+async function avisarNaHora(mudancas, { rest, env = process.env, fetchFn = (...a) => fetch(...a), push = enviarPush, contar = contarUso } = {}) {
   const saida = { push: 0, email: 0 };
   const novas = (mudancas || []).filter((m) => m?.alerta && m.id && m.processo_id).slice(0, MAX_POR_CHAMADA);
   if (!novas.length) return saida;
@@ -128,7 +148,7 @@ async function avisarNaHora(mudancas, { rest, env = process.env, fetchFn = (...a
   const membros = await rest(`operacao_membros?usuario_id=in.${lista(criadores)}&select=organizacao_id,usuario_id,empresa_id`);
   const avisos = novas.map((m) => ({ m, p: procs.find((p) => p.id === m.processo_id) })).filter((a) => temAcesso(membros, a.p));
   if (!avisos.length) return saida;
-  const contexto = { rest, env, fetchFn, push, site: env.SITE_URL || "https://licitaplena.com.br" };
+  const contexto = { rest, env, fetchFn, push, contar, site: env.SITE_URL || "https://licitaplena.com.br" };
   const [p, e] = await Promise.allSettled([avisarPush(avisos, contexto), avisarEmail(avisos, contexto)]);
   for (const r of [p, e]) if (r.status === "rejected") console.error("aviso-chat:", r.reason?.message);
   return { push: p.status === "fulfilled" ? p.value : 0, email: e.status === "fulfilled" ? e.value : 0 };

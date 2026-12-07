@@ -194,18 +194,27 @@ function comAlerta(m, inicial, itens) {
 }
 
 // Mensagem do chat que a extensão do cliente já gravou e avisou na hora (netlify/functions/chat-extensao.js, linhas com
-// detalhe.na_hora) entra sem alerta: a mesma mensagem lida por dois caminhos = 1 aviso. Compara o começo do texto
-// (120 caracteres) no mesmo processo, últimas 6 h. Falha na consulta não segura a gravação (o pior caso é repetir).
+// detalhe.na_hora) entra sem alerta: a mesma mensagem lida por dois caminhos = 1 aviso. É a mesma quando, no mesmo
+// processo, o horário bate (até 2 min) e o texto é igual: inteiro se a extensão gravou o texto todo, senão os 120
+// primeiros caracteres ("Boa tarde" não cala "Boa tarde, convoco a empresa…", nem a mesma frase repetida mais tarde).
+// Sem horário em um dos lados não tira o alerta. Falha na consulta não segura a gravação (o pior caso é repetir).
+// Não é atômico: extensão e robô gravando no mesmo instante passam os dois (2 avisos); ver semRepetidas em
+// netlify/functions/chat-extensao.js.
 async function semAvisoRepetido(linhas, rest, agora = Date.now()) {
   const doChat = (l) => l.tipo === "chat" && l.alerta;
   const ids = [...new Set(linhas.filter(doChat).map((l) => l.processo_id))];
   if (!ids.length) return linhas;
   try {
     const ja = await (await rest(`operacao_monitor_mudancas?processo_id=in.(${ids.join(",")})&tipo=eq.chat&detalhe->>na_hora=eq.true` +
-      `&detectado_em=gte.${q(iso(agora - 6 * 3600000))}&select=processo_id,resumo&limit=500`)).json();
-    const trechos = ja.map((j) => { const r = String(j.resumo || ""); return { p: j.processo_id, t: r.slice(r.indexOf('"')).replace(/"$/, "").slice(0, 121) }; })
-      .filter((x) => x.t.length > 1);
-    return linhas.map((l) => (doChat(l) && trechos.some((x) => x.p === l.processo_id && String(l.resumo).includes(x.t)) ? { ...l, alerta: false } : l));
+      `&detectado_em=gte.${q(iso(agora - 6 * 3600000))}&select=processo_id,resumo,ocorrido_em&limit=500`)).json();
+    const trechos = ja.map((j) => {
+      const r = String(j.resumo || "");
+      const entre = r.slice(r.indexOf('"')); // "texto" com as aspas; sem a de fechar = resumo cortado
+      const inteiro = entre.endsWith('"') && entre.length <= 122;
+      return { p: j.processo_id, quando: Date.parse(j.ocorrido_em), t: inteiro ? entre : entre.slice(0, 121) };
+    }).filter((x) => x.t.length > 2);
+    const mesma = (l, x) => x.p === l.processo_id && Math.abs(Date.parse(l.ocorrido_em) - x.quando) <= 2 * 60000 && String(l.resumo).includes(x.t);
+    return linhas.map((l) => (doChat(l) && trechos.some((x) => mesma(l, x)) ? { ...l, alerta: false } : l));
   } catch {
     return linhas;
   }

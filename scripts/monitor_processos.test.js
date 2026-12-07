@@ -164,16 +164,27 @@ test("comAlerta: mensagem do pregoeiro (extensão) avisa mesmo de item fora dos 
 
 test("semAvisoRepetido: mensagem que a extensão já avisou na hora entra sem alerta; o resto fica igual; falha na leitura não trava", async () => {
   const linhas = [
-    { processo_id: "p1", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão (item 3): "Envie a proposta ajustada em 2 horas"' },
-    { processo_id: "p1", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão: "Outra mensagem"' },
-    { processo_id: "p2", tipo: "chat", alerta: true, resumo: 'Mensagem no chat do pregão: "Envie a proposta ajustada em 2 horas"' }, // outro processo
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T14:00:40.000Z", resumo: 'Mensagem no chat do pregão (item 3): "Envie a proposta ajustada em 2 horas"' },
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T14:00:00.000Z", resumo: 'Mensagem no chat do pregão: "Outra mensagem"' },
+    { processo_id: "p2", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T14:00:00.000Z", resumo: 'Mensagem no chat do pregão: "Envie a proposta ajustada em 2 horas"' }, // outro processo
     { processo_id: "p1", tipo: "status", alerta: true, resumo: "Situação mudou" },
+    // "Boa tarde" avisado na hora não cala a mensagem maior que começa igual, no mesmo minuto.
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T14:05:10.000Z", resumo: 'Mensagem no chat do pregão: "Boa tarde, convoco a empresa X para enviar a proposta"' },
+    // Mesma frase repetida 1 h depois é outra mensagem.
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T15:00:00.000Z", resumo: 'Mensagem no chat do pregão: "Envie a proposta ajustada em 2 horas"' },
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: null, resumo: 'Mensagem no chat do pregão: "Boa tarde"' }, // sem hora: não cala
+    { processo_id: "p1", tipo: "chat", alerta: true, ocorrido_em: "2026-12-07T14:06:00.000Z", resumo: `Mensagem no chat do pregão: "${"z".repeat(200)}…"` }, // texto longo: começo igual
   ];
   const consultas = [];
-  const rest = async (c) => { consultas.push(c); return { json: async () => [{ processo_id: "p1", resumo: 'Pregoeiro no chat: "Envie a proposta ajustada em 2 horas"' }] }; };
+  const rest = async (c) => { consultas.push(c); return { json: async () => [
+    { processo_id: "p1", ocorrido_em: "2026-12-07T14:00:00.000Z", resumo: 'Pregoeiro no chat: "Envie a proposta ajustada em 2 horas"' },
+    { processo_id: "p1", ocorrido_em: "2026-12-07T14:05:00.000Z", resumo: 'Pregoeiro no chat: "Boa tarde"' },
+    { processo_id: "p1", ocorrido_em: "2026-12-07T14:06:30.000Z", resumo: `Pregoeiro no chat: "${"z".repeat(500)}"` },
+  ] }; };
   const r = await m.semAvisoRepetido(linhas, rest, Date.parse("2026-12-07T15:00:00Z"));
-  assert.deepEqual(r.map((l) => l.alerta), [false, true, true, true]);
+  assert.deepEqual(r.map((l) => l.alerta), [false, true, true, true, true, true, true, false]);
   assert.match(consultas[0], /processo_id=in\.\(p1,p2\)&tipo=eq\.chat&detalhe->>na_hora=eq\.true/);
+  assert.match(consultas[0], /select=processo_id,resumo,ocorrido_em/);
   assert.equal(linhas[0].alerta, true, "não altera a linha recebida");
   assert.deepEqual(await m.semAvisoRepetido(linhas, async () => { throw new Error("fora do ar"); }), linhas);
   assert.equal(consultas.length, 1);
