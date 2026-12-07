@@ -56,7 +56,8 @@ async function filaCheia(solicitante, agora = Date.now()) {
 }
 
 const resumoFila = (l, guardado) => ({ situacao: l.situacao, nome: l.nome, total_pncp: l.total_pncp, compras_pendentes: l.compras_pendentes.length,
-  meses_pendentes: l.meses_pendentes.length, meses_lidos: l.meses_lidos, gerado_em: l.gerado_em, atualizado_em: l.atualizado_em, guardado });
+  meses_pendentes: l.meses_pendentes.length, meses_lidos: l.meses_lidos, gerado_em: l.gerado_em, atualizado_em: l.atualizado_em, guardado,
+  historico_salvo: A.historicoSalvo(l, Date.now()) });
 
 // Coleta na hora: compras com resultado no PNCP e as primeiras do Compras.gov completas. Devolve as linhas
 // para gravar e a fila do robô. Puro quanto ao banco (testado com fetch falso).
@@ -90,12 +91,12 @@ async function coletarNaHora(cnpj, { fetchImpl = (...a) => fetch(...a), orcament
     if (!(e instanceof L.SemOrcamento)) throw e;
     saida.avisos.push("Limite de consultas desta busca atingido: o restante aparece aqui nos próximos dias.");
   }
-  // Refazer um CNPJ já completo relê só os 2 meses que o governo regera toda semana; o resto já está guardado.
-  saida.meses = anterior?.situacao === "completo" ? A.mesesJanela(agora, 2) : A.mesesJanela(agora);
+  // Refazer um CNPJ com histórico já salvo relê só os meses que o governo ainda completa (A.MESES_RELEITURA); o resto já está guardado.
+  saida.meses = A.historicoSalvo(anterior, agora) ? A.mesesJanela(agora, A.MESES_RELEITURA) : A.mesesJanela(agora);
   return saida;
 }
 
-exports.handler = async (event) => {
+exports.handler = async (event, contexto) => {
   const headers = { ...cabecalhosPadrao(event), "Cache-Control": "no-store" };
   const responder = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify(body) });
   if (event.httpMethod === "OPTIONS") return responder(204, {});
@@ -132,16 +133,25 @@ exports.handler = async (event) => {
     if (cheia) return responder(429, { erro: cheia });
     const cota = await verificarLimiteDiario(usuario.userId, "analise-cnpj", LIMITE_DIARIO);
     if (!cota.ok) return responder(429, { erro: cota.erro || "Limite diário de análises atingido. Tente amanhã." });
-    const r = await coletarNaHora(cnpj, { anterior: linha });
-    // Cabeçalhos de todas as compras do PNCP (órgão, UF, link) e, das coletadas, itens e resultados.
-    await L.gravar(rest, r);
-    if (r.contratos.length) await L.upsertPorColunas(rest, "historico_contratos_fornecedor", "numero_controle_pncp", r.contratos);
-    const agora = new Date().toISOString();
-    const fila = { cnpj, nome: r.nome || linha?.nome || null, situacao: "parcial", total_pncp: r.total_pncp, compras_pendentes: r.pendentes,
-      meses_pendentes: r.meses, meses_lidos: linha?.meses_lidos || [], erro: null, gerado_em: agora, atualizado_em: agora, pedido_em: agora, solicitante, tentativas: 0, mes_falhas: null,
-      contratos_total: r.contratos_total, contratos_lidos_em: r.contratos_completo ? agora : null };
-    await rest("historico_cnpj_consultas?on_conflict=cnpj", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([fila]) });
-    return responder(200, { ...resumoFila(fila, false), coletadas: r.coletadas, avisos: r.avisos });
+    const atualizar = async () => {
+      const r = await coletarNaHora(cnpj, { anterior: linha });
+      // Cabeçalhos de todas as compras do PNCP (órgão, UF, link) e, das coletadas, itens e resultados.
+      await L.gravar(rest, r);
+      if (r.contratos.length) await L.upsertPorColunas(rest, "historico_contratos_fornecedor", "numero_controle_pncp", r.contratos);
+      const agora = new Date().toISOString();
+      const fila = { cnpj, nome: r.nome || linha?.nome || null, situacao: "parcial", total_pncp: r.total_pncp, compras_pendentes: r.pendentes,
+        meses_pendentes: r.meses, meses_lidos: linha?.meses_lidos || [], erro: null, gerado_em: agora, atualizado_em: agora, pedido_em: agora, solicitante, tentativas: 0, mes_falhas: null,
+        contratos_total: r.contratos_total, contratos_lidos_em: r.contratos_completo ? agora : null };
+      await rest("historico_cnpj_consultas?on_conflict=cnpj", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([fila]) });
+      return { ...resumoFila(fila, false), coletadas: r.coletadas, avisos: r.avisos };
+    };
+    // Histórico já salvo e vencido: a tela mostra o salvo na hora e a busca de novidades segue depois da resposta
+    // (waitUntil do Cloudflare). Sem waitUntil (Netlify), espera como antes.
+    if (A.historicoSalvo(linha, Date.now()) && typeof contexto?.waitUntil === "function") {
+      contexto.waitUntil(atualizar().catch((e) => console.error("analise-cnpj (ao fundo):", e.message)));
+      return responder(200, { ...resumoFila(linha, true), atualizando: true });
+    }
+    return responder(200, await atualizar());
   } catch (e) {
     console.error("analise-cnpj:", e.message);
     return responder(502, { erro: "Não foi possível consultar as fontes públicas agora. Tente novamente em instantes." });

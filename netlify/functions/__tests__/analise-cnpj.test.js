@@ -87,7 +87,20 @@ test("coleta na hora: compras do PNCP viram fila; as do Compras.gov coletadas sa
   assert.deepEqual(r.participacoes.map((p) => p.fornecedor_ni), [cnpj]);
   assert.equal(r.meses.length, 24);
   const refeito = await coletarNaHora(cnpj, { fetchImpl, agora: Date.UTC(2026, 10, 19), anterior: { situacao: "completo" } });
-  assert.deepEqual(refeito.meses, ["2026/11", "2026/10"]);
+  // Releitura: os 12 meses que o governo ainda completa (o arquivo de 2026/10 tinha 1 MB em 06/12; um mês maduro, 60-80 MB).
+  assert.deepEqual(refeito.meses, A.mesesJanela(Date.UTC(2026, 10, 19), 12));
+  assert.equal(refeito.meses.length, 12);
+});
+
+test("histórico salvo: completo, ou releitura com os meses antigos já lidos; primeira coleta não é", () => {
+  const agora = Date.UTC(2026, 11, 7);
+  const todos = A.mesesJanela(agora);
+  assert.equal(A.historicoSalvo(null, agora), false);
+  assert.equal(A.historicoSalvo({ situacao: "completo", meses_lidos: [] }, agora), true);
+  assert.equal(A.historicoSalvo({ situacao: "parcial", meses_lidos: todos, meses_pendentes: todos.slice(0, 12) }, agora), true);
+  // Primeira coleta: o robô lê do mais novo para trás; enquanto faltar um mês antigo, ainda está juntando.
+  assert.equal(A.historicoSalvo({ situacao: "parcial", meses_lidos: todos.slice(0, -1) }, agora), false);
+  assert.equal(A.historicoSalvo({ situacao: "parcial", meses_lidos: [] }, agora), false);
 });
 
 test("coleta na hora: orçamento curto não perde o que já achou e avisa", async () => {
@@ -179,6 +192,32 @@ test("handler: quem pede de novo uma análise parcial marca pedido_em (o robô a
   await comFetch({ linha: { ...parcial, situacao: "completo" } }, async (chamadas) => {
     assert.equal(JSON.parse((await handler(pedido({ acao: "coletar", cnpj: "48885922000150" }))).body).guardado, true);
     assert.ok(!chamadas.some((c) => c.startsWith("PATCH")), "completo não entra na fila de novo");
+  });
+});
+
+test("handler: histórico salvo e vencido responde na hora com o salvo; a busca de novidades segue ao fundo (waitUntil)", async () => {
+  const velho = new Date(Date.now() - 8 * 864e5).toISOString();
+  const linha = { cnpj: "48885922000150", nome: "F M", situacao: "completo", total_pncp: 3, compras_pendentes: [], meses_pendentes: [],
+    meses_lidos: A.mesesJanela(Date.now()), gerado_em: velho, atualizado_em: velho };
+  await comFetch({ linha }, async (chamadas) => {
+    let fundo = null;
+    const r = await handler(pedido({ acao: "coletar", cnpj: "48885922000150" }), { waitUntil: (p) => { fundo = p; } });
+    const corpo = JSON.parse(r.body);
+    assert.equal(r.statusCode, 200);
+    assert.equal(corpo.historico_salvo, true);
+    assert.equal(corpo.atualizando, true);
+    assert.equal(corpo.situacao, "completo");
+    assert.ok(fundo, "a atualização foi entregue ao waitUntil");
+    await fundo;
+    const gravou = chamadas.find((c) => c.startsWith("POST /rest/v1/historico_cnpj_consultas"));
+    assert.ok(gravou, "a fila de releitura foi gravada depois da resposta");
+  });
+  // Primeira coleta (nada salvo): espera a coleta, como antes.
+  await comFetch({}, async () => {
+    let fundo = null;
+    const r = await handler(pedido({ acao: "coletar", cnpj: "48885922000150" }), { waitUntil: (p) => { fundo = p; } });
+    assert.equal(fundo, null);
+    assert.equal(JSON.parse(r.body).historico_salvo, false);
   });
 });
 

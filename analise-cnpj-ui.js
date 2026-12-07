@@ -278,9 +278,9 @@
         campo('Porte', [c.porte, c.opcao_mei ? 'MEI' : c.opcao_simples ? 'Simples Nacional' : null].filter(Boolean).join(' · ')),
         campo('Natureza jurídica', c.natureza_juridica),
         campo('CNAE principal', c.cnae_principal ? `${c.cnae_principal.codigo} — ${c.cnae_principal.descricao || ''}` : null)),
-      cnaes.length > 1 ? el(doc, 'details', {}, el(doc, 'summary', { texto: `CNAEs (${cnaes.length})` }), el(doc, 'ul', { class: 'ficha-lista' }, cnaes.map((x) => el(doc, 'li', { texto: x })))) : null,
+      cnaes.length > 1 ? el(doc, 'details', {}, el(doc, 'summary', { texto: `CNAEs (${cnaes.length})` }), el(doc, 'ul', { class: 'ficha-lista' }, cnaes.map((x) => el(doc, 'li', { texto: x })))) : '',
       (c.socios || []).length ? el(doc, 'details', {}, el(doc, 'summary', { texto: `Sócios e administradores (${c.socios.length})` }),
-        el(doc, 'ul', { class: 'ficha-lista' }, c.socios.map((x) => el(doc, 'li', { texto: [x.nome, x.qualificacao, x.entrada && `desde ${dataBr(x.entrada)}`].filter(Boolean).join(' — ') })))) : null,
+        el(doc, 'ul', { class: 'ficha-lista' }, c.socios.map((x) => el(doc, 'li', { texto: [x.nome, x.qualificacao, x.entrada && `desde ${dataBr(x.entrada)}`].filter(Boolean).join(' — ') })))) : '', // '' e não null: append(null) escreve "null"
       el(doc, 'p', { class: 'dica-clique', style: 'margin:4px 0 0', texto: `Fonte: base aberta de CNPJ da Receita Federal (${fonte}). Sócios: só o nome como a Receita publica; CPF não é guardado.` }));
     return caixa;
   }
@@ -412,6 +412,8 @@
   // Coleta ainda em andamento: aviso curto, sem detalhe técnico do robô.
   function blocoColeta(doc, coleta, aoAtualizar) {
     if (!coleta || coleta.situacao === 'completo') return null;
+    // Histórico já salvo: só relendo os meses recentes ao fundo; o que aparece já é o histórico guardado.
+    if (coleta.historico_salvo && !coleta.erro) return el(doc, 'p', { class: 'la-atualizado', role: 'status', texto: 'Mostrando o histórico salvo desta empresa. Licitações recentes entram sozinhas nas próximas horas.' });
     // Erro (ex.: cota diária de consultas, 429): diz que pode faltar coisa, sem o detalhe técnico.
     if (coleta.erro) return el(doc, 'div', { class: 'aviso acn-coleta', role: 'status', texto: 'Não conseguimos buscar licitações novas desta empresa agora; mostrando o que já temos. Tente de novo mais tarde.' });
     const b = el(doc, 'button', { type: 'button', class: 'btn-imprimir', texto: 'Atualizar' });
@@ -624,7 +626,7 @@
     })));
   }
 
-  const api = { motivosComFonte, planilhaRelatorio, resumir, motivosGravados, venceu, posicao, precoFinal, montar, montarEscolha, cnpjsDosVencedores, resumirContratos, alertasVulnerabilidade, explicarDesempenho, ondePerde };
+  const api = { blocoColeta, motivosComFonte, planilhaRelatorio, resumir, motivosGravados, venceu, posicao, precoFinal, montar, montarEscolha, cnpjsDosVencedores, resumirContratos, alertasVulnerabilidade, explicarDesempenho, ondePerde };
   global.LicitaAnaliseCnpj = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
