@@ -5116,7 +5116,8 @@
     const status = {};
     const snapshots = {};
     const anteriores = lerMapa("kanban-editais", empresaId);
-    arquivadosFunil = processos.filter((p) => p.status === "arquivado" && p.origem_externa_id)
+    // Resposta atrasada de outra empresa (troca no meio da leitura) não entra na tela da ativa; os mapas abaixo são por empresaId.
+    if (empresaId === empresaOperacionalId) arquivadosFunil = processos.filter((p) => p.status === "arquivado" && p.origem_externa_id)
       .sort((a, b) => String(b.atualizado_em || "").localeCompare(String(a.atualizado_em || "")));
     for (const processo of processos) {
       const id = processo.origem_externa_id;
@@ -5169,8 +5170,10 @@
         }
       }
     } catch (erro) { console.warn("Selo da esteira indisponível:", erro); }
-    esteiraPorProcesso = Object.fromEntries(Object.entries(estadosEsteira).map(([id, estados]) => [id, seloEsteira(estados)]));
-    esteiraEtapasPorProcesso = etapasEsteira;
+    if (empresaId === empresaOperacionalId) {
+      esteiraPorProcesso = Object.fromEntries(Object.entries(estadosEsteira).map(([id, estados]) => [id, seloEsteira(estados)]));
+      esteiraEtapasPorProcesso = etapasEsteira;
+    }
     // O banco decide quais cartões pertencem à empresa; o navegador só guarda
     // detalhes de apresentação e anotações separados pelo ID da empresa.
     salvarMapa("status-licitacao", status, empresaId);

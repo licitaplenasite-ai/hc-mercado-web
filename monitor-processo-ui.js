@@ -43,7 +43,10 @@
   function linkRecurso(processoId, mudancas) {
     if (!UUID.test(processoId || '')) return null;
     const pede = (mudancas || []).some((m) => m.tipo === 'resultado' || m.tipo === 'chat' || /recurs|contrarraz|inabilit|desclassific/i.test(m.resumo || ''));
-    return pede ? `painel.html?juridico=recurso&processo=${processoId}#juridico` : null;
+    if (!pede) return null;
+    // &empresa= (a da mudança): o painel troca para a empresa do processo antes de abrir o modelo (painel.html, link do Funil).
+    const empresaId = mudancas.map((m) => m.empresa_id).find((id) => UUID.test(id || ''));
+    return `painel.html?juridico=recurso${empresaId ? `&empresa=${empresaId}` : ''}&processo=${processoId}#juridico`;
   }
   // Selo do Funil: N mudanças recentes > monitorado > nada.
   function seloFunil(monitorado, recentes) {
@@ -248,7 +251,7 @@
     try {
       const [m, ms] = await Promise.all([
         cliente.from('operacao_monitor_processos').select('processo_id,numero_controle_pncp,id_compra,situacao,encerramento_propostas,verificado_em,erro').eq('processo_id', processoId).maybeSingle(),
-        cliente.from('operacao_monitor_mudancas').select('tipo,resumo,ocorrido_em,detectado_em,alerta').eq('processo_id', processoId).order('detectado_em', { ascending: false }).limit(300), // dia de sessão: dezenas de mensagens do chat
+        cliente.from('operacao_monitor_mudancas').select('empresa_id,tipo,resumo,ocorrido_em,detectado_em,alerta').eq('processo_id', processoId).order('detectado_em', { ascending: false }).limit(300), // dia de sessão: dezenas de mensagens do chat
       ]);
       if (!vivo) return { fechar() {} };
       if (semTabela(m.error) || semTabela(ms.error)) { alvo.replaceChildren(); return { fechar() {} }; }

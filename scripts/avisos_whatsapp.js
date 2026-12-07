@@ -75,9 +75,11 @@ async function executar({ env = process.env, fetchFn = fetch, agora = Date.now()
   if (!para.size) { console.log("WhatsApp: ninguém com consentimento."); return { enviados: 0 }; }
   const u = lista(para.keys());
   const desde = new Date(agora - MUDANCA_MAX_HORAS * HORA).toISOString();
-  const mudancas = await ler(`operacao_monitor_mudancas?tipo=eq.chat&alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,orgao,numero,criado_por)&operacao_processos.criado_por=in.${u}`);
+  const mudancas = await ler(`operacao_monitor_mudancas?tipo=eq.chat&alerta=eq.true&detectado_em=gte.${desde}&order=detectado_em.asc&limit=500&select=id,processo_id,empresa_id,tipo,resumo,operacao_processos!inner(objeto,orgao,numero,criado_por,organizacao_id,empresa_id)&operacao_processos.criado_por=in.${u}`);
+  // Vínculos de quem consentiu: avisosDeMudancas só mantém quem ainda acessa a empresa do processo.
+  const membros = await ler(`operacao_membros?usuario_id=in.${u}&select=organizacao_id,usuario_id,empresa_id`);
   const porId = new Map(mudancas.map((m) => [`mud:${m.id}`, m]));
-  const unicos = new Map(avisosDeMudancas(mudancas).filter((a) => para.has(a.usuario)).map((a) => {
+  const unicos = new Map(avisosDeMudancas(mudancas, membros).filter((a) => para.has(a.usuario)).map((a) => {
     const p = porId.get(a.chave).operacao_processos;
     return [`${a.usuario}|wa:${a.chave}`, { ...a, chave: `wa:${a.chave}`, processo: [p.orgao, p.numero].filter(Boolean).join(" - ") || p.objeto, trecho: porId.get(a.chave).resumo }];
   }));

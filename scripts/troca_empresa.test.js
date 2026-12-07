@@ -64,3 +64,47 @@ test("troca de empresa: um evento único reprograma o Boletim e sai da edição 
   assert.match(fs.readFileSync(path.join(__dirname, "..", "chat-ia-ui.js"), "utf8"), /addEventListener\("lp:empresa-ativa"/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "crm-relatorios-ui.js"), "utf8"), /ativa\.id !== estado\.ativaVista/);
 });
+
+// Auditoria de 07/12: resposta atrasada da empresa anterior e links que abriam a tela na empresa errada.
+const operacao = fs.readFileSync(path.join(__dirname, "..", "operacao.html"), "utf8");
+const processosHtml = fs.readFileSync(path.join(__dirname, "..", "processos.html"), "utf8");
+
+test("operação: documentos lidos para a empresa anterior não entram na tela da nova (Editar/Excluir agiriam neles)", async () => {
+  const inicio = operacao.indexOf("  async function carregarDocumentos() {");
+  const fonte = operacao.slice(inicio, operacao.indexOf("\n  }", inicio) + 4);
+  let soltar, pedida = null;
+  const consulta = { select() { return this; }, eq(_coluna, id) { pedida = id; return this; }, order() { return new Promise((r) => { soltar = r; }); } };
+  const nada = () => {};
+  const ctx = { estado: { empresaId: "emp-a", documentos: [{ id: "doc-b" }], pdfOrdem: [] }, sb: { from: () => consulta }, aviso: nada,
+    renderizarDocumentos: nada, renderizarSecoesSicaf: nada, atualizarPdfUnico: nada, renderizarMetricas: nada, renderizarChecklist: nada };
+  vm.runInNewContext(`${fonte}\nthis.carregar = carregarDocumentos;`, ctx);
+  const atrasada = ctx.carregar();
+  ctx.estado.empresaId = "emp-b"; // trocou de empresa antes de a resposta chegar
+  soltar({ data: [{ id: "doc-a" }], error: null });
+  assert.equal(await atrasada, false);
+  assert.equal(pedida, "emp-a");
+  assert.deepEqual(ctx.estado.documentos.map((d) => d.id), ["doc-b"], "a lista da empresa nova fica intacta");
+  const naHora = ctx.carregar();
+  soltar({ data: [{ id: "doc-b2" }], error: null });
+  assert.equal(await naHora, true);
+  assert.deepEqual(ctx.estado.documentos.map((d) => d.id), ["doc-b2"]);
+  // Agenda: mesma guarda, antes de desenhar.
+  assert.match(operacao, /from\("operacao_agenda"\)\.select\("\*"\)\.eq\("empresa_id", empresaId\)[^\n]*\n\s*if \(estado\.empresaId !== empresaId\) return;/);
+});
+
+// Funil (arquivados e selos da esteira de outra empresa): teste de comportamento em acompanhamento_empresa.test.js.
+
+test("link com ?empresa= válida grava a empresa ativa (Documentos e Processos); a inválida não grava", () => {
+  // empresaLink só é truthy quando empresaDoLink achou o id na lista do usuário (null = fora do acesso, undefined = sem parâmetro).
+  const grava = /if ?\(empresaLink\) ?try ?\{ ?localStorage\.setItem\("licitaplena_empresa_operacional_id", ?empresaLink\); ?\}/;
+  assert.match(operacao, grava);
+  assert.match(processosHtml, grava);
+  const { empresaDoLink } = require("../operacao-identificacao");
+  assert.equal(empresaDoLink("?empresa=fora", [{ id: "minha" }]), null);
+});
+
+test("Jurídico: a lista de processos recarrega na troca de empresa e avisa quando o processo do link não é da ativa", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "..", "juridico-ui.js"), "utf8");
+  assert.equal(ui.split("addEventListener?.('lp:empresa-ativa'").length - 1, 2, "abas Modelos e Montar peça");
+  assert.match(ui, /else aviso\.textContent = 'Este processo não está na empresa ativa\./);
+});
