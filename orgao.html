@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
 <link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="agentes-rotulo.css"><link rel="stylesheet" href="menu-lateral.css">
 <!-- Tema: mesma chave do painel; claro é o padrão, só quem escolheu "escuro" fica no escuro. -->
 <script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}if(t!=="escuro")document.documentElement.classList.add("tema-claro");document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
@@ -152,27 +152,58 @@ input::placeholder{color:var(--text-secondary);opacity:1}
     return session.user.id;
   }
 
+  // Volta à tela (03/12, dono: "abre na hora com o último dado"): organização, papel e empresas da última visita desta
+  // conta (estado-tela.js) abrem a tela sem esperar login + organização + papel, conferidos logo atrás. A ficha também
+  // aparece na hora com a última leitura e é trocada quando a nova chega.
+  const ET = window.EstadoTela;
+  const nomeFicha = 'orgao:ficha:' + location.search;
+  const CAMPOS_FICHA = ['cnpj', 'nome', 'chave', 'chaves', 'registros', 'registrosOk', 'ficha', 'processos', 'sugestoesNome'];
+  let fichaDoSalvo = false;
+  function abrir() {
+    if (!estado.alvo.cnpj && !estado.alvo.nome) return mostrarInicio();
+    const salvo = ET?.lerDados(nomeFicha);
+    if (salvo && !estado.ficha) { CAMPOS_FICHA.forEach((k) => { estado[k] = salvo.dado[k]; }); fichaDoSalvo = true; document.title = `${estado.nome || 'Órgão'} — Ficha do órgão — LicitaPlena`; desenhar(); }
+    return carregarFicha();
+  }
   async function iniciar() {
+    const base = ET?.lerDados('orgao:base');
+    let aberta = null;
+    if (base) {
+      estado.orgId = base.dado.orgId; estado.podeEscrever = base.dado.podeEscrever; estado.empresas = new Map(base.dado.empresas);
+      aberta = abrir();
+    }
     const usuario = await autenticar();
     if (!usuario) return;
     const { data: orgId, error } = await sb.rpc('bootstrap_operacao');
-    if (error) { aviso('Não foi possível abrir a ficha agora. Recarregue a página em instantes; se continuar, fale com o suporte.', 'erro'); return; }
+    if (error) { if (!aberta) aviso('Não foi possível abrir a ficha agora. Recarregue a página em instantes; se continuar, fale com o suporte.', 'erro'); return; }
+    const mudouOrg = estado.orgId !== orgId;
     estado.orgId = orgId;
     const [m, e] = await Promise.all([
       sb.from('operacao_membros').select('papel,empresa_id').eq('organizacao_id', orgId).eq('usuario_id', usuario).maybeSingle(),
       sb.from('operacao_empresas').select('id,razao_social').eq('organizacao_id', orgId),
     ]);
     estado.podeEscrever = !m.error && m.data && !m.data.empresa_id && ['gestor', 'operador'].includes(m.data.papel);
-    for (const x of e.data || []) estado.empresas.set(x.id, x.razao_social);
-    if (!estado.alvo.cnpj && !estado.alvo.nome) { await mostrarInicio(); return; }
-    await carregarFicha();
+    estado.empresas = new Map((e.data || []).map((x) => [x.id, x.razao_social]));
+    if (!m.error && !e.error) ET?.guardarDados('orgao:base', { orgId, podeEscrever: estado.podeEscrever, empresas: [...estado.empresas] });
+    if (aberta && !mudouOrg && base.dado.podeEscrever === estado.podeEscrever) { await aberta; return; }
+    await aberta?.catch(() => {});
+    await abrir();
   }
 
   // ---------- Sem órgão no link: busca e órgãos acompanhados ----------
   // Sem órgão no link: busca + relação de órgãos para escolher sem digitar (orgaos-navegacao.js).
   async function mostrarInicio() {
     document.title = 'Órgãos — LicitaPlena';
-    const r = await sb.from('operacao_orgaos_registros').select('id,orgao_chave,orgao_nome,criado_em').eq('organizacao_id', estado.orgId).eq('tipo', 'acompanhar').order('orgao_nome');
+    // Órgãos acompanhados da última visita aparecem na hora; a lista nova fica guardada para a próxima (estado-tela.js).
+    const buscarAcompanhados = async () => {
+      const r = await sb.from('operacao_orgaos_registros').select('id,orgao_chave,orgao_nome,criado_em').eq('organizacao_id', estado.orgId).eq('tipo', 'acompanhar').order('orgao_nome');
+      const lista = r.error ? null : (r.data || []).map((o) => ({ cnpj: /^cnpj:(\d{14})$/.exec(o.orgao_chave)?.[1] || null, nome: o.orgao_nome, desde: data(o.criado_em) }));
+      if (lista) ET?.guardarDados('orgaos:acompanhados', lista);
+      return lista;
+    };
+    const salvos = ET?.lerDados('orgaos:acompanhados');
+    const acompanhados = salvos ? salvos.dado : await buscarAcompanhados();
+    if (salvos) void buscarAcompanhados().catch(() => {});
     $('fo-conteudo').innerHTML = `
       <section class="fo-cabeca"><div><span class="fo-rotulo">Órgãos</span><h1>Qual órgão você quer conhecer?</h1>
         <p>Escolha o estado e veja a relação de órgãos, ou digite o nome, a cidade, a sigla, a UASG ou o CNPJ. Licitações abertas, contratos, atas e o seu histórico, num lugar só.</p></div></section>
@@ -181,7 +212,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
     ligarBusca();
     await window.LicitaOrgaosNavegacao.montar({
       sb, F, esc, orgId: estado.orgId, raiz: $('on-raiz'), campoTermo: $('fo-busca-termo'), campoUf: $('fo-busca-uf'),
-      acompanhados: r.error ? null : (r.data || []).map((o) => ({ cnpj: /^cnpj:(\d{14})$/.exec(o.orgao_chave)?.[1] || null, nome: o.orgao_nome, desde: data(o.criado_em) })),
+      acompanhados,
     });
   }
 
@@ -313,7 +344,11 @@ input::placeholder{color:var(--text-secondary);opacity:1}
     if (proc.erro) aviso('Não foi possível ler os seus processos com este órgão agora. Recarregue a página em instantes.', 'erro');
     estado.processos = proc.lista.map((p) => ({ ...p, peloNome: !raiz || !String(p.origem_externa_id || '').startsWith(raiz) }));
     document.title = `${estado.nome || 'Órgão'} — Ficha do órgão — LicitaPlena`;
-    desenhar();
+    const atual = Object.fromEntries(CAMPOS_FICHA.map((k) => [k, estado[k]]));
+    const salvo = ET?.lerDados(nomeFicha);
+    // Mesma ficha que já está na tela (vinda do salvo): não redesenha nem apaga o que a pessoa começou a digitar.
+    if (!(fichaDoSalvo && salvo && JSON.stringify(salvo.dado) === JSON.stringify(atual))) { if (!(fichaDoSalvo && preenchendo())) desenhar(); }
+    ET?.guardarDados(nomeFicha, atual);
     if (F.precisaPncp(estado.ficha, Date.now())) carregarPncp();
   }
 

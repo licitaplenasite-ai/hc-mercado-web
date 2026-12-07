@@ -56,9 +56,70 @@
   // Sair da conta / tela de login: some tudo o que o sistema guardou nesta aba (lp_trava_aprovado, lp_selo_plano,
   // lp_topo_*, lp_tela:*), para a próxima pessoa no mesmo navegador não ver nome, plano ou resultado de quem saiu.
   function limparTudo() {
+    memoria.clear();
+    const l = local();
+    if (l) try { for (let i = l.length - 1; i >= 0; i--) { const k = l.key(i); if (k && k.startsWith(PREFIXO_DADOS)) l.removeItem(k); } } catch { /* segue */ }
     const s = sessao();
     if (!s) return;
     try { for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k && k.startsWith('lp_')) s.removeItem(k); } } catch { /* segue */ }
+  }
+
+  // Dados das ferramentas (03/12, dono: "da segunda vez abre na hora, com o último dado; atualiza em silêncio, sem tela de
+  // carregando"). Mostra o salvo e confere ao fundo (stale-while-revalidate). Fica em memória e no localStorage, para
+  // sobreviver a F5, a outra aba e a fechar o navegador; a chave leva usuário + empresa ativa + parâmetros (dono()), então
+  // trocar de empresa nunca mostra dado de outra. Sair da conta apaga tudo (limparTudo, também chamado pelo login.html).
+  const PREFIXO_DADOS = 'lp_dados:';
+  const LIMITE_DADOS = 600000; // maior que isso fica só na memória da tela: o localStorage é dividido com o resto do site
+  const MAX_DADOS_MS = 3 * 24 * 60 * 60 * 1000; // mais velho que isso nem aparece: busca do zero
+  const memoria = new Map();
+  const local = () => { try { return global.localStorage || null; } catch { return null; } };
+  const chaveDados = (nome) => { const d = dono(); return d ? `${PREFIXO_DADOS}${d}:${nome}` : ''; };
+
+  function lerChaveDados(k, agora) {
+    if (!k) return null;
+    let g = memoria.get(k);
+    if (!g) { try { g = JSON.parse((local() && local().getItem(k)) || 'null'); } catch { g = null; } }
+    if (!g || typeof g.em !== 'number' || agora - g.em > MAX_DADOS_MS || g.em > agora + 60000) return null;
+    memoria.set(k, g);
+    return g;
+  }
+  function guardarChaveDados(k, dado, agora) {
+    if (!k || dado === undefined) return false;
+    const g = { em: agora, dado };
+    memoria.set(k, g);
+    const l = local();
+    let texto;
+    try { texto = JSON.stringify(g); } catch { return false; }
+    if (!l) return false;
+    if (texto.length > LIMITE_DADOS) { try { l.removeItem(k); } catch { /* segue */ } return false; }
+    try { l.setItem(k, texto); return true; } catch {
+      // Cheio: apaga os outros dados guardados (nunca filtros e marcas do usuário) e tenta uma vez.
+      try {
+        for (let i = l.length - 1; i >= 0; i--) { const x = l.key(i); if (x && x.startsWith(PREFIXO_DADOS) && x !== k) l.removeItem(x); }
+        l.setItem(k, texto); return true;
+      } catch { return false; }
+    }
+  }
+  // { dado, em } do usuário e da empresa ativa de agora, ou null.
+  function lerDados(nome, agora = Date.now()) { const g = lerChaveDados(chaveDados(nome), agora); return g ? { dado: g.dado, em: g.em } : null; }
+  function guardarDados(nome, dado, agora = Date.now()) { return guardarChaveDados(chaveDados(nome), dado, agora); }
+
+  // mostrar(dado, { salvo, em }) desenha na hora com o salvo; buscar() traz o novo ao fundo e mostrar só roda de novo se
+  // ele mudou. Dentro de validadeMs o salvo basta (não consulta); forcar (botão Atualizar) consulta sempre.
+  // Falha com algo salvo: fica o salvo na tela. Sem nada salvo, a falha sobe para a tela tratar como antes.
+  async function mostrarEAtualizar(nome, buscar, mostrar, { validadeMs = 5 * 60 * 1000, forcar = false, agora = Date.now } = {}) {
+    const k = chaveDados(nome);
+    const salvo = lerChaveDados(k, agora());
+    if (salvo) mostrar(salvo.dado, { salvo: true, em: salvo.em });
+    if (salvo && !forcar && agora() - salvo.em < validadeMs) return salvo.dado;
+    let novo;
+    try { novo = await buscar(); } catch (e) { if (salvo) return salvo.dado; throw e; }
+    if (novo === undefined) return salvo ? salvo.dado : undefined;
+    guardarChaveDados(k, novo, agora());
+    // Empresa (ou conta) trocada durante a consulta: guarda na chave de quem pediu, mas não desenha na tela da outra.
+    if (chaveDados(nome) !== k) return novo;
+    if (!salvo || JSON.stringify(novo) !== JSON.stringify(salvo.dado)) mostrar(novo, { salvo: false, em: agora() });
+    return novo;
   }
   function esquecer(nome) { const s = sessao(), k = chave(nome); if (s && k) try { s.removeItem(k); } catch { /* segue */ } }
 
@@ -84,7 +145,7 @@
     passo();
   }
 
-  const api = { guardar, ler, esquecer, limparTudo, guardarRolagem, restaurarRolagem, VELHO_MS, LIMITE };
+  const api = { guardar, ler, esquecer, limparTudo, guardarRolagem, restaurarRolagem, VELHO_MS, LIMITE, lerDados, guardarDados, mostrarEAtualizar };
   global.EstadoTela = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || typeof global.addEventListener !== 'function') return;

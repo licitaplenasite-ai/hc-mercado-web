@@ -138,7 +138,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
     async function carregarQuadro() {
       const id = estado.quadroId;
       for (const b of ['btn-renomear-quadro', 'btn-apagar-quadro', 'btn-nova-coluna', 'quadro-atual']) $(b).disabled = !id;
-      if (!id) { estado.colunas = []; estado.cartoes = []; desenhar(); return; }
+      if (!id) { estado.colunas = []; estado.cartoes = []; desenhar(); guardarQuadro(); return; }
       const [c, k] = await Promise.all([
         sb.from('operacao_quadros_colunas').select('*').eq('quadro_id', id).order('ordem').order('criado_em'),
         sb.from('operacao_quadros_cartoes').select('*').eq('quadro_id', id).order('ordem'),
@@ -147,11 +147,30 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
       if (c.error || k.error) { aviso('Não foi possível abrir o quadro: ' + (c.error || k.error).message, 'erro'); return; }
       estado.colunas = c.data || []; estado.cartoes = k.data || [];
       desenhar();
+      guardarQuadro();
     }
     function desenhar() {
-      $('quadro').innerHTML = estado.quadroId
+      const html = estado.quadroId
         ? htmlQuadro(estado.colunas, estado.cartoes, estado.processos, hoje())
         : '<div class="vazio"><p>Nenhum quadro nesta empresa. Crie um para organizar tarefas além do funil: cotações, documentos, entregas.</p><button type="button" class="btn primario" data-novo-quadro>Criar primeiro quadro</button></div>';
+      if ($('quadro').innerHTML !== html) $('quadro').innerHTML = html; // conferência ao fundo sem mudança não mexe na tela
+    }
+    // Última carga desta conta e empresa (estado-tela.js): a volta à tela desenha na hora e o banco confere ao fundo.
+    const CAMPOS_SALVOS = ['orgId', 'empresaId', 'quadros', 'quadroId', 'colunas', 'cartoes', 'processos'];
+    function guardarQuadro() {
+      global.EstadoTela?.guardarDados('quadros', { empresas: $('empresa-atual').innerHTML, ...Object.fromEntries(CAMPOS_SALVOS.map((k) => [k, estado[k]])) });
+    }
+    function mostrarSalvo() {
+      const salvo = global.EstadoTela?.lerDados('quadros');
+      if (!salvo || !salvo.dado.empresaId) return;
+      const d = salvo.dado;
+      CAMPOS_SALVOS.forEach((k) => { estado[k] = d[k]; });
+      $('empresa-atual').innerHTML = d.empresas;
+      $('empresa-atual').value = d.empresaId;
+      $('quadro-atual').innerHTML = estado.quadros.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('');
+      $('quadro-atual').value = estado.quadroId || '';
+      for (const b of ['btn-renomear-quadro', 'btn-apagar-quadro', 'btn-nova-coluna', 'quadro-atual']) $(b).disabled = !estado.quadroId;
+      desenhar();
     }
 
     // Diálogo de nome (quadro e coluna): devolve o texto ou null.
@@ -303,6 +322,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
       void carregarQuadros();
     });
 
+    mostrarSalvo();
     (async () => {
       if (!await autenticar()) return;
       const { data: orgId, error } = await sb.rpc('bootstrap_operacao');

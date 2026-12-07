@@ -5269,6 +5269,7 @@
       await carregarEtapasFunil(organizacaoId);
       await carregarAcompanhamentosEmpresa(organizacaoId, empresaOperacionalId);
       empresaAcompanhamentoPronta = true;
+      window.EstadoTela?.guardarDados("funil", { empresaId: empresaOperacionalId, etapas: etapasFunil });
       atualizarSeletoresEmpresa(empresas);
       atualizarStatusAcompanhamentoNaTela();
     } catch (erro) {
@@ -5297,6 +5298,7 @@
       await carregarAcompanhamentosEmpresa(organizacaoId, id);
       if (empresaOperacionalId !== id) return;
       empresaAcompanhamentoPronta = true;
+      window.EstadoTela?.guardarDados("funil", { empresaId: id, etapas: etapasFunil });
       atualizarSeletoresEmpresa(empresas);
       atualizarStatusAcompanhamentoNaTela();
     } catch (erro) {
@@ -5518,11 +5520,25 @@
       </div>`;
   }
 
+  // Funil já aberto antes nesta conta e empresa (03/12, dono: "abre na hora com o último dado"): enquanto o banco
+  // confere ao fundo, o quadro sai dos mapas do localStorage (lerMapa) com as etapas guardadas na última carga
+  // (estado-tela.js, chave por usuário + empresa ativa). Mover um cartão nesse intervalo espera a carga terminar
+  // (salvarStatusAcompanhamento). Sem nada guardado para esta empresa, fica o aviso de carregando como antes.
+  function usarFunilSalvo() {
+    const preferida = localStorage.getItem("licitaplena_empresa_operacional_id");
+    if (!preferida || (empresaOperacionalId && empresaOperacionalId !== preferida)) return false;
+    const salvo = window.EstadoTela?.lerDados("funil");
+    if (!salvo || salvo.dado.empresaId !== preferida) return false;
+    empresaOperacionalId = preferida;
+    if (!etapasFunil && salvo.dado.etapas) etapasFunil = salvo.dado.etapas;
+    return true;
+  }
   function renderizarKanban() {
     const alvo = document.getElementById("kanban-quadro");
     if (!alvo) return;
+    const doSalvo = !empresaAcompanhamentoPronta && !semEmpresaCadastrada && usarFunilSalvo();
     desenharExemplosFunil();
-    if (semEmpresaCadastrada || !empresaAcompanhamentoPronta) {
+    if (!doSalvo && (semEmpresaCadastrada || !empresaAcompanhamentoPronta)) {
       mostrarVistaFunil("quadro");
       document.getElementById("funil-filtros").innerHTML = "";
       document.getElementById("funil-salvos").innerHTML = "";
@@ -5531,7 +5547,7 @@
       alvo.innerHTML = '<div class="kanban-vazio convite-neutro">O Funil mostra os editais que sua empresa está acompanhando. Para começar, cadastre sua empresa em <a href="operacao.html">Minhas empresas e documentos</a>.</div>';
       return;
     }
-    if (!empresaAcompanhamentoPronta) {
+    if (!empresaAcompanhamentoPronta && !doSalvo) {
       alvo.innerHTML = '<div class="kanban-vazio">Selecione uma empresa e aguarde o carregamento do acompanhamento.</div>';
       return;
     }
@@ -9300,7 +9316,7 @@
     const campos = { termo: document.getElementById("mk-termo").value, uf: document.getElementById("mk-uf").value, dias: document.getElementById("mk-dias").value };
     const subaba = document.querySelector("#dg-subabas .btn-subaba.ativo")?.dataset.subaba || "";
     const resultado = mkAtual ? { ...mkAtual, vivo: mkAtual.vivo ? { ...mkAtual.vivo, carregando: false } : null } : null;
-    if (resultado || campos.termo) window.EstadoTela?.guardar("mercado", { campos, subaba, resultado });
+    if (resultado || campos.termo) { window.EstadoTela?.guardar("mercado", { campos, subaba, resultado }); window.EstadoTela?.guardarDados("mercado", { campos, subaba, resultado }); }
   }
 
   async function pesquisarMercado({ silencioso = false } = {}) {
@@ -9433,6 +9449,10 @@
     try { const b = localStorage.getItem("hc_empresa_filtro"); return b ? JSON.parse(b) : null; } catch (e) { return null; }
   }
   let empJaBuscado = false;
+  // Volta à tela com a última empresa analisada (03/12, dono: "abre na hora com o último dado"): a análise guardada
+  // (estado-tela.js, por conta + empresa ativa + CNPJ) aparece na hora e a nova é montada fora da tela, trocando quando
+  // fica pronta. Clicar em "Analisar empresa" continua buscando do zero.
+  let empVoltando = false;
 
   // /api/analise-cnpj exige login: vai o token da sessão.
   async function requisitarAnaliseCnpj(corpo) {
@@ -9469,8 +9489,14 @@
       return;
     }
     salvarFiltroEmpresa(document.getElementById("emp-cnpj").value);
+    const salvo = empVoltando && window.EstadoTela?.lerDados("concorrente:" + cnpj);
+    empVoltando = false;
     btn.disabled = true;
-    alvo.innerHTML = '<div id="emp-analise-cnpj"><div class="carregando">Consultando os dados da empresa...</div></div>';
+    alvo.innerHTML = salvo
+      ? `<div id="emp-analise-cnpj" inert>${salvo.dado}</div>`
+      : '<div id="emp-analise-cnpj"><div class="carregando">Consultando os dados da empresa...</div></div>';
+    // Com a análise guardada na tela, a nova é montada fora dela e entra no lugar quando termina.
+    const destino = salvo ? Object.assign(document.createElement("div"), { id: "emp-analise-cnpj" }) : document.getElementById("emp-analise-cnpj");
     // Ficha da BrasilAPI: só cabeçalho provisório enquanto o cadastro guardado (/api/analise-cnpj) não chega.
     // Prazo de 3 s: sem ele, a BrasilAPI lenta segurava a análise inteira (o cadastro guardado chega depois de qualquer jeito).
     const ficha = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -9481,16 +9507,22 @@
       return resp.ok ? json : { erro: json.erro || "indisponível agora" };
     };
     try {
-      await window.LicitaAnaliseCnpj.montar({ alvo: document.getElementById("emp-analise-cnpj"), cnpj, ficha, sb: window.__sbClient,
+      const montada = await window.LicitaAnaliseCnpj.montar({ alvo: destino, cnpj, ficha, sb: window.__sbClient,
         requisitar: requisitarAnaliseCnpj, LicitaSancoes: window.LicitaSancoes, hoje: new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10),
         sancoes: () => comToken(`/api/sancoes-cnpj?cnpj=${cnpj}`),
         // Selo de sanção nos vencedores das disputas perdidas: uma consulta em lote (até 200 CNPJs).
         sancoesLote: (cnpjs) => comToken("/api/sancoes-cnpj", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cnpjs }) }),
         // Pagamentos federais (mesma function do Raio-X Financeiro), mostrados dentro da análise.
         pagamentos: () => comToken(`/api/despesas-fornecedor?cnpj=${cnpj}`) });
+      // Outra busca começou enquanto esta montava fora da tela: não troca por cima dela.
+      const naTela = alvo.querySelector("#emp-analise-cnpj[inert]");
+      // Falhou com a análise guardada na tela: ela fica (agora clicável). Outra busca começou no meio: não troca por cima.
+      if (salvo && naTela) { if (montada) alvo.replaceChildren(destino); else naTela.removeAttribute("inert"); }
+      if (montada) window.EstadoTela?.guardarDados("concorrente:" + cnpj, destino.innerHTML);
     } catch (e) {
       console.warn("analise-cnpj:", e);
-      alvo.innerHTML = '<div class="aviso">Não foi possível analisar esta empresa agora. Tente de novo em alguns instantes.</div>';
+      if (!salvo) alvo.innerHTML = '<div class="aviso">Não foi possível analisar esta empresa agora. Tente de novo em alguns instantes.</div>';
+      else alvo.querySelector("#emp-analise-cnpj")?.removeAttribute("inert");
     } finally {
       btn.disabled = false;
     }
@@ -9751,7 +9783,7 @@
   ppMercado?.campo.form.addEventListener("submit", () => { ppJaBuscado = true; salvarFiltroPrecos(ppMercado.campo.value.trim()); });
   // Saindo da tela (menu para outra página): guarda o que está na Pesquisa de Preços e na Inteligência de Mercado.
   window.addEventListener("pagehide", () => {
-    if (ppMercado && (ppJaBuscado || ppMercado.campo.value)) window.EstadoTela?.guardar("precos", ppMercado.foto());
+    if (ppMercado && (ppJaBuscado || ppMercado.campo.value)) { const foto = ppMercado.foto(); window.EstadoTela?.guardar("precos", foto); window.EstadoTela?.guardarDados("precos", foto); }
     mkGuardar();
   });
 
@@ -9761,8 +9793,17 @@
   // de verdade se existir um filtro salvo daquela ferramenta; sem filtro salvo, a tela
   // continua em branco normalmente (primeira visita).
 
+  // Desta aba (sessionStorage) ou, aberta de novo/outra aba, a última pesquisa guardada no navegador (localStorage,
+  // estado-tela.js): a tela desenha na hora e, passado o prazo de "velho", confere de novo em silêncio.
+  function lerTelaOuSalvo(nome) {
+    const E = window.EstadoTela;
+    const daAba = E?.ler(nome);
+    if (daAba) return daAba;
+    const salvo = E?.lerDados(nome);
+    return salvo ? { ...salvo, velho: Date.now() - salvo.em > E.VELHO_MS } : null;
+  }
   async function restaurarDiagnostico() {
-    const guardado = window.EstadoTela?.ler("mercado");
+    const guardado = lerTelaOuSalvo("mercado");
     const g = guardado && guardado.dado;
     if (g && g.campos) {
       document.getElementById("mk-termo").value = g.campos.termo || "";
@@ -9825,6 +9866,7 @@
     const filtro = lerFiltroEmpresa();
     if (!filtro || !filtro.cnpj || document.getElementById("emp-cnpj").value.trim()) return; // quem chegou com um CNPJ manda
     document.getElementById("emp-cnpj").value = filtro.cnpj || "";
+    empVoltando = true;
     document.getElementById("emp-buscar").click();
   }
   document.querySelector('nav button[data-alvo="empresa"]').addEventListener("click", () => {
@@ -9861,7 +9903,7 @@
 
   function restaurarPrecos() {
     // Volta para a tela: a última pesquisa desta aba desenha na hora; passou de 15 min, busca de novo como antes.
-    const guardado = ppMercado && window.EstadoTela?.ler("precos");
+    const guardado = ppMercado && lerTelaOuSalvo("precos");
     if (guardado && ppMercado.restaurar(guardado.dado) && !guardado.velho) { ppJaBuscado = true; return; }
     const filtro = lerFiltroPrecos();
     if (!filtro || !filtro.termo || !ppMercado) return;
@@ -9972,44 +10014,52 @@
   async function carregarVisaoGeralMercado() {
     if (mercadoGeralJaCarregado) return;
     mercadoGeralJaCarregado = true; // antes do await: duas chamadas seguidas consultavam tudo duas vezes
-    try {
-      await aguardarSupabaseAutenticado();
-    } catch (e) {
-      mercadoGeralJaCarregado = false;
-      return;
-    }
-
     const elTotal = document.getElementById("dash-mercado-total");
     const elNovasHoje = document.getElementById("dash-mercado-novas-hoje");
     const elEstados = document.getElementById("dash-mercado-estados");
     const elRankingEstados = document.getElementById("dash-ranking-estados");
     const elRankingSegmentos = document.getElementById("dash-ranking-segmentos");
+    const naoCarregou = '<p style="margin:0;font-size:13px;color:var(--texto-fraco);">N&atilde;o foi poss&iacute;vel carregar.</p>';
 
-    // "Novas hoje" vem das oportunidades ABERTAS publicadas hoje, não da tabela contratos
-    // (que só guarda contratos JÁ ASSINADOS/homologados) — é a métrica que corresponde de
-    // verdade a "nova licitação" no sentido do Effecti. Conta no servidor (head: true,
-    // igual ao total em consultasMercadoGeral) em vez de baixar a base nacional inteira só pra filtrar
-    // uma data no navegador: o payload aqui é zero.
-    const hojeIso = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); // dia de Brasília, não UTC
-    const novasHojePromise = window.__sbClient.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", hojeIso);
-
-    const [[totalResp, estadosResp, rankingEstadosResp, rankingSegmentosResp], novasHojeResp] = await Promise.all([
-      consultasMercadoGeral(window.__sbClient), novasHojePromise,
-    ]);
-
-    if (elTotal) elTotal.textContent = (!totalResp.error && typeof totalResp.count === "number") ? totalResp.count.toLocaleString("pt-BR") : "–";
-    if (elNovasHoje) elNovasHoje.textContent = (!novasHojeResp.error && typeof novasHojeResp.count === "number") ? novasHojeResp.count.toLocaleString("pt-BR") : "–";
-    if (elEstados) elEstados.textContent = (!estadosResp.error && estadosResp.data != null) ? String(estadosResp.data) : "–";
-    if (elRankingEstados) {
-      elRankingEstados.innerHTML = rankingEstadosResp.error
-        ? '<p style="margin:0;font-size:13px;color:var(--texto-fraco);">N&atilde;o foi poss&iacute;vel carregar.</p>'
-        : montarRankingBarras(rankingEstadosResp.data, "uf", (v) => v);
+    // Números do mercado mudam poucas vezes por dia: a última leitura aparece na hora (estado-tela.js) e só passa de
+    // 30 min confere de novo ao fundo, sem o "Carregando…" por cima.
+    async function buscar() {
+      try {
+        await aguardarSupabaseAutenticado();
+      } catch (e) {
+        mercadoGeralJaCarregado = false;
+        return undefined;
+      }
+      // "Novas hoje" vem das oportunidades ABERTAS publicadas hoje, não da tabela contratos
+      // (que só guarda contratos JÁ ASSINADOS/homologados) — é a métrica que corresponde de
+      // verdade a "nova licitação" no sentido do Effecti. Conta no servidor (head: true,
+      // igual ao total em consultasMercadoGeral) em vez de baixar a base nacional inteira só pra filtrar
+      // uma data no navegador: o payload aqui é zero.
+      const hojeIso = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); // dia de Brasília, não UTC
+      const novasHojePromise = window.__sbClient.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", hojeIso);
+      const [[totalResp, estadosResp, rankingEstadosResp, rankingSegmentosResp], novasHojeResp] = await Promise.all([
+        consultasMercadoGeral(window.__sbClient), novasHojePromise,
+      ]);
+      const d = {
+        total: (!totalResp.error && typeof totalResp.count === "number") ? totalResp.count : null,
+        novasHoje: (!novasHojeResp.error && typeof novasHojeResp.count === "number") ? novasHojeResp.count : null,
+        estados: (!estadosResp.error && estadosResp.data != null) ? String(estadosResp.data) : null,
+        rankingEstados: rankingEstadosResp.error ? null : rankingEstadosResp.data,
+        rankingSegmentos: rankingSegmentosResp.error ? null : rankingSegmentosResp.data,
+      };
+      // Resposta com falha não vira o "último dado bom": aparece agora, mas não é guardada.
+      if (d.total === null || d.rankingEstados === null || d.rankingSegmentos === null) { desenhar(d); return undefined; }
+      return d;
     }
-    if (elRankingSegmentos) {
-      elRankingSegmentos.innerHTML = rankingSegmentosResp.error
-        ? '<p style="margin:0;font-size:13px;color:var(--texto-fraco);">N&atilde;o foi poss&iacute;vel carregar.</p>'
-        : montarRankingBarras(rankingSegmentosResp.data, "segmento", rotuloSegmento);
+    function desenhar(d) {
+      if (elTotal) elTotal.textContent = d.total === null ? "–" : d.total.toLocaleString("pt-BR");
+      if (elNovasHoje) elNovasHoje.textContent = d.novasHoje === null ? "–" : d.novasHoje.toLocaleString("pt-BR");
+      if (elEstados) elEstados.textContent = d.estados === null ? "–" : d.estados;
+      if (elRankingEstados) elRankingEstados.innerHTML = d.rankingEstados === null ? naoCarregou : montarRankingBarras(d.rankingEstados, "uf", (v) => v);
+      if (elRankingSegmentos) elRankingSegmentos.innerHTML = d.rankingSegmentos === null ? naoCarregou : montarRankingBarras(d.rankingSegmentos, "segmento", rotuloSegmento);
     }
+    if (window.EstadoTela) await window.EstadoTela.mostrarEAtualizar("dash:mercado", buscar, desenhar, { validadeMs: 30 * 60 * 1000 }).catch(() => { mercadoGeralJaCarregado = false; });
+    else { const d = await buscar().catch(() => undefined); if (d) desenhar(d); }
   }
 
 window.__atualizarDashboard = function () {

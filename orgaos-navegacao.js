@@ -173,14 +173,23 @@
       const meu = ++estado.seq, f = estado.f;
       estado.carregando = true;
       $('on-mais').disabled = true;
-      if (!mais) { $('on-titulo').textContent = 'Carregando órgãos…'; $('on-lista').setAttribute('aria-busy', 'true'); }
+      // Mesma lista já vista (estado-tela.js, por conta + filtros): aparece na hora e o banco confere ao fundo.
+      const nomeSalvo = 'orgaos:lista:' + JSON.stringify(parametrosRpc(f, 0));
+      const salvo = !mais && window.EstadoTela?.lerDados(nomeSalvo);
+      if (salvo) mostrarPagina(salvo.dado, false, f);
+      else if (!mais) { $('on-titulo').textContent = 'Carregando órgãos…'; $('on-lista').setAttribute('aria-busy', 'true'); }
       const r = await sb.rpc('listar_orgaos', parametrosRpc(f, mais ? estado.itens.length : 0));
       if (meu !== estado.seq) return; // filtro mudou enquanto esperava
       estado.carregando = false;
       $('on-lista').removeAttribute('aria-busy');
       $('on-mais').disabled = false;
-      if (r.error) { erroLista(r.error); $('on-mais').hidden = true; return; }
+      if (r.error) { if (!salvo) { erroLista(r.error); $('on-mais').hidden = true; } return; }
       const d = r.data || {};
+      if (!mais) window.EstadoTela?.guardarDados(nomeSalvo, d);
+      if (salvo && JSON.stringify(salvo.dado) === JSON.stringify(d)) return; // nada mudou: a tela fica como está
+      mostrarPagina(d, mais, f);
+    }
+    function mostrarPagina(d, mais, f) {
       estado.itens = mais ? estado.itens.concat(d.itens || []) : d.itens || [];
       estado.total = Number(d.total) || 0;
       estado.tipos = d.tipos || {};
