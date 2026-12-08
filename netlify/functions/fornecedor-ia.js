@@ -2,8 +2,8 @@
 //   POST /api/fornecedor-ia  {descricao, pular?: [cnpj...]}  (Authorization: Bearer <sessão>)
 //   -> { fornecedores: [até 3], maisDisponiveis, analise: "ia"|"dados" }
 // De onde vem cada coisa (nada é inventado):
-//   - candidatos: empresas que JÁ ASSINARAM contrato com o governo para objeto parecido (tabela contratos, PNCP,
-//     lida com o token do próprio usuário; a RLS é a barreira);
+//   - candidatos: empresas que JÁ ASSINARAM contrato com o governo para objeto parecido (contratos do PNCP, lidos pela função
+//     mercado_buscar com o token do próprio usuário; ela confere o mesmo acesso da RLS de contratos);
 //   - contato e cidade: cadastro público da Receita (BrasilAPI) só das 3 empresas mostradas; MEI não tem contato
 //     exibido (o telefone/e-mail da Receita costuma ser o da pessoa); a Receita não tem site: quando o e-mail é de domínio
 //     próprio (não Gmail/Hotmail...), o domínio vira "site provável" e a tela diz de onde veio; senão "não localizado";
@@ -114,21 +114,20 @@ async function chamarGroq(apiKey, mensagens, opcoes) {
   } catch (e) { return { ok: false, erro: e?.name || "erro" }; }
 }
 
-function consultaContratos(termos) {
-  const p = new URLSearchParams({ select: "cnpj_fornecedor,objeto,uf,nome:dado->>nomeFornecedor,valor:dado->>valor", cnpj_fornecedor: "not.is.null",
-    or: `(${termos.map((t) => `objeto.ilike.*${t}*`).join(",")})`, order: "data_assinatura.desc.nullslast", limit: String(MAX_LINHAS) });
-  return `${URL_SB}/rest/v1/contratos?${p}`;
-}
-
+// Pela função mercado_buscar (supabase/mercado_busca_rapida.sql), a mesma da Inteligência de Mercado: sob RLS o ILIKE
+// direto na tabela não usa o índice trigram e estourava o statement_timeout de 8 s (07/12, "refrigerador": erro 503 na
+// tela). A função confere o mesmo acesso da RLS com o token do próprio usuário e devolve a coluna "dado".
 async function lerContratos(fetchFn, termos, authorization) {
-  const r = await fetchFn(consultaContratos(termos), {
-    headers: { apikey: ANON, Authorization: authorization, Accept: "application/json" },
+  const r = await fetchFn(`${URL_SB}/rest/v1/rpc/mercado_buscar`, {
+    method: "POST",
+    headers: { apikey: ANON, Authorization: authorization, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ p_fonte: "contratos", p_termos: termos, p_desde: null, p_uf: null, p_limite: MAX_LINHAS }),
     signal: globalThis.AbortSignal.timeout(10000),
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const linhas = await r.json();
   if (!Array.isArray(linhas)) throw new Error("resposta inválida");
-  return linhas;
+  return linhas.map((d) => ({ cnpj_fornecedor: d?.cnpjFornecedor, objeto: d?.objeto, uf: d?.uf, nome: d?.nomeFornecedor, valor: d?.valor }));
 }
 
 // Domínio do e-mail da Receita como site provável; e-mail gratuito ou de provedor não diz nada sobre a empresa, e

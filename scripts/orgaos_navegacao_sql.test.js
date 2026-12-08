@@ -233,3 +233,55 @@ test("listar_orgaos: escolher pela UF sem digitar, com filtros, ordem, agrupamen
     await assert.rejects(listar(db, { uf: "AC" }), /permission denied/);
   } finally { await db.close(); }
 });
+
+test("listar_orgaos sem UF: resposta guardada, renovada pelo aquecimento e pelo recálculo do catálogo", async () => {
+  const db = await banco();
+  try {
+    const BRASIL = { soAbertas: true, limite: 6, agrupar: false }; // bloco "No Brasil" da tela
+    const guardadas = async () => { await db.exec("reset role"); return (await db.query("select chave from orgaos_lista_guardada order by chave")).rows.map((r) => r.chave); };
+    const abertasDe = (r, cnpj) => r.itens.find((o) => o.cnpj === cnpj)?.abertas;
+    assert.deepEqual(await guardadas(), ["||t|abertas|6|f"], "o recálculo do catálogo (banco) já deixou a do bloco guardada");
+    await como(db, APROVADO);
+    const antes = await listar(db, BRASIL);
+    assert.deepEqual([antes.total, abertasDe(antes, "04365326000173")], [3, 1]);
+    // Catálogo muda: a guardada continua valendo; com UF calcula na hora e não guarda nada.
+    await db.exec("reset role");
+    await db.exec("update orgaos_catalogo set abertas = 9 where cnpj = '04365326000173'");
+    await como(db, APROVADO);
+    assert.deepEqual(await listar(db, BRASIL), antes, "mesma chamada: vem da guardada");
+    assert.equal(abertasDe(await listar(db, { ...BRASIL, uf: "AM" }), "04365326000173"), 9, "com UF: dado de agora");
+    await listar(db, { ...BRASIL, termo: "manaus" }); await listar(db, { ...BRASIL, municipio: "Manaus" }); await listar(db, { ...BRASIL, offset: 1 });
+    assert.deepEqual(await guardadas(), ["||t|abertas|6|f"], "UF, cidade, texto e 2ª página não guardam");
+    // Parâmetros fora do padrão caem na mesma chave conferida; outra combinação sem UF ganha a sua.
+    await como(db, APROVADO);
+    assert.deepEqual(await listar(db, { ...BRASIL, tipo: "inexistente", esfera: "x", ordem: "qualquer", uf: "?" }), antes);
+    assert.equal(abertasDe(await listar(db, { ...BRASIL, limite: 5 }), "04365326000173"), 9, "sem guardada: calcula");
+    assert.deepEqual(await guardadas(), ["||t|abertas|5|f", "||t|abertas|6|f"]);
+    // Não aprovado não recebe a guardada; navegador não chama as funções internas nem lê a tabela.
+    await como(db, PENDENTE);
+    await assert.rejects(listar(db, BRASIL), (e) => e.code === "42501" && /só para cadastro aprovado/.test(e.message));
+    await como(db, APROVADO);
+    await assert.rejects(db.query("select listar_orgaos_calcular(null, null, null, null, true, 'abertas', 6, 0, null, false)"), /permission denied/);
+    await assert.rejects(db.query("select listar_orgaos_guardada(null, null, true, 'abertas', 6, false)"), /permission denied/);
+    await assert.rejects(db.query("select aquecer_lista_orgaos()"), /permission denied/);
+    await assert.rejects(db.query("select * from orgaos_lista_guardada"), /permission denied/);
+    // Aquecer: esvazia e recalcula a do bloco com o dado novo.
+    await como(db, "service");
+    await db.query("select aquecer_lista_orgaos()");
+    assert.deepEqual(await guardadas(), ["||t|abertas|6|f"]);
+    await como(db, APROVADO);
+    assert.equal(abertasDe(await listar(db, BRASIL), "04365326000173"), 9);
+    // Vencida (26 h): calcula de novo e regrava.
+    await db.exec("reset role");
+    await db.exec("update orgaos_catalogo set abertas = 7 where cnpj = '04365326000173'; update orgaos_lista_guardada set em = now() - interval '27 hours'");
+    await como(db, APROVADO);
+    assert.equal(abertasDe(await listar(db, BRASIL), "04365326000173"), 7);
+    // Recálculo diário do catálogo renova a guardada (Manaus volta a 1 aberta e ganha 1 nova = 2).
+    await db.exec("reset role");
+    await db.exec(`insert into oportunidades_abertas values
+      ('e', '04365326000173-1-000011/2026', 'Obras', 'AM', '2026-11-21', '2099-01-10', '{"orgao":"MUNICIPIO DE MANAUS","municipio":"Manaus"}')`);
+    await db.query("select atualizar_orgaos_catalogo()");
+    await como(db, APROVADO);
+    assert.equal(abertasDe(await listar(db, BRASIL), "04365326000173"), 2);
+  } finally { await db.close(); }
+});

@@ -97,7 +97,7 @@ test("clicar de novo no dia não volta para todos os dias; meses navegam", () =>
 // Dono, 02/12: o dia trazia junto edital antigo vencendo ("Vence hoje"). Dia = só os novos dele; Vencendo à parte.
 test("composição: dia só com os novos dele, Vencendo só com os que vencem em 7 dias", () => {
   const hoje = new Date();
-  const iso = (dias) => new Date(hoje.getTime() + dias * 86400000).toISOString().slice(0, 10);
+  const iso = (dias) => new Date(hoje.getTime() + dias * 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
   const novoHoje = { id: "novo", publicacao: `${iso(0)}T09:00:00`, encerramento: `${iso(20)}T10:00:00` };
   const novoVenceLogo = { id: "novo-vence", publicacao: `${iso(0)}T10:00:00`, encerramento: `${iso(2)}T10:00:00` };
   const antigoVenceHoje = { id: "antigo-hoje", publicacao: `${iso(-12)}T09:00:00`, encerramento: iso(0) };
@@ -191,8 +191,8 @@ test("dia escolhido sem editais nos dados novos volta ao dia mais recente; escol
 });
 
 test("Vencendo usa a abertura/sessão quando não há fim de propostas (fontes extras)", () => {
-  const amanha = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const amanha = new Date(Date.now() + 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
+  const ontem = new Date(Date.now() - 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
   const { contexto } = criarCalendario([
     { id: "sesc", publicacao: `${ontem}T09:00:00`, encerramento: null, dataSessao: amanha },
     { id: "sem-prazo", publicacao: `${ontem}T09:00:00`, encerramento: null },

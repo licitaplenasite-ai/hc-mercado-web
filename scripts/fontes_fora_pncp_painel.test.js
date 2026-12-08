@@ -26,7 +26,8 @@ for (const nome of ["instantePrazo", "prazoEfetivo", "diaBrasilia", "diasParaPra
   vm.runInContext(extrairFuncao(nome), contexto);
 }
 
-const dias = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+// Dia de Brasília, como o painel conta: com toISOString (UTC) o teste falhava à noite, quando o dia UTC já virou.
+const dias = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
 function linhaFaepi(publicacao) {
   const [processo] = cot.processosDaPagina(fs.readFileSync(path.join(__dirname, "fixtures", "fontes", "faepi_cotacoes", "em-andamento.html"), "utf8"));
   const item = cot.itemDoProcesso(processo, { de: publicacao, ate: publicacao }, dias(0));
@@ -64,7 +65,7 @@ test("busca: fonte fora do PNCP entra pelo objeto, pelo órgão ou pelo selo e f
 // 02/12 (dono): o boletim só mostra edital aberto ou por vir; o SESC/AM com abertura passada saía "Encerrado".
 test("boletim da tela: só aberto ou futuro; sem prazo, só publicado nos últimos 30 dias", () => {
   const ids = (lista) => contexto.filtrarResultadosDoBoletim(lista).map((r) => r.numeroControlePNCP);
-  const futuro = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const futuro = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
   const aberto = { numeroControlePNCP: "pncp-aberto", publicacao: dias(40), encerramento: `${futuro(5)}T10:00:00` };
   const encerradoRecente = { numeroControlePNCP: "pncp-encerrado", publicacao: dias(1), encerramento: `${dias(1)}T10:00:00` };
   const venceHoje = { numeroControlePNCP: "pncp-hoje", publicacao: dias(3), encerramento: dias(0) };
@@ -94,7 +95,7 @@ test("lembrete some no cartão de fonte e o botão Portal só abre link http(s)"
 // 02/12, conferência ao vivo: SENAC/AM com "Abertura 19/11/2026" e selo "Encerrado" dentro do boletim. Forma real da
 // linha (normalizarSistemaS e scripts/fontes/senac_am.js): a abertura fica em encerramento, sem publicação.
 test("se o selo do cartão diria Encerrado, o edital não fica no boletim (prazo efetivo único)", () => {
-  const futuro = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  const futuro = new Date(Date.now() + 5 * 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
   const senac = { objeto: "AQUISIÇÃO DE VEÍCULOS AUTOMOTORES NOVOS – 0 KM ... PICK-UP, FURGÃO", orgao: "SENAC/AM", uf: "AM",
     encerramento: "2026-11-19", publicacao: null, numeroControlePNCP: "SENAC-AM-PE-0099-2026", fonte: "SENAC/AM" };
   const sessaoPassada = { numeroControlePNCP: "fonte:x:sessao", publicacao: dias(1), encerramento: null, dataSessao: dias(2) };

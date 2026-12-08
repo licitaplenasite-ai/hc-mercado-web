@@ -341,6 +341,15 @@ begin
   update public.orgaos_catalogo c set abertas = 0, contratos = 0, atas = 0, itens = 0
    where (c.abertas, c.contratos, c.atas, c.itens) <> (0, 0, 0, 0) and not exists (select 1 from pg_temp.orgaos_catalogo_novo n where n.cnpj = c.cnpj);
   get diagnostics v_zerados = row_count;
+  -- Renova a resposta guardada da lista de órgãos (orgaos_navegacao.sql, aplicado depois deste arquivo: por isso o teste
+  -- de existência e o execute). Erro aqui não desfaz nem falha o recálculo.
+  begin
+    if to_regprocedure('public.aquecer_lista_orgaos()') is not null then
+      execute 'select public.aquecer_lista_orgaos()';
+    end if;
+  exception when others then
+    raise warning 'aquecer_lista_orgaos falhou: %', sqlerrm;
+  end;
   return jsonb_build_object('orgaos_com_dados', (select count(*) from pg_temp.orgaos_catalogo_novo), 'gravados', v_gravados,
     'zerados', v_zerados, 'removidos', v_removidos);
 end $$;

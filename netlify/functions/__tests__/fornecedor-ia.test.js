@@ -14,7 +14,8 @@ const linhas = [
 const receita = { "11111111000111": { cnpj: "11111111000111", opcao_pelo_mei: false, ddd_telefone_1: "9233334444", email: "VENDAS@PAPELARIA.COM.BR", municipio: "MANAUS", uf: "AM", descricao_situacao_cadastral: "ATIVA", cnae_fiscal_descricao: "Comércio de papel" },
   "44444444000144": { cnpj: "44444444000144", opcao_pelo_mei: true, ddd_telefone_1: "6899998888", email: "pessoa@gmail.com", municipio: "RIO BRANCO", uf: "AC" } };
 const fetchFalso = async (url) => {
-  if (String(url).includes("/rest/v1/contratos")) return new Response(JSON.stringify(linhas));
+  // A função lê pela RPC mercado_buscar, que devolve o JSON "dado" de cada contrato.
+  if (String(url).includes("/rest/v1/rpc/mercado_buscar")) return new Response(JSON.stringify(linhas.map((l) => ({ cnpjFornecedor: l.cnpj_fornecedor, objeto: l.objeto, uf: l.uf, nomeFornecedor: l.nome, valor: l.valor }))));
   const cnpj = String(url).split("/").pop();
   return receita[cnpj] ? new Response(JSON.stringify(receita[cnpj])) : new Response("{}", { status: 404 });
 };

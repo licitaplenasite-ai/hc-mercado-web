@@ -17,6 +17,8 @@
 --   orgao_tipo(nome normalizado, natureza, esfera): grupo do órgão para a lista (regras abaixo, testadas).
 --   listar_orgaos(uf, municipio, tipo, esfera, so_abertas, ordem, limite, offset, termo, agrupar): a lista para escolher,
 --     um órgão por raiz do CNPJ + nome + UF (matriz e filiais juntas, contagens somadas), com o total e a contagem por tipo.
+--   orgaos_lista_guardada + aquecer_lista_orgaos(): resposta guardada da listar_orgaos sem UF (bloco "No Brasil"), renovada
+--     no recálculo diário do catálogo (07/12; explicação junto da função).
 --   listar_municipios_orgaos(uf): cidades da UF que têm órgão no catálogo.
 --   orgaos_mesmo_ente(cnpj): na ficha de prefeitura/câmara/governo do estado, os outros órgãos da mesma cidade (ou do mesmo
 --     governo) com contratos e valor, e a soma de todos (a prefeitura quase não publica contrato; as secretarias publicam).
@@ -36,7 +38,10 @@
 --      natureza jurídica) e começa a buscar UF e cidade dos órgãos sem UF; continua sozinho de hora em hora (50 min, 20 chamadas/min ao PNCP) até acabar
 --      (~98 mil órgãos, ~4 dias; depois só os novos e os que falharam).
 --   Voltar atrás: drop function public.orgaos_mesmo_ente(text), public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean),
+--     public.listar_orgaos_calcular(text, text, text, text, boolean, text, int, int, text, boolean),
+--     public.listar_orgaos_guardada(text, text, boolean, text, int, boolean), public.aquecer_lista_orgaos(),
 --     public.listar_municipios_orgaos(text), public.orgaos_sem_local(int), public.gravar_local_orgaos(jsonb);
+--     drop table public.orgaos_lista_guardada;
 --     drop trigger orgaos_catalogo_local on public.orgaos_catalogo; e rodar orgaos_catalogo.sql de novo. As colunas novas
 --     podem ficar (ninguém mais as lê).
 begin;
@@ -253,10 +258,30 @@ grant execute on function public.gravar_local_orgaos(jsonb) to service_role;
 -- p_ordem: 'abertas' (padrão), 'contratos' ou 'nome'. p_termo: palavras do nome/cidade/sigla (mesma regra de começo de
 -- palavra e sinônimos da buscar_orgaos). p_agrupar: ordena primeiro pelo grupo (a tela mostra um título por grupo).
 -- Devolve {"total": n, "tipos": {"prefeitura": n, ...}, "itens": [...]}; "tipos" conta sem o filtro de tipo (para os botões).
+--
+-- RESPOSTA GUARDADA (07/12/2026). Medido em produção (EXPLAIN ANALYZE): sem UF e "só abertas" (bloco "No Brasil" da tela
+-- Órgãos) a lista leva 5 a 7 s mesmo usando os índices: lê ~7 mil linhas para achar as raízes com aberta e ~29 mil dos
+-- órgãos dessas raízes, espalhadas por ~3.300 páginas do disco que não ficam em memória entre as visitas (tabela de 71 MB,
+-- shared_buffers de 224 MB). Índice não resolve. Com UF leva 0,26 s. Como o catálogo só é recalculado 1 vez por dia e a
+-- resposta não depende de quem chama, a consulta sem UF, sem cidade, sem texto e na 1ª página fica guardada:
+--   listar_orgaos_calcular: o cálculo (sem teste de quem chama; só por dentro).
+--   listar_orgaos_guardada: devolve a resposta guardada com menos de 26 h ou calcula, guarda e devolve.
+--   listar_orgaos: a que a tela chama. Exige cadastro aprovado e escolhe entre as duas.
+--   aquecer_lista_orgaos: esvazia as guardadas e já calcula a do bloco "No Brasil"; a atualizar_orgaos_catalogo
+--     (orgaos_catalogo.sql) chama no fim do recálculo diário.
+-- A UF/cidade gravada de hora em hora pelo robô das unidades só aparece nessa lista sem UF no dia seguinte.
+create table if not exists public.orgaos_lista_guardada (
+  chave text primary key,
+  dado jsonb not null,
+  em timestamptz not null default now()
+);
+alter table public.orgaos_lista_guardada enable row level security;
+-- Sem policy e sem grant: só as funções security definer abaixo leem e gravam.
+revoke all on public.orgaos_lista_guardada from public, anon, authenticated, service_role;
+
 drop function if exists public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean);
-create function public.listar_orgaos(p_uf text default null, p_municipio text default null, p_tipo text default null,
-  p_esfera text default null, p_so_abertas boolean default false, p_ordem text default 'abertas', p_limite int default 30,
-  p_offset int default 0, p_termo text default null, p_agrupar boolean default true)
+create or replace function public.listar_orgaos_calcular(p_uf text, p_municipio text, p_tipo text, p_esfera text, p_so_abertas boolean,
+  p_ordem text, p_limite int, p_offset int, p_termo text, p_agrupar boolean)
 returns jsonb
 language plpgsql stable security definer set search_path = public, extensions, pg_temp as $$
 declare
@@ -271,9 +296,6 @@ declare
   v_raizes text[];
   v_r jsonb;
 begin
-  if not public.cliente_aprovado() then
-    raise exception 'A lista de órgãos é só para cadastro aprovado' using errcode = '42501';
-  end if;
   -- "Só abertas": antes de agrupar, só as raízes de CNPJ com alguma aberta (índice parcial de abertas, poucos milhares);
   -- sem isso o bloco "no Brasil" da tela inicial lia o catálogo inteiro. As filiais sem aberta continuam somando contratos.
   if coalesce(p_so_abertas, false) then
@@ -329,10 +351,71 @@ begin
     into v_r;
   return v_r;
 end $$;
+revoke all on function public.listar_orgaos_calcular(text, text, text, text, boolean, text, int, int, text, boolean) from public, anon, authenticated, service_role;
+-- Plano feito com os valores de cada chamada: os filtros opcionais ("v_ufs is null or ...") só somem do plano assim (07/12).
+alter function public.listar_orgaos_calcular(text, text, text, text, boolean, text, int, int, text, boolean) set plan_cache_mode = force_custom_plan;
+
+-- Recebe tipo, esfera, ordem e limite já conferidos pela listar_orgaos (a chave é montada com eles).
+create or replace function public.listar_orgaos_guardada(p_tipo text, p_esfera text, p_so_abertas boolean, p_ordem text, p_limite int, p_agrupar boolean)
+returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare
+  v_chave text := format('%s|%s|%s|%s|%s|%s', p_tipo, p_esfera, p_so_abertas, p_ordem, p_limite, p_agrupar);
+  v_r jsonb;
+begin
+  select g.dado into v_r from public.orgaos_lista_guardada g where g.chave = v_chave and g.em > now() - interval '26 hours';
+  if found then return v_r; end if;
+  v_r := public.listar_orgaos_calcular(null, null, p_tipo, p_esfera, p_so_abertas, p_ordem, p_limite, 0, null, p_agrupar);
+  -- Falha ao guardar (ex.: transação só de leitura) não pode derrubar a resposta.
+  begin
+    -- Teto da tabela: as vencidas saem a cada gravação e, com 200 guardadas, a nova só é devolvida.
+    delete from public.orgaos_lista_guardada g where g.em <= now() - interval '26 hours';
+    insert into public.orgaos_lista_guardada as g (chave, dado)
+    select v_chave, v_r where (select count(*) from public.orgaos_lista_guardada) < 200
+    on conflict (chave) do update set dado = excluded.dado, em = now();
+  exception when others then
+    raise warning 'orgaos_lista_guardada: resposta não guardada (%)', sqlerrm;
+  end;
+  return v_r;
+end $$;
+revoke all on function public.listar_orgaos_guardada(text, text, boolean, text, int, boolean) from public, anon, authenticated, service_role;
+
+create or replace function public.aquecer_lista_orgaos() returns void
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+begin
+  delete from public.orgaos_lista_guardada where true; -- "where true": o safeupdate da API recusa delete sem where
+  -- Os mesmos parâmetros do bloco "No Brasil" (orgaos-navegacao.js).
+  perform public.listar_orgaos_guardada(null, null, true, 'abertas', 6, false);
+end $$;
+revoke all on function public.aquecer_lista_orgaos() from public, anon, authenticated;
+grant execute on function public.aquecer_lista_orgaos() to service_role;
+
+-- Volatile: a consulta sem UF grava a resposta guardada.
+create function public.listar_orgaos(p_uf text default null, p_municipio text default null, p_tipo text default null,
+  p_esfera text default null, p_so_abertas boolean default false, p_ordem text default 'abertas', p_limite int default 30,
+  p_offset int default 0, p_termo text default null, p_agrupar boolean default true)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, extensions, pg_temp as $$
+begin
+  if not public.cliente_aprovado() then
+    raise exception 'A lista de órgãos é só para cadastro aprovado' using errcode = '42501';
+  end if;
+  -- Mesmas conferências da listar_orgaos_calcular. Texto só com "de", "da"... é calculado sem guardar.
+  if not exists (select 1 from unnest(regexp_split_to_array(upper(coalesce(p_uf, '')), '[^A-Z]+')) u where u ~ '^[A-Z]{2}$')
+    and public.orgao_normalizar(left(p_municipio, 120)) = '' and public.orgao_normalizar(left(p_termo, 120)) = ''
+    and coalesce(p_offset, 0) <= 0 then
+    return public.listar_orgaos_guardada(
+      case when public.orgao_tipo_ordem(p_tipo) < 99 then p_tipo end,
+      case when upper(coalesce(p_esfera, '')) in ('M', 'E', 'F', 'D') then upper(p_esfera) end,
+      p_so_abertas,
+      case when p_ordem in ('contratos', 'nome') then p_ordem else 'abertas' end,
+      least(greatest(coalesce(p_limite, 30), 1), 60),
+      p_agrupar);
+  end if;
+  return public.listar_orgaos_calcular(p_uf, p_municipio, p_tipo, p_esfera, p_so_abertas, p_ordem, p_limite, p_offset, p_termo, p_agrupar);
+end $$;
 revoke all on function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) from public, anon;
 grant execute on function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) to authenticated, service_role;
--- Plano feito com os valores de cada chamada: os filtros opcionais ("v_ufs is null or ...") só somem do plano assim (07/12).
-alter function public.listar_orgaos(text, text, text, text, boolean, text, int, int, text, boolean) set plan_cache_mode = force_custom_plan;
 
 -- ---------- Órgãos do mesmo ente (ficha de prefeitura, câmara ou governo do estado) ----------
 -- Prefeitura de Manaus não publica contratos: quem publica são SEMSA, SEMINF, ManausPrev..., cada uma com CNPJ próprio. O
