@@ -169,9 +169,15 @@ exports.handler = async (event, deps = {}) => {
   const limite = await (deps.limitar || verificarLimiteDiario)(auth.userId, "fornecedor-ia", LIMITE_DIARIO);
   if (!limite.ok) return resposta(limite.status, { erro: limite.erro });
 
+  // Server-Timing: quanto cada etapa levou e qual provedor de IA respondeu (07/12: a resposta levava 16 a 23 s e não
+  // dava para saber onde). Só tempos e o nome do provedor; aparece nas ferramentas do navegador.
+  const tempos = [];
+  const medir = async (nome, promessa) => { const t = Date.now(); try { return await promessa; } finally { tempos.push([nome, Date.now() - t]); } };
+  let provedorIA = "";
+  const comTempos = (r) => ({ ...r, headers: { ...r.headers, "Server-Timing": tempos.map(([n, ms]) => `${n};dur=${ms}${n === "ia" && provedorIA ? `;desc="${provedorIA}"` : ""}`).join(", ") } });
   let linhas;
   try {
-    linhas = await lerContratos(fetchFn, termos, event.headers?.authorization || event.headers?.Authorization);
+    linhas = await medir("contratos", lerContratos(fetchFn, termos, event.headers?.authorization || event.headers?.Authorization));
   } catch (e) {
     console.warn("fornecedor-ia: contratos", e.message);
     return resposta(503, { erro: "Não foi possível consultar os contratos agora. Tente de novo em instantes." });
@@ -181,18 +187,19 @@ exports.handler = async (event, deps = {}) => {
   const escolhidos = candidatos.slice(0, POR_VEZ);
   if (!escolhidos.length) return resposta(200, { fornecedores: [], maisDisponiveis: false, analise: "dados" });
 
-  const cadastros = await Promise.all(escolhidos.map((c) => cadastroPublico(fetchFn, c.cnpj)));
+  const cadastros = await medir("receita", Promise.all(escolhidos.map((c) => cadastroPublico(fetchFn, c.cnpj))));
   let avaliacao = new Map();
   if (haProvedorConfigurado(env)) {
     const lista = escolhidos.map((c, i) => ({ id: `C${i + 1}`, nome: c.nome, contratos: c.contratos, objetos: c.exemplos, cnae: cadastros[i]?.cnae || null }));
-    const r = await (deps.responder || responderComFallback)(
+    const r = await medir("ia", (deps.responder || responderComFallback)(
       [{ role: "system", content: INSTRUCOES }, { role: "user", content: `<produto>${descricao}</produto>\n${JSON.stringify(lista)}` }],
-      { maxTokens: 1200, timeoutMs: 12000, json: true, economico: limite.economico === true }, { groq: chamarGroq, env });
+      { maxTokens: 1200, timeoutMs: 12000, json: true, economico: limite.economico === true }, { groq: chamarGroq, env }));
+    provedorIA = r.ok ? String(r.provedor || "").replace(/[^a-z]/g, "") : "falhou";
     if (r.ok) avaliacao = lerAvaliacaoIA(r.texto, new Set(lista.map((l) => l.id)));
   }
 
   const fornecedores = escolhidos.map((c, i) => montarFornecedor(c, cadastros[i], avaliacao.get(`C${i + 1}`), termos)).sort((a, b) => b.aderencia - a.aderencia);
-  return resposta(200, { fornecedores, maisDisponiveis: candidatos.length > POR_VEZ, analise: avaliacao.size ? "ia" : "dados" });
+  return comTempos(resposta(200, { fornecedores, maisDisponiveis: candidatos.length > POR_VEZ, analise: avaliacao.size ? "ia" : "dados" }));
 };
 exports.termosDaDescricao = termosDaDescricao;
 exports.agruparCandidatos = agruparCandidatos;
