@@ -191,12 +191,19 @@ exports.handler = async (event, deps = {}) => {
   let avaliacao = new Map();
   if (haProvedorConfigurado(env)) {
     const lista = escolhidos.map((c, i) => ({ id: `C${i + 1}`, nome: c.nome, contratos: c.contratos, objetos: c.exemplos, cnae: cadastros[i]?.cnae || null }));
+    // Cada tentativa de provedor entra no Server-Timing (ia-<host>;dur;desc=status) para ver quem atrasa a cadeia.
+    const fetchIA = async (url, opcoes) => {
+      const t = Date.now(); let status = "erro";
+      try { const resp = await fetch(url, opcoes); status = String(resp.status); return resp; } finally {
+        tempos.push([`ia-${new URL(url).hostname.replace(/[^a-z]/g, "").slice(0, 24)}-${status}`, Date.now() - t]);
+      }
+    };
     const r = await medir("ia", (deps.responder || responderComFallback)(
       [{ role: "system", content: INSTRUCOES }, { role: "user", content: `<produto>${descricao}</produto>\n${JSON.stringify(lista)}` }],
       // Nota de 3 empresas é tarefa simples: opções rápidas primeiro (economico) e prazo curto. Medido em 07/12: o Gemini
       // gastava os 12 s da tentativa sem responder e só então a reserva respondia em 4 s (16 s de espera). Sem resposta
       // em 10 s, a tela recebe a aderência calculada pelos dados.
-      { maxTokens: 1200, timeoutMs: 6000, timeoutTentativaMs: 6000, orcamentoMs: 10000, json: true, economico: true }, { groq: chamarGroq, env }));
+      { maxTokens: 1200, timeoutMs: 6000, timeoutTentativaMs: 6000, orcamentoMs: 10000, json: true, economico: true }, { groq: chamarGroq, env, fetchFn: fetchIA }));
     provedorIA = r.ok ? String(r.provedor || "").replace(/[^a-z]/g, "") : "falhou";
     if (r.ok) avaliacao = lerAvaliacaoIA(r.texto, new Set(lista.map((l) => l.id)));
   }
