@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { handler } = require("../busca-publica");
+const { handler, normalizarUfs } = require("../busca-publica");
 
 const evento = (q, extra = {}) => ({ httpMethod: "GET", headers: { origin: "https://licitaplena.pages.dev" }, queryStringParameters: q, ...extra });
 
@@ -42,12 +42,16 @@ test("termo inválido responde 400 sem consultar o banco", async () => {
 
 test("UF fora das 27 siglas responde 400; vazia é aceita", async () => {
   await comFetch(async (chamadas) => {
-    for (const uf of ["XX", "AMM", "1", "SP,RJ"]) assert.equal((await handler(evento({ termo: "uniformes", uf }))).statusCode, 400);
+    for (const uf of ["XX", "AMM", "1", "SP,XX", "SP;RJ", "SP,", "SP),or=(uf.eq.RJ"]) assert.equal((await handler(evento({ termo: "uniformes", uf }))).statusCode, 400);
     assert.equal(chamadas.length, 0);
     assert.equal((await handler(evento({ termo: "uniformes", uf: "" }))).statusCode, 200);
     const r = await handler(evento({ termo: "uniformes", uf: "am" }));
     assert.equal(JSON.parse(r.body).uf, "AM");
     assert.ok(new URL(chamadas[1].url).searchParams.get("uf") === "eq.AM");
+    // Vários estados (07/12): lista validada vira in.(...); repetida conta uma vez.
+    const varios = await handler(evento({ termo: "uniformes", uf: "sp, rj,SP" }));
+    assert.equal(JSON.parse(varios.body).uf, "SP,RJ");
+    assert.equal(new URL(chamadas[2].url).searchParams.get("uf"), "in.(SP,RJ)");
   });
 });
 
@@ -117,4 +121,13 @@ test("termo complexo ou só com palavras curtas responde 400; acima do teto por 
     assert.equal(r.headers["Cache-Control"], "no-store");
     assert.ok(chamadas.every((c) => c.url.endsWith("/rpc/incrementar_uso_ip")));
   }, { resposta: { ok: true, status: 200, json: async () => 11 } });
+});
+
+test("normalizarUfs: lista válida, inválida, vazia, repetida e as 27", () => {
+  assert.deepEqual(normalizarUfs("am,PA"), { ok: true, ufs: ["AM", "PA"] });
+  assert.deepEqual(normalizarUfs("AM,AM,am"), { ok: true, ufs: ["AM"] });
+  for (const vazio of [undefined, null, "", " "]) assert.deepEqual(normalizarUfs(vazio), { ok: true, ufs: [] });
+  for (const ruim of ["XX", "AM,XX", "AM,,PA", "AMPA", "A", "AM,PA".repeat(40)]) assert.deepEqual(normalizarUfs(ruim), { ok: false }, ruim);
+  const todas = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
+  assert.deepEqual(normalizarUfs(todas.join(",")), { ok: true, ufs: [] }, "as 27 = todas (sem filtro)");
 });

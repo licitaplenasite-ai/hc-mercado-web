@@ -213,3 +213,11 @@ test('filtrar por empresa (CNPJ junta grafias do nome) e por órgão (sem difere
   assert.equal(M.filtrar(lista, { orgao: 'ufam|AM' }).length, 2);
   assert.equal(M.filtrar(lista, { orgao: 'ufam|AM', fornecedor: M.chaveFornecedor(lista[2]) }).length, 0);
 });
+
+test('listaDeUfs: lê a lista nova e o formato antigo (uma sigla em texto); os 27 estados = Brasil todo', () => {
+  assert.deepEqual(M.listaDeUfs(undefined), []);
+  assert.deepEqual(M.listaDeUfs(''), []);
+  assert.deepEqual(M.listaDeUfs('AM'), ['AM']);
+  assert.deepEqual(M.listaDeUfs(['pa', 'AM', 'PA', '', 'XX']), ['AM', 'PA']);
+  assert.deepEqual(M.listaDeUfs('AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ')), []);
+});

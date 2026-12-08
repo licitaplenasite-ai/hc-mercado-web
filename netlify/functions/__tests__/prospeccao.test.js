@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { validar, montarConsulta, montarBusca, handler, coberturaDoTipo } = require("../prospeccao");
+const { validar, validarUfs, ufsDaBusca, juntarLotes, montarConsulta, montarBusca, handler, coberturaDoTipo } = require("../prospeccao");
 
 const AGORA = Date.parse("2026-11-19T15:00:00Z"); // 12h em Brasília
 
@@ -10,7 +10,7 @@ test("validar: tipo obrigatório, UF e período fechados, CATMAT só dígitos", 
   assert.match(validar({ tipo: "pca", uf: "XX" }).erro, /UF/);
   assert.match(validar({ tipo: "pca", dias: "999" }).erro, /Período/);
   assert.match(validar({ tipo: "pca", catmat: "12a" }).erro, /dígitos/);
-  assert.deepEqual(validar({ tipo: "ata", uf: "am", catmat: "269941", dias: "90" }), { tipo: "ata", uf: "AM", palavras: [], frases: [], catmat: "269941", dias: 90 });
+  assert.deepEqual(validar({ tipo: "ata", uf: "am", catmat: "269941", dias: "90" }), { tipo: "ata", ufs: ["AM"], palavras: [], frases: [], catmat: "269941", dias: 90 });
 });
 
 test("validar: palavras sem acento e sem sintaxe do PostgREST; curtas e repetidas caem", () => {
@@ -170,4 +170,55 @@ test("handler: devolve a cobertura do tipo; sem ela (policy ausente) a busca seg
       assert.deepEqual(JSON.parse(r.body).cobertura, esperado);
     } finally { global.fetch = anterior; }
   }
+});
+
+test("validarUfs: lista válida, inválida, vazia, repetida e as 27", () => {
+  assert.deepEqual(validarUfs("am, PA,rr"), ["AM", "PA", "RR"]);
+  assert.deepEqual(validarUfs("AM,am,PA,AM"), ["AM", "PA"], "repetida conta uma vez");
+  for (const vazio of [undefined, null, "", "  "]) assert.deepEqual(validarUfs(vazio), [], "vazio = todas");
+  for (const ruim of ["XX", "AM,XX", "AM,", ",AM", "AM;PA", "AMPA", "AM,P", "AM),or=(id.eq.1", "AM,PA".repeat(40)]) assert.equal(validarUfs(ruim), null, ruim);
+  const todas = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
+  assert.deepEqual(validarUfs(todas.join(",")), [], "as 27 = todas");
+  assert.match(validar({ tipo: "pca", uf: "AM,XX" }).erro, /UF/);
+  assert.deepEqual(validar({ tipo: "pca", uf: "am,pa" }).ufs, ["AM", "PA"]);
+});
+
+test("várias UFs: sem palavra vira in.(...) no PostgREST; com palavra, uma chamada por UF", () => {
+  const f = validar({ tipo: "pca", uf: "AM,PA", palavras: "limpeza" });
+  assert.equal(new URL(montarConsulta(f, AGORA)).searchParams.get("uf"), "in.(AM,PA)");
+  assert.deepEqual(ufsDaBusca(f), ["AM", "PA"]);
+  assert.equal(montarBusca(f, AGORA, "inicio", 201, "PA").p_uf, "PA");
+  assert.deepEqual(ufsDaBusca(validar({ tipo: "pca", uf: "AM" })), ["AM"]);
+  assert.deepEqual(ufsDaBusca(validar({ tipo: "pca" })), [null]);
+  // Mais de 5 UFs: uma chamada só, sem UF (o handler descarta as não marcadas), para não multiplicar consultas no banco.
+  const muitas = validar({ tipo: "pca", uf: "AC,AL,AM,AP,BA,CE,DF,ES,GO,MA,MG,MS,MT,PA,PB,PE,PI" });
+  assert.deepEqual(ufsDaBusca(muitas), [null]);
+  assert.equal(montarBusca(muitas, AGORA).p_uf, null);
+});
+
+test("juntarLotes: ordem do banco (data crescente, valor decrescente, nulo por último) e corte no limite", () => {
+  const am = [{ id: 1, data_ref: "2026-12-01", valor_total: 10 }, { id: 2, data_ref: "2026-12-03", valor_total: null }];
+  const pa = [{ id: 3, data_ref: "2026-12-01", valor_total: 50 }, { id: 4, data_ref: "2026-12-03", valor_total: 5 }];
+  assert.deepEqual(juntarLotes([am, pa], 10).map((l) => l.id), [3, 1, 4, 2]);
+  assert.deepEqual(juntarLotes([am, pa], 2).map((l) => l.id), [3, 1]);
+});
+
+test("handler: busca com palavra em duas UFs chama o banco uma vez por UF e por nível e junta o resultado", async () => {
+  const anterior = global.fetch;
+  const pedidos = [];
+  global.fetch = async (url, opcoes) => {
+    const u = new URL(url);
+    if (u.pathname === "/auth/v1/user") return Response.json({ id: "u1" });
+    if (u.pathname === "/rest/v1/clientes") return Response.json([{ status: "aprovado" }]);
+    if (u.pathname === "/rest/v1/dados_robo") return Response.json([]);
+    const corpo = JSON.parse(opcoes.body);
+    pedidos.push(`${corpo.p_nivel}:${corpo.p_uf}`);
+    return Response.json(corpo.p_nivel === "inicio" ? [{ id: corpo.p_uf, uf: corpo.p_uf, data_ref: corpo.p_uf === "PA" ? "2026-12-01" : "2026-12-02", valor_total: 1, coletado_em: "2026-12-01" }] : []);
+  };
+  try {
+    const r = await handler({ httpMethod: "GET", headers: { authorization: "Bearer T" }, queryStringParameters: { tipo: "pca", uf: "AM,PA", palavras: "limpeza" } });
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(pedidos.sort(), ["espec:AM", "espec:PA", "inicio:AM", "inicio:PA", "nome:AM", "nome:PA"]);
+    assert.deepEqual(JSON.parse(r.body).linhas.map((l) => l.id), ["PA", "AM"]);
+  } finally { global.fetch = anterior; }
 });

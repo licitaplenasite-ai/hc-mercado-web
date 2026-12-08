@@ -8,10 +8,10 @@
 // Role Key, só saem as colunas públicas escolhidas abaixo, com no máximo 6 linhas por chamada.
 // Como é endpoint público com custo de banco, o termo é limitado (2 a 60 caracteres, só letras,
 // números, espaço e hífen, até 8 palavras e ao menos uma com 3+ letras), há teto por IP (10/min,
-// 100/dia), a UF precisa ser uma das 27 siglas e a resposta fica 5 min no CDN.
+// 100/dia), cada UF precisa ser uma das 27 siglas e a resposta fica 5 min no CDN.
 // O filtro vai como parâmetro da API REST do Supabase (PostgREST), nunca como SQL concatenado.
 //
-// Uso: GET /api/busca-publica?termo=uniformes&uf=AM
+// Uso: GET /api/busca-publica?termo=uniformes&uf=AM,PA (uf opcional: uma ou várias siglas; vazio ou as 27 = todas)
 const { cabecalhosPadrao, limitarPorIp } = require("./_auth");
 const { nomePortal, linkDisputa } = require("../../portal-origem.js");
 
@@ -38,10 +38,15 @@ function normalizarTermo(bruto) {
   return palavras.length <= MAX_PALAVRAS_TERMO && palavras.some((p) => p.length >= 3) ? termo : null;
 }
 
-function normalizarUf(bruta) {
-  if (bruta === undefined || bruta === null || String(bruta).trim() === "") return { ok: true, uf: null };
-  const uf = String(bruta).trim().toUpperCase();
-  return UFS.has(uf) ? { ok: true, uf } : { ok: false };
+// "AM,PA" -> ["AM", "PA"] (07/12: o filtro de estado aceita vários). Rota pública: qualquer sigla fora das 27 recusa o
+// pedido inteiro, porque a lista vai para o in.(...) do PostgREST. Repetida conta uma vez; vazio ou as 27 = todas ([]).
+function normalizarUfs(bruta) {
+  const texto = String(bruta ?? "").trim().toUpperCase();
+  if (!texto) return { ok: true, ufs: [] };
+  if (texto.length > 27 * 3) return { ok: false };
+  const ufs = [...new Set(texto.split(",").map((u) => u.trim()))];
+  if (!ufs.every((u) => /^[A-Z]{2}$/.test(u) && UFS.has(u))) return { ok: false };
+  return { ok: true, ufs: ufs.length >= UFS.size ? [] : ufs };
 }
 
 // Cada palavra com 3+ letras precisa aparecer no objeto (E), para "material de limpeza" achar
@@ -57,12 +62,12 @@ function dataIso(deslocamentoDias = 0) {
   return new Date(Date.now() - 3 * 3600 * 1000 + deslocamentoDias * 86400 * 1000).toISOString().slice(0, 10);
 }
 
-function montarUrl(termo, uf) {
+function montarUrl(termo, ufs = []) {
   const p = new URLSearchParams();
   p.set("select", "numero_controle_pncp,objeto,uf,publicacao,encerramento,orgao:dado->>orgao,municipio:dado->>municipio,modalidade:dado->>modalidadeNome,valor:dado->>valorTotalEstimado,usuario_nome:dado->>usuarioNome,link_sistema_origem:dado->>linkSistemaOrigem");
   p.set("and", filtroObjeto(termo));
   p.set("or", `(encerramento.gte.${dataIso()},and(encerramento.is.null,publicacao.gte.${dataIso(-DIAS_SEM_ENCERRAMENTO)}))`);
-  if (uf) p.set("uf", `eq.${uf}`);
+  if (ufs.length) p.set("uf", ufs.length === 1 ? `eq.${ufs[0]}` : `in.(${ufs.join(",")})`);
   p.set("order", "publicacao.desc.nullslast");
   p.set("limit", String(LIMITE_RESULTADOS));
   return `${SUPABASE_URL}/rest/v1/oportunidades_abertas?${p.toString()}`;
@@ -101,7 +106,7 @@ exports.handler = async (event) => {
   const q = event.queryStringParameters || {};
   const termo = normalizarTermo(q.termo);
   if (!termo) return responder(400, headers, { erro: "Digite de 3 a 60 letras, em até 8 palavras, por exemplo: uniformes, material de limpeza." });
-  const uf = normalizarUf(q.uf);
+  const uf = normalizarUfs(q.uf);
   if (!uf.ok) return responder(400, headers, { erro: "UF inválida. Use a sigla do estado, por exemplo: AM, SP." });
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -115,7 +120,7 @@ exports.handler = async (event) => {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const resp = await fetch(montarUrl(termo, uf.uf), {
+    const resp = await fetch(montarUrl(termo, uf.ufs), {
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
       signal: ctrl.signal,
     });
@@ -125,7 +130,7 @@ exports.handler = async (event) => {
     }
     const linhas = await resp.json();
     const resultados = (Array.isArray(linhas) ? linhas : []).slice(0, LIMITE_RESULTADOS).map(paraPublico);
-    return responder(200, headers, { termo, uf: uf.uf, fonte: "PNCP", resultados });
+    return responder(200, headers, { termo, uf: uf.ufs.join(",") || null, fonte: "PNCP", resultados });
   } catch (e) {
     console.warn(`busca-publica: falha na consulta (${e.name})`);
     return responder(502, { ...headers, "Cache-Control": "no-store" }, { erro: "A consulta demorou demais. Tente de novo em instantes." });
@@ -133,3 +138,5 @@ exports.handler = async (event) => {
     clearTimeout(t);
   }
 };
+exports.normalizarUfs = normalizarUfs;
+exports.montarUrl = montarUrl;

@@ -1,6 +1,6 @@
 /* global document, window, location, localStorage, fetch, URLSearchParams, module -- script de navegador (e funções puras testadas no Node) */
 // Tela Prospecção (prospeccao.html): o que o órgão vai comprar antes do edital. Lê /api/prospeccao, uma aba por
-// vez (cada aba = uma subrequisição), e pré-preenche UF e palavras com o filtro salvo do boletim
+// vez (cada aba = uma subrequisição), e pré-preenche UFs e palavras com o filtro salvo do boletim
 // (clientes.boletim_filtro, o mesmo que painel.html grava).
 (function () {
   'use strict';
@@ -88,18 +88,27 @@
   const NOME_TIPO = { pca: 'o plano de compras (PCA)', irp: 'as intenções de registro de preço (IRP)', ata: 'as atas para adesão', contrato: 'os contratos vencendo' };
   const coletadas = (cob) => UFS.filter((uf) => cob && cob[uf] && cob[uf].concluidaEm);
 
-  // Uma linha sobre a coleta, sempre visível: com UF, a data dela; com "Todas", quantas UFs já entraram.
-  function textoCobertura(tipo, uf, cob) {
+  // Filtro de UF: lista (07/12: aceita vários estados) ou o formato antigo de uma sigla. Vazio = todas.
+  const listaUfs = (v) => (Array.isArray(v) ? v : v ? String(v).split(',') : []);
+
+  // Uma linha sobre a coleta, sempre visível: com uma UF, a data dela; com várias ou "Todas", quantas já entraram.
+  function textoCobertura(tipo, filtroUf, cob) {
     if (!cob) return '';
     if (tipo === 'irp') return cob.BR && cob.BR.concluidaEm ? `IRP do Brasil todo coletada em ${diaBr(cob.BR.concluidaEm)}.` : 'IRP: primeira coleta em andamento.';
-    if (uf) {
+    const ufs = listaUfs(filtroUf);
+    if (ufs.length === 1) {
+      const uf = ufs[0];
       const c = cob[uf];
       if (c && c.concluidaEm) return `Última coleta completa de ${uf}: ${diaBr(c.concluidaEm)}${c.emAndamento ? ' (atualização em andamento)' : ''}.`;
       return `${uf} ainda não tem coleta completa${c && c.emAndamento ? ' (em andamento)' : ''}.`;
     }
-    const ok = coletadas(cob);
-    if (!ok.length) return 'Primeira coleta em andamento: ainda nenhuma UF completa.';
+    const ok = coletadas(cob).filter((u) => !ufs.length || ufs.includes(u));
+    if (!ok.length) return ufs.length ? 'Nenhuma das UFs escolhidas tem coleta completa ainda (em andamento).' : 'Primeira coleta em andamento: ainda nenhuma UF completa.';
     const maisAntiga = ok.map((u) => cob[u].concluidaEm).sort()[0];
+    if (ufs.length) {
+      return ok.length === ufs.length ? `As ${ufs.length} UFs escolhidas já coletadas; a mais antiga em ${diaBr(maisAntiga)}.`
+        : `${ok.length} de ${ufs.length} UFs escolhidas já coletadas (a mais antiga em ${diaBr(maisAntiga)}); as outras estão em andamento.`;
+    }
     return ok.length === UFS.length ? `Todas as 27 UFs coletadas; a mais antiga em ${diaBr(maisAntiga)}.` : `${ok.length} de 27 UFs já coletadas (a mais antiga em ${diaBr(maisAntiga)}); as outras estão em andamento.`;
   }
 
@@ -123,15 +132,18 @@
       : '';
     const outros = tipo === 'ata' ? '' : ' Também dá para aumentar o período.';
     if (tipo === 'irp') return `Nenhuma IRP aberta agora com esse filtro. Os órgãos só passaram a publicar esses avisos no portal oficial em agosto de 2026, por isso ainda há poucas IRPs no Brasil todo.${sugestao}`;
-    if (cob && f.uf && !(cob[f.uf] && cob[f.uf].concluidaEm)) {
-      return `Ainda não temos ${nome} de ${f.uf}: a coleta está em andamento e fica pronta em até 3 dias. Enquanto isso, veja outra UF ou escolha "Todas".`;
+    const ufs = listaUfs(f.ufs || f.uf);
+    const faltam = cob ? ufs.filter((u) => !(cob[u] && cob[u].concluidaEm)) : [];
+    if (faltam.length && faltam.length === ufs.length) {
+      return `Ainda não temos ${nome} de ${ufs.join(', ')}: a coleta está em andamento e fica pronta em até 3 dias. Enquanto isso, veja outra UF ou escolha "Todos os estados".`;
     }
-    if (cob && !f.uf) {
+    if (faltam.length) return `Nada encontrado nas UFs já coletadas; ${faltam.join(', ')} ainda ${faltam.length === 1 ? 'está' : 'estão'} em andamento.${sugestao}${outros}`;
+    if (cob && !ufs.length) {
       const n = coletadas(cob).length;
       if (n === 0) return `Ainda não temos ${nome} de nenhuma UF: a primeira coleta está em andamento e fica pronta em até 3 dias.`;
       if (n < UFS.length) return `Nada encontrado nas ${n} UFs já coletadas; as outras ${UFS.length - n} ainda estão em andamento.${sugestao}${outros}`;
     }
-    return `Nada encontrado ${f.uf ? `em ${f.uf}` : 'no Brasil'} com esse filtro.${sugestao || ' Tente uma palavra do seu ramo (ex.: limpeza, expediente, construção).'}${outros}`;
+    return `Nada encontrado ${ufs.length ? `em ${ufs.join(', ')}` : 'no Brasil'} com esse filtro.${sugestao || ' Tente uma palavra do seu ramo (ex.: limpeza, expediente, construção).'}${outros}`;
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { diasAte, linhaHtml, cabecalhoHtml, corpoHtml, linkOficial, esc, textoCobertura, coberturaHtml, mensagemVazio };
@@ -143,10 +155,12 @@
   let carga = 0; // só a última consulta pinta a tela: resposta atrasada (carga inicial x busca do usuário) não sobrescreve
   const cache = new Map();
   const ET = window.EstadoTela;
+  const SU = window.SeletorUfs; // seletor-ufs.js: o campo UF aceita vários estados (nenhum = todos)
+  SU.criar($('f-uf'));
 
   function aviso(texto, tipo) { const a = $('aviso'); a.textContent = texto || ''; a.className = texto ? `aviso ${tipo || 'info'}` : 'aviso'; }
   function filtros() {
-    return { uf: $('f-uf').value, palavras: $('f-palavras').value.trim(), catmat: $('f-catmat').value.trim(), dias: $('f-dias').value };
+    return { ufs: SU.ufsDoSelect($('f-uf')), palavras: $('f-palavras').value.trim(), catmat: $('f-catmat').value.trim(), dias: $('f-dias').value };
   }
 
   async function autenticar() {
@@ -164,7 +178,7 @@
     $('contador').textContent = linhas.length
       ? `${linhas.length}${dados.truncado ? '+ (mostrando os primeiros ' + dados.limite + '; refine o filtro)' : ''} resultado${linhas.length === 1 ? '' : 's'}${soEspec ? ` (${soEspec} só na especificação, recolhido${soEspec === 1 ? '' : 's'})` : ''} · coletado em ${diaBr(dados.coletadoEm)}`
       : '';
-    $('cobertura-texto').textContent = textoCobertura(tipo, f.uf, dados.cobertura);
+    $('cobertura-texto').textContent = textoCobertura(tipo, f.ufs, dados.cobertura);
     $('cobertura').innerHTML = coberturaHtml(tipo, dados.cobertura);
     $('cobertura').hidden = !$('cobertura').innerHTML;
     aviso('');
@@ -179,7 +193,7 @@
     $('tabela-cabecalho').innerHTML = cabecalhoHtml(tipo);
     const f = filtros();
     const q = new URLSearchParams({ tipo, dias: f.dias });
-    if (f.uf) q.set('uf', f.uf);
+    if (f.ufs.length) q.set('uf', f.ufs.join(','));
     if (f.palavras) q.set('palavras', f.palavras);
     if (f.catmat) q.set('catmat', f.catmat);
     const chave = q.toString();
@@ -235,7 +249,7 @@
     const g = ET?.lerDados('prospeccao:tela');
     const d = g && g.dado;
     if (!d || !d.campos) return false;
-    $('f-uf').value = d.campos.uf || ''; $('f-palavras').value = d.campos.palavras || ''; $('f-catmat').value = d.campos.catmat || '';
+    SU.definirUfs($('f-uf'), d.campos.ufs || d.campos.uf); /* uf: formato antigo, de uma UF só */ $('f-palavras').value = d.campos.palavras || ''; $('f-catmat').value = d.campos.catmat || '';
     if (d.campos.dias) $('f-dias').value = d.campos.dias;
     carregar(d.aba || 'pca');
     return true;
@@ -253,9 +267,9 @@
       const { data } = await filtroEmpresa;
       filtro = (data && data[0] && data[0].filtro) || filtro;
     }
-    const estados = Array.isArray(cliente.estados_interesse) ? cliente.estados_interesse : [];
-    if (estados.length === 1 && !(filtro && Array.isArray(filtro.ufs) && filtro.ufs[0])) $('f-uf').value = String(estados[0]).toUpperCase();
-    if (filtro && Array.isArray(filtro.ufs) && filtro.ufs[0]) $('f-uf').value = filtro.ufs[0];
+    // Todas as UFs do filtro do Boletim (antes só a primeira); sem filtro, os estados de interesse do cadastro.
+    const doFiltro = SU.normalizarUfs(filtro && Array.isArray(filtro.ufs) ? filtro.ufs : []);
+    SU.definirUfs($('f-uf'), doFiltro.length ? doFiltro : cliente.estados_interesse);
     if (filtro && filtro.palavrasRaw) {
       $('f-palavras').value = filtro.palavrasRaw.slice(0, 300);
       $('origem-filtro').textContent = 'Estado e palavras vieram do filtro do seu Boletim. Ajuste à vontade.';

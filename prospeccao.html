@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
-<link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="agentes-rotulo.css"><link rel="stylesheet" href="menu-lateral.css">
+<link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="seletor-ufs.css"><link rel="stylesheet" href="agentes-rotulo.css"><link rel="stylesheet" href="menu-lateral.css">
 <!-- Tema: mesma chave do painel; claro é o padrão, só quem escolheu "escuro" fica no escuro. -->
 <script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}if(t!=="escuro")document.documentElement.classList.add("tema-claro");document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
 <style>
@@ -33,7 +33,7 @@ main{max-width:1280px;margin:0 auto;padding:24px 24px 56px}
 .topo h1{font:var(--text-title);margin:0 0 4px}
 .topo p,.nota,.vazio{color:var(--text-secondary);line-height:1.5;margin:0}
 .card{background:var(--surface-default);border:1px solid var(--border-default);border-radius:var(--radius-card);padding:16px;margin:16px 0}
-.filtros{display:grid;grid-template-columns:110px 1fr 170px minmax(190px,auto) auto;gap:12px;align-items:end}
+.filtros{display:grid;grid-template-columns:170px 1fr 170px minmax(190px,auto) auto;gap:12px;align-items:end}
 label{display:block;font:var(--text-label);color:var(--text-primary);margin:0 0 6px}
 select,input{width:100%;min-height:40px;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:var(--text-body)}
 input::placeholder{color:var(--text-secondary);opacity:1}
@@ -68,7 +68,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 .aviso{display:none;margin:12px 0;border:1px solid;border-radius:var(--radius-card);padding:12px 16px}
 .aviso.erro{display:block;color:var(--error-text);border-color:var(--error-border);background:var(--error-bg)}
 .aviso.info{display:block;color:var(--info-text);border-color:var(--info-border);background:var(--info-bg)}
-@media(max-width:900px){.filtros{grid-template-columns:110px 1fr 1fr}.filtros .acao{grid-column:1/-1}}
+@media(max-width:900px){.filtros{grid-template-columns:170px 1fr 1fr}.filtros .acao{grid-column:1/-1}}
 @media(max-width:640px){
   header{padding:8px 12px}main{padding:16px}
   .filtros{grid-template-columns:1fr 1fr}.filtros .palavras{grid-column:1/-1}
@@ -137,6 +137,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   <div class="tabela-wrap"><table class="tabela"><thead id="tabela-cabecalho"></thead><tbody id="tabela-corpo"></tbody></table></div>
 </main>
 </div>
+<script src="seletor-ufs.js"></script>
 <script src="prospeccao-ui.js"></script>
 <script src="menu-lateral.js"></script>
 <script src="ajuda-ui.js" defer></script>

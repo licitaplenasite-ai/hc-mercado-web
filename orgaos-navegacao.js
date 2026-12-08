@@ -32,11 +32,22 @@
     return [...new Set((Array.isArray(estados) ? estados : []).map((u) => String(u || '').trim().toUpperCase()).filter(ufValida))];
   }
 
-  // Filtros da tela (e da URL) -> filtros válidos. Cidade só vale com 1 UF.
+  // Filtro de estado: várias UFs numa string só, "AM,PA" (07/12: todo filtro de estado aceita vários). É o formato que a
+  // listar_orgaos já recebe em p_uf e o da URL (?uf=AM,PA). Sigla inválida é descartada; nenhuma ou as 27 = todas ('').
+  function normalizarUfs(valor) {
+    const ufs = [...new Set((Array.isArray(valor) ? valor : String(valor || '').split(',')).map((u) => String(u || '').trim().toUpperCase()).filter(ufValida))];
+    return ufs.length >= Object.keys(UF_NOME).length ? [] : ufs;
+  }
+  const ufsDe = (f) => (f.uf ? f.uf.split(',') : []);
+  // "no Acre"; com várias, "em AM, PA".
+  const ondeFica = (ufs) => (ufs.length === 1 ? noEstado(ufs[0]) : ufs.length ? `em ${ufs.join(', ')}` : 'no Brasil');
+
+  // Filtros da tela (e da URL) -> filtros válidos. Cidade só vale com exatamente 1 UF.
   function normalizarFiltros(f = {}) {
-    const uf = ufValida(f.uf) ? String(f.uf).toUpperCase() : '';
+    const ufs = normalizarUfs(f.uf);
+    const uf = ufs.join(',');
     return {
-      uf, municipio: uf ? String(f.municipio || '').trim().slice(0, 120) : '', tipo: ROTULO_TIPO[f.tipo] ? f.tipo : '',
+      uf, municipio: ufs.length === 1 ? String(f.municipio || '').trim().slice(0, 120) : '', tipo: ROTULO_TIPO[f.tipo] ? f.tipo : '',
       esfera: ESFERAS[f.esfera] ? f.esfera : '', soAbertas: f.soAbertas === true || f.soAbertas === '1',
       ordem: ORDENS[f.ordem] ? f.ordem : 'abertas', termo: String(f.termo || '').trim().slice(0, 120),
     };
@@ -82,7 +93,7 @@
 
   // Título da lista: "412 órgãos no Acre · Rio Branco · Prefeituras".
   function tituloLista(total, f) {
-    const partes = [`${plural(total, 'órgão', 'órgãos')} ${f.uf ? noEstado(f.uf) : 'no Brasil'}`];
+    const partes = [`${plural(total, 'órgão', 'órgãos')} ${ondeFica(ufsDe(f))}`];
     if (f.municipio) partes.push(f.municipio);
     if (f.tipo) partes.push(ROTULO_TIPO[f.tipo]);
     if (f.esfera) partes.push('esfera ' + ESFERAS[f.esfera].toLowerCase());
@@ -107,7 +118,7 @@
     return [...mapa.values()].sort((a, b) => b.disputas - a.disputas || a.nome.localeCompare(b.nome, 'pt-BR'));
   }
 
-  const api = { TIPOS, ROTULO_TIPO, UF_NOME, ESFERAS, ORDENS, POR_PAGINA, ufsDoCliente, normalizarFiltros, listaAtiva, termoDaLista,
+  const api = { TIPOS, ROTULO_TIPO, UF_NOME, ESFERAS, ORDENS, POR_PAGINA, ufsDoCliente, normalizarUfs, normalizarFiltros, listaAtiva, termoDaLista,
     parametrosRpc, filtrosDaUrl, urlDosFiltros, agruparPorTipo, tituloLista, orgaosDisputados, plural, noEstado };
 
   // ---------- Tela ----------
@@ -116,7 +127,10 @@
     const { sb, F, esc } = ctx;
     const $ = (id) => document.getElementById(id);
     const estado = { f: filtrosDaUrl(location.search), itens: [], total: 0, tipos: {}, seq: 0, carregando: false, municipios: new Map(), ufs: [], observador: null };
-    if (estado.f.uf) ctx.campoUf.value = estado.f.uf;
+    // Campo de estado do formulário: seletor de várias UFs (seletor-ufs.js, criado por orgao.html).
+    const SU = window.SeletorUfs;
+    const marcarUfs = (uf) => SU.definirUfs(ctx.campoUf, uf);
+    if (estado.f.uf) marcarUfs(estado.f.uf);
     if (estado.f.termo && !ctx.campoTermo.value) ctx.campoTermo.value = estado.f.termo;
     estado.f.termo = ctx.campoTermo.value.trim();
 
@@ -155,7 +169,7 @@
       if (!estado.itens.length) {
         const semFiltro = !f.municipio && !f.tipo && !f.esfera && !f.soAbertas && !termoDaLista(f.termo);
         $('on-lista').innerHTML = `<div class="on-vazio"><p>${semFiltro && f.uf
-          ? `Ainda não temos órgãos de ${esc(UF_NOME[f.uf])} com o estado identificado. Estamos completando o estado e a cidade de todos os órgãos do cadastro do PNCP; enquanto isso, digite o nome, a cidade ou o CNPJ no campo acima.`
+          ? `Ainda não temos órgãos de ${esc(ufsDe(f).map((u) => UF_NOME[u]).join(', '))} com o estado identificado. Estamos completando o estado e a cidade de todos os órgãos do cadastro do PNCP; enquanto isso, digite o nome, a cidade ou o CNPJ no campo acima.`
           : 'Nenhum órgão com esses filtros.'}</p>${semFiltro ? '' : '<button type="button" class="btn" data-on-limpar>Limpar filtros</button>'}</div>`;
         return;
       }
@@ -201,11 +215,12 @@
       $('on-mais').textContent = `Mostrar mais órgãos (${estado.itens.length.toLocaleString('pt-BR')} de ${estado.total.toLocaleString('pt-BR')})`;
     }
 
+    // Cidade só com exatamente 1 UF (listar_municipios_orgaos recebe uma): com várias, o campo fica desligado.
     async function carregarMunicipios(uf) {
       const sel = $('on-cidade');
       sel.disabled = true;
-      sel.innerHTML = `<option value="">${uf ? 'Todas as cidades' : 'Escolha a UF primeiro'}</option>`;
-      if (!uf) return;
+      sel.innerHTML = `<option value="">${uf.includes(',') ? 'Cidade: só com um estado' : uf ? 'Todas as cidades' : 'Escolha a UF primeiro'}</option>`;
+      if (!uf || uf.includes(',')) return;
       if (!estado.municipios.has(uf)) {
         const r = await sb.rpc('listar_municipios_orgaos', { p_uf: uf });
         if (r.error) return;
@@ -228,14 +243,14 @@
       const ativa = listaAtiva(estado.f);
       $('on-navegar').hidden = !ativa;
       $('on-inicio').hidden = ativa;
-      $('on-h-lista').textContent = estado.f.uf ? `Órgãos ${noEstado(estado.f.uf).replace(/^(no|na|em) /, (m) => ({ 'no ': 'do ', 'na ': 'da ', 'em ': 'de ' })[m])}` : 'Órgãos do Brasil';
+      $('on-h-lista').textContent = estado.f.uf.includes(',') ? `Órgãos de ${estado.f.uf.replace(/,/g, ', ')}` : estado.f.uf ? `Órgãos ${noEstado(estado.f.uf).replace(/^(no|na|em) /, (m) => ({ 'no ': 'do ', 'na ': 'da ', 'em ': 'de ' })[m])}` : 'Órgãos do Brasil';
       if (ativa) carregar(false);
       else inicio();
       if (opcoes.rolar && ativa) $('on-navegar').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    // Integração com a busca existente: UF do formulário escolhe o estado; o texto digitado filtra a lista.
-    ctx.campoUf.addEventListener('change', () => aplicar({ uf: ctx.campoUf.value }));
+    // Integração com a busca existente: as UFs marcadas no formulário escolhem os estados; o texto digitado filtra a lista.
+    ctx.campoUf.addEventListener('change', () => aplicar({ uf: SU.ufsDoSelect(ctx.campoUf) }));
     let timer = 0;
     ctx.campoTermo.addEventListener('input', () => {
       clearTimeout(timer);
@@ -246,13 +261,14 @@
     $('on-ordem').addEventListener('change', (ev) => aplicar({ ordem: ev.target.value }));
     $('on-abertas').addEventListener('change', (ev) => aplicar({ soAbertas: ev.target.checked }));
     $('on-tipos').addEventListener('click', (ev) => { const b = ev.target.closest('[data-tipo]'); if (b) aplicar({ tipo: b.dataset.tipo }); });
-    const limpar = () => { ctx.campoUf.value = ''; ctx.campoTermo.value = ''; aplicar({ uf: '', municipio: '', tipo: '', esfera: '', soAbertas: false, ordem: 'abertas', termo: '' }); ctx.campoUf.focus(); };
+    const limpar = () => { marcarUfs(''); ctx.campoTermo.value = ''; aplicar({ uf: '', municipio: '', tipo: '', esfera: '', soAbertas: false, ordem: 'abertas', termo: '' }); ctx.campoTermo.focus(); };
     $('on-limpar').addEventListener('click', limpar);
     ctx.raiz.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-on-limpar]')) limpar();
       const uf = ev.target.closest('[data-on-uf]');
+      // Botões de estado e atalhos ("Ver todas as prefeituras: Amazonas"): trocam o filtro pelo(s) estado(s) do botão.
       if (uf) {
-        ctx.campoUf.value = uf.dataset.onUf;
+        marcarUfs(uf.dataset.onUf);
         aplicar({ uf: uf.dataset.onUf, municipio: uf.dataset.onCidade || '', esfera: uf.dataset.onEsfera || '', tipo: uf.dataset.onTipo || '', soAbertas: uf.dataset.onAbertas === '1', ordem: 'abertas' }, { rolar: true });
       }
     });
@@ -301,6 +317,7 @@
     }
     // d = null: ainda sem dados (1ª visita): estados e títulos já aparecem, as listas dizem "Carregando…".
     function desenharInicio(ufs, d) {
+      const meus = ufs.join(',');
       const nomeUfs = ufs.map((u) => UF_NOME[u]).join(', ');
       const acomp = ctx.acompanhados;
       const lista = (itens, vazio) => (d ? blocoLista(itens, vazio) : '<p class="nota" aria-busy="true">Carregando…</p>');
@@ -314,7 +331,7 @@
           <div class="on-blocos">
             <section class="fo-secao on-bloco destaque" aria-labelledby="on-h-abertas"><h2 id="on-h-abertas">Órgãos com mais licitações abertas agora</h2>
               ${ufs.length ? `<h3>${ufs.length === 1 ? 'No seu estado' : 'Nos seus estados'} (${esc(ufs.join(', '))})</h3>${lista(d?.noEstado, `Nenhum órgão de ${esc(nomeUfs)} com licitação aberta nos dados coletados agora.`)}
-                <button type="button" class="on-link" data-on-uf="${ufs[0]}" data-on-abertas="1">Ver todos com licitação aberta em ${esc(UF_NOME[ufs[0]])}</button>` : ''}
+                <button type="button" class="on-link" data-on-uf="${meus}" data-on-abertas="1">Ver todos com licitação aberta ${esc(ondeFica(ufs))}</button>` : ''}
               <h3>No Brasil</h3>${lista(d?.noBrasil, 'Nenhuma licitação aberta nos dados coletados agora.')}
               ${ufs.length ? '' : '<p class="nota">Dica: informe seus estados de interesse no seu cadastro para ver aqui os órgãos do seu estado.</p>'}</section>
             <section class="fo-secao on-bloco" aria-labelledby="on-h-pref"><h2 id="on-h-pref">${ufs.length === 1 ? 'Prefeituras do seu estado' : 'Prefeituras dos seus estados'}</h2>

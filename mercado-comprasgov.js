@@ -197,6 +197,12 @@
   }
 
   const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+  // Estados do filtro como lista. Lê também o formato antigo (uma sigla em texto) das telas guardadas antes de 07/12.
+  // Os 27 marcados = nenhum filtro (Brasil todo), como no servidor.
+  function listaDeUfs(valor) {
+    const ufs = [...new Set((Array.isArray(valor) ? valor : String(valor || '').split(',')).map((u) => String(u || '').trim().toUpperCase()).filter((u) => UFS.includes(u)))].sort();
+    return ufs.length === UFS.length ? [] : ufs;
+  }
   // Páginas de 200 compras carregadas sozinhas ao escolher o produto (a fonte devolve da mais recente para a mais antiga).
   const PAGINAS_INICIAIS = 3;
   const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -204,7 +210,7 @@
   // Uma caixa de busca: termo -> produtos do catálogo (chips, o mais provável já escolhido) -> marcas, modelos,
   // vencedores e compras. alvo: elemento vazio. aoUsar(item, resumo) recebe o resultado escolhido e o resumo do filtro atual.
   function montar({ alvo, doc = global.document, requisitar = (...a) => (global.fetchComSessao || global.fetch)(...a), termo = '', rotuloUsar = 'Usar', aoUsar, aoAnalisarEmpresa, hoje = hojeLocal }) {
-    const estado = { termo: '', uf: '', catalogos: [], pdm: '', porPdm: new Map(), atributos: [], cartoes: [], mostrar: MOSTRAR,
+    const estado = { termo: '', ufs: [], catalogos: [], pdm: '', porPdm: new Map(), atributos: [], cartoes: [], mostrar: MOSTRAR,
       filtro: { unidade: '', marca: '', fornecedor: '', orgao: '', meses: '', esfera: '', qtdMin: '', qtdMax: '' }, buscando: false, geracao: 0, falhas: 0 };
     Object.defineProperty(estado, 'itens', { get: () => estado.porPdm.get(estado.pdm)?.itens || [] });
     const h = (tag, attrs = {}, ...filhos) => {
@@ -219,7 +225,12 @@
     const botao = h('button', { type: 'submit', classe: 'btn primario', texto: 'Buscar' });
     // UF ao lado da busca, sempre visível (25/11): antes ficava nos filtros, que sumiam com "nenhuma compra" e prendiam a
     // tela no estado escolhido (geladeira em AM). Padrão: o Brasil inteiro.
-    const ufCampo = h('select', { id: `${id}-uf`, 'aria-label': 'Estado (UF)' }, h('option', { value: '', texto: 'Todo o Brasil' }), ...UFS.map((u) => h('option', { value: u, texto: u })));
+    // No painel vira o menu de caixas de vários estados (criarSeletorUfs, painel.html); nenhum marcado = Brasil todo.
+    // Nas páginas sem esse componente (sistema.html, operacao.html) continua a lista simples de um estado.
+    const variosEstados = typeof global.criarSeletorUfs === 'function' && doc === global.document;
+    const ufCampo = h('select', { id: `${id}-uf`, 'aria-label': 'Estados (UF)', multiple: variosEstados, hidden: variosEstados }, variosEstados ? null : h('option', { value: '', texto: 'Todo o Brasil' }), ...UFS.map((u) => h('option', { value: u, texto: u })));
+    const ufCaixa = variosEstados ? h('div', { classe: 'mercado-ufs', style: 'flex:0 1 190px;max-width:42%;min-width:0' }, ufCampo) : ufCampo;
+    const marcarUfs = () => { for (const o of ufCampo.options) o.selected = estado.ufs.includes(o.value); ufCampo.dispatchEvent?.(new global.Event('change')); };
     const sugestoesEl = h('div', { classe: 'mercado-sugestoes', role: 'group', 'aria-label': 'Você quis dizer', hidden: true });
     const status = h('p', { classe: 'nota', role: 'status', 'aria-live': 'polite' });
     const chipsEl = h('div', { classe: 'mercado-chips', role: 'group', 'aria-label': 'Produto do catálogo', hidden: true });
@@ -227,9 +238,10 @@
     const resumoEl = h('div', { classe: 'mercado-resumo', 'aria-live': 'polite' });
     const marcasEl = h('div', { classe: 'mercado-marcas-caixa' });
     const lista = h('div', { classe: 'mercado-compras' });
-    const form = h('form', { classe: 'mercado-busca', role: 'search' }, h('label', { for: campo.id, texto: 'Produto' }), h('div', { classe: 'mercado-linha' }, campo, ufCampo, botao));
+    const form = h('form', { classe: 'mercado-busca', role: 'search' }, h('label', { for: campo.id, texto: 'Produto' }), h('div', { classe: 'mercado-linha' }, campo, ufCaixa, botao));
     alvo.replaceChildren(form, sugestoesEl, status, chipsEl, filtros, resumoEl, marcasEl, lista,
       h('p', { classe: 'nota', texto: 'Fonte: Pesquisa de Preços e Catálogo do Compras.gov (dados abertos), de todos os estados: compras homologadas no Compras.gov, principalmente de órgãos federais e dos estaduais e municipais que usam o sistema. Quando ele traz pouco, entram também resultados homologados publicados no PNCP por estados e municípios (marcados "PNCP"; essa fonte não informa marca). Preço homologado pago pelo órgão: serve de referência, não é o seu custo. Marca e modelo são o que o fornecedor vencedor declarou.' }));
+    if (variosEstados) global.criarSeletorUfs(ufCampo); // só depois de o campo estar na página: o menu entra ao lado dele
     // "geladeira" -> o catálogo do governo chama de "Refrigerador doméstico": diz o que foi buscado e oferece as outras opções.
     const nomeSugestao = (s) => String(s).charAt(0).toLocaleUpperCase('pt-BR') + String(s).slice(1);
     function desenharSugestoes(j, termoBusca) {
@@ -383,7 +395,9 @@
       estado.resumo = { ...r, marca: marcaNome || '' };
       const pdm = pdmAtual();
       const datas = estado.itens.map((i) => i.dataResultado).filter(Boolean).sort();
-      resumoEl.append(h('p', { classe: 'nota', texto: `${milhar(estado.itens.length)} compra(s) mais recentes carregadas${pdm && Number.isSafeInteger(pdm.total) ? ` de ${milhar(pdm.total)} no Compras.gov` : ''}${estado.uf ? ` em ${estado.uf}` : ''}${datas.length ? `, de ${dataBr(datas[0])} a ${dataBr(datas.at(-1))}` : ''}.` }));
+      resumoEl.append(h('p', { classe: 'nota', texto: `${milhar(estado.itens.length)} compra(s) mais recentes carregadas${pdm && Number.isSafeInteger(pdm.total) ? ` de ${milhar(pdm.total)} no Compras.gov${estado.ufsNaAmostra ? ' (Brasil todo)' : ''}` : ''}${estado.ufs.length ? ` em ${estado.ufs.join(', ')}` : ''}${datas.length ? `, de ${dataBr(datas[0])} a ${dataBr(datas.at(-1))}` : ''}.` }));
+      // Muitos estados de uma vez: o servidor consulta o país e filtra aqui; a lista do estado pode vir curta.
+      if (estado.ufsNaAmostra) resumoEl.append(h('p', { classe: 'nota', texto: 'Com mais de 4 estados marcados, mostramos as compras mais recentes do Brasil que são desses estados. Marque até 4 estados para ver todas as compras de cada um.' }));
       const atributos = estado.atributos.join(', ');
       if (atributos) resumoEl.append(h('p', { classe: 'nota mercado-especificacao', texto: diferente.length || base.some((i) => i.especificacao)
         ? `Especificação do termo: ${atributos}. Contas e marcas usam só as compras cuja descrição tem isso; ${diferente.length} com especificação diferente estão recolhidas no fim.`
@@ -439,7 +453,7 @@
       const numeros = Array.from({ length: grupo.paginas ? Math.min(quantas, grupo.paginas - grupo.carregadas) : quantas }, (_, k) => primeira + k);
       const pedir = async (pagina) => {
         const q = new URLSearchParams({ termo: estado.termo, codigoPdm: codigo, pagina: String(pagina), produto: pdm?.descricao || '' });
-        if (estado.uf) q.set('uf', estado.uf);
+        if (estado.ufs.length) q.set('uf', estado.ufs.join(','));
         const r = await requisitar(`/api/comprasgov-marcas-produto?${q}`, { method: 'GET' });
         const j = await r.json().catch(() => null);
         if (!r.ok || !j?.ok) throw new Error(j?.erro || 'A fonte pública não respondeu agora.');
@@ -484,7 +498,7 @@
       estado.buscando = true; botao.disabled = true; estado.geracao += 1; status.textContent = 'Buscando no Compras.gov… pode levar alguns segundos.';
       try {
         const q = new URLSearchParams({ termo: termoBusca });
-        if (estado.uf) q.set('uf', estado.uf);
+        if (estado.ufs.length) q.set('uf', estado.ufs.join(','));
         const r = await requisitar(`/api/comprasgov-marcas-produto?${q}`, { method: 'GET' });
         const j = await r.json().catch(() => null);
         if (!r.ok || !j?.ok) throw new Error(j?.erro || 'A fonte pública não respondeu agora. Tente de novo em instantes.');
@@ -492,7 +506,7 @@
         // Resposta sem "catalogos": os produtos saem das próprias compras.
         const catalogos = Array.isArray(j.catalogos) && j.catalogos.length ? j.catalogos
           : contar(itens, 'codigoPdm').map(([c, n]) => ({ codigo: c, descricao: itens.find((i) => i.codigoPdm === c).produtoCatalogo, total: n }));
-        estado.termo = termoBusca; estado.catalogos = catalogos; estado.falhas = j.consultasComFalha || 0;
+        estado.termo = termoBusca; estado.catalogos = catalogos; estado.falhas = j.consultasComFalha || 0; estado.ufsNaAmostra = !!j.ufsFiltradasNaAmostra;
         estado.dados = dadosDaResposta(r);
         estado.atributos = Array.isArray(j.atributos) ? j.atributos.map(String) : [];
         // fixo: produto que já veio inteiro na busca (compras do PNCP), sem páginas para pedir à fonte.
@@ -500,7 +514,7 @@
         desenharSugestoes(j, termoBusca);
         if (!catalogos.length) {
           estado.pdm = '';
-          status.textContent = estado.uf && !estado.falhas ? `Nenhuma compra deste produto em ${estado.uf}. Escolha "Todo o Brasil" para ver as compras dos outros estados.` : mensagemBusca(0, 0, estado.falhas);
+          status.textContent = estado.ufs.length && !estado.falhas ? `Nenhuma compra deste produto em ${estado.ufs.join(', ')}. Tire o filtro de estado para ver as compras do Brasil todo.` : mensagemBusca(0, 0, estado.falhas);
           desenhar(); return;
         }
         estado.buscando = false; botao.disabled = false;
@@ -547,7 +561,19 @@
       if (b && b.dataset.mercadoPdm !== estado.pdm) void escolherProduto(b.dataset.mercadoPdm);
     });
     // UF vai para a fonte: com o estado filtrado lá, as 600 compras carregadas alcançam datas mais antigas.
-    ufCampo.addEventListener('change', () => { estado.uf = ufCampo.value; if (estado.termo || campo.value.trim()) void buscar(estado.termo || campo.value); });
+    let esperaUf = null;
+    ufCampo.addEventListener('change', () => {
+      const ufs = listaDeUfs([...ufCampo.options].filter((o) => o.selected).map((o) => o.value));
+      if (ufs.join() === estado.ufs.join()) return; // marcarUfs (restaurar) também dispara "change": sem mudança, não busca de novo
+      estado.ufs = ufs;
+      // Quem marca vários estados clica várias caixas seguidas: espera a pessoa parar, e a busca em andamento terminar,
+      // para o resultado na tela ser sempre o da seleção inteira.
+      global.clearTimeout(esperaUf);
+      esperaUf = global.setTimeout(function refazer() {
+        if (estado.buscando) { esperaUf = global.setTimeout(refazer, 300); return; }
+        if (estado.termo || campo.value.trim()) void buscar(estado.termo || campo.value);
+      }, variosEstados ? 700 : 0);
+    });
     sugestoesEl.addEventListener('click', (ev) => {
       const b = ev.target?.closest?.('[data-mercado-sugestao]'); if (!b) return;
       campo.value = b.dataset.mercadoSugestao;
@@ -581,7 +607,7 @@
     // objeto simples (estado-tela.js guarda na aba) e volta desenhado igual, sem consultar o Compras.gov de novo.
     function foto() {
       if (!estado.catalogos.length) return { campo: campo.value };
-      return { campo: campo.value, status: status.textContent, termo: estado.termo, uf: estado.uf, catalogos: estado.catalogos, pdm: estado.pdm,
+      return { campo: campo.value, status: status.textContent, termo: estado.termo, ufs: estado.ufs, ufsNaAmostra: !!estado.ufsNaAmostra, catalogos: estado.catalogos, pdm: estado.pdm,
         porPdm: [...estado.porPdm].map(([k, g]) => [k, { itens: g.itens, carregadas: g.carregadas, paginas: g.paginas }]),
         atributos: estado.atributos, filtro: estado.filtro, mostrar: estado.mostrar, todasMarcas: !!estado.todasMarcas, grafico: !!estado.grafico,
         falhas: estado.falhas, dados: estado.dados || null };
@@ -590,10 +616,10 @@
       if (!f) return false;
       campo.value = f.campo || '';
       if (!Array.isArray(f.catalogos) || !f.catalogos.length || !Array.isArray(f.porPdm)) return false;
-      Object.assign(estado, { termo: f.termo, uf: f.uf || '', catalogos: f.catalogos, pdm: String(f.pdm || ''), atributos: f.atributos || [],
+      Object.assign(estado, { termo: f.termo, ufs: listaDeUfs(f.ufs ?? f.uf), ufsNaAmostra: !!f.ufsNaAmostra, catalogos: f.catalogos, pdm: String(f.pdm || ''), atributos: f.atributos || [],
         filtro: { ...estado.filtro, ...f.filtro }, mostrar: f.mostrar || MOSTRAR, todasMarcas: f.todasMarcas, grafico: f.grafico, falhas: f.falhas || 0, dados: f.dados || undefined,
         porPdm: new Map(f.porPdm.map(([k, g]) => [String(k), { itens: g.itens || [], carregadas: g.carregadas || 0, paginas: g.paginas || null }])) });
-      ufCampo.value = estado.uf;
+      if (variosEstados) marcarUfs(); else ufCampo.value = estado.ufs[0] || '';
       status.textContent = f.status || '';
       desenhar();
       return true;
@@ -601,7 +627,7 @@
     return { buscar, campo, estado, foto, restaurar };
   }
 
-  const api = { termoDoItem, mensagemBusca, resumoPrecos, marcasDe, filtrar, porEspecificacao, foraDaCurva, resumoMarcas, SEM_MARCA, produtoParaCatalogo, brl, montar,
+  const api = { listaDeUfs, termoDoItem, mensagemBusca, resumoPrecos, marcasDe, filtrar, porEspecificacao, foraDaCurva, resumoMarcas, SEM_MARCA, produtoParaCatalogo, brl, montar,
     marcaModelo, filtrarCompras, fatiaDoMercado, numeroDoItem, chaveFornecedor, resumoModelos, resumoFornecedores, totalCentavos, linhasPlanilha, reais, dataBr, cnpj };
   global.MercadoComprasGov = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

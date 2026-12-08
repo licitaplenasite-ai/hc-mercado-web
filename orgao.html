@@ -81,7 +81,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   .tabela td.item{max-width:none}
 }
 </style>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css"><link rel="stylesheet" href="crm-orgao.css?v=20261124c"><link rel="stylesheet" href="orgaos-navegacao.css?v=20261124a">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css"><link rel="stylesheet" href="crm-orgao.css?v=20261207a"><link rel="stylesheet" href="seletor-ufs.css"><link rel="stylesheet" href="orgaos-navegacao.css?v=20261124a">
 </head>
 <body>
 <header><div class="topo-marca-linha"><button id="nav-gaveta-btn" type="button" aria-controls="menu-principal" aria-expanded="false">Menu</button><a class="marca" href="painel.html" title="Voltar ao painel principal"><span class="marca-placa"><img src="logo-icone.svg" alt=""></span>LicitaPlena</a></div><div class="acoes"><button class="btn tema-icone" id="btn-tema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">☾</button></div></header>
@@ -118,7 +118,8 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 </main>
 </div>
 <script src="ficha-orgao.js?v=20261124c"></script>
-<script src="orgaos-navegacao.js?v=20261207a"></script>
+<script src="seletor-ufs.js"></script>
+<script src="orgaos-navegacao.js?v=20261207b"></script>
 <script>
 (() => {
   'use strict';
@@ -238,7 +239,24 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   function ligarBusca() {
     const campo = $('fo-busca-termo'), lista = $('fo-sugestoes'), uf = $('fo-busca-uf'), status = $('fo-busca-status'), erro = $('fo-busca-erro');
     const b = { termo: null, itens: [], ativo: -1, seq: 0, pendente: null, semCatalogo: false, timer: 0 };
-    const chaveBusca = () => campo.value.trim() + '|' + uf.value;
+    // Campo de estado: várias UFs (seletor-ufs.js); nenhuma marcada = todas.
+    window.SeletorUfs.criar(uf);
+    const ufsMarcadas = () => window.SeletorUfs.ufsDoSelect(uf);
+    const chaveBusca = () => campo.value.trim() + '|' + ufsMarcadas().join(',');
+    // buscar_orgaos filtra uma UF por chamada: com várias, uma chamada por UF ao mesmo tempo, juntadas pela ordem do
+    // banco (exato primeiro, depois relevância). shortcut: acima de 6 UFs é uma chamada só, sem UF, com o teto de 20 do
+    // banco, e as UFs não marcadas saem aqui (pode faltar sugestão); trocar se a buscar_orgaos passar a aceitar lista.
+    async function sugerir(termo, ufs) {
+      if (ufs.length <= 1) return sb.rpc('buscar_orgaos', { p_termo: termo, p_uf: ufs[0] || null, p_limite: 8 });
+      if (ufs.length > 6) {
+        const r = await sb.rpc('buscar_orgaos', { p_termo: termo, p_uf: null, p_limite: 20 });
+        return r.error ? r : { data: (r.data || []).filter((o) => ufs.includes(o.uf)).slice(0, 8) };
+      }
+      const rs = await Promise.all(ufs.map((u) => sb.rpc('buscar_orgaos', { p_termo: termo, p_uf: u, p_limite: 8 })));
+      const falha = rs.find((r) => r.error);
+      if (falha) return falha;
+      return { data: rs.flatMap((r) => r.data || []).sort((a, b) => Number(!!b.exato) - Number(!!a.exato) || (b.relevancia || 0) - (a.relevancia || 0)).slice(0, 8) };
+    }
     const fechar = () => { lista.hidden = true; campo.setAttribute('aria-expanded', 'false'); campo.removeAttribute('aria-activedescendant'); b.ativo = -1; };
     function desenharLista() {
       lista.innerHTML = b.itens.map((o, i) => `<li role="option" id="fo-sug-${i}" aria-selected="${i === b.ativo}"><a href="${esc(F.linkFicha({ cnpj: o.cnpj, nome: o.nome }))}" tabindex="-1"><strong>${esc(o.nome || F.formatarCnpj(o.cnpj))}</strong><small>${esc(o.doPncp ? `Do PNCP · CNPJ ${F.formatarCnpj(o.cnpj)}${o.total ? ` · ${o.total} licitações publicadas` : ''}` : F.descreverOrgao(o))}</small></a></li>`).join('');
@@ -247,14 +265,14 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       if (b.ativo >= 0) campo.setAttribute('aria-activedescendant', 'fo-sug-' + b.ativo); else campo.removeAttribute('aria-activedescendant');
     }
     async function pesquisar() {
-      const termo = campo.value.trim(), chave = chaveBusca(), meu = ++b.seq, tipo = F.interpretarTermo(termo).tipo;
+      const termo = campo.value.trim(), chave = chaveBusca(), meu = ++b.seq, tipo = F.interpretarTermo(termo).tipo, ufs = ufsMarcadas();
       if (chave === b.termo) return;
       if (tipo === 'curto') { b.termo = chave; b.itens = []; fechar(); status.textContent = ''; return; }
       status.textContent = 'Procurando…';
       let itens = [], falhou = false;
-      const r = await sb.rpc('buscar_orgaos', { p_termo: termo, p_uf: uf.value || null, p_limite: 8 });
+      const r = await sugerir(termo, ufs);
       if (r.error) { falhou = true; b.semCatalogo = r.error.code === 'PGRST202' || /buscar_orgaos/.test(r.error.message || ''); } else itens = r.data || [];
-      if (!itens.length && tipo === 'nome' && termo.length >= 3 && !uf.value) {
+      if (!itens.length && tipo === 'nome' && termo.length >= 3 && !ufs.length) {
         if (meu !== b.seq) return;
         status.textContent = 'Nada no nosso catálogo. Procurando no PNCP…';
         try { itens = ((await chamarPncp({ acao: 'buscar', q: termo })).orgaos || []).map((o) => ({ ...o, doPncp: true })); falhou = false; } catch { /* segue com a mensagem de nada achado */ }
@@ -266,7 +284,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       else if (tipo === 'cnpj') status.textContent = 'CNPJ fora do nosso catálogo: Enter abre a ficha com os dados do PNCP.';
       else if (falhou && b.semCatalogo) status.textContent = 'A busca por parte do nome fica disponível depois da atualização do banco. Enter procura pelo nome completo.';
       else if (falhou) status.textContent = 'A busca não respondeu agora. Tente de novo em instantes.';
-      else status.textContent = `Nada encontrado para "${termo}"${uf.value ? ' em ' + uf.value : ''}. Tente parte do nome, a cidade, a sigla ou o CNPJ${uf.value ? ', ou tire o filtro de UF' : ''}.`;
+      else status.textContent = `Nada encontrado para "${termo}"${ufs.length ? ' em ' + ufs.join(', ') : ''}. Tente parte do nome, a cidade, a sigla ou o CNPJ${ufs.length ? ', ou tire o filtro de UF' : ''}.`;
     }
     const agendar = () => { clearTimeout(b.timer); erro.textContent = ''; status.textContent = ''; campo.removeAttribute('aria-invalid'); b.timer = setTimeout(() => { b.pendente = pesquisar(); }, 250); };
     campo.addEventListener('input', agendar);

@@ -808,6 +808,16 @@
     achar.append(el('summary', null, 'Não sabe o nome nem o código? Procure por estado, cidade e tipo de órgão'),
       el('p', 'la-apoio', 'Lista os órgãos com licitação aberta agora no PNCP. Escolha a unidade e siga para o produto.'), gradeAchar, cidades, estadoAchar, listaAchar);
     achar.hidden = typeof listarOrgaos !== 'function';
+    // Vários estados (07/12): ao abrir o bloco, o campo vira o menu de caixas do painel (criarSeletorUfs). Só ao abrir
+    // porque esta tela é montada antes de o painel definir o componente. Sem ele (outras páginas), fica a lista simples.
+    achar.addEventListener('toggle', () => {
+      if (!achar.open || uf.multiple || typeof global.criarSeletorUfs !== 'function') return;
+      const escolhido = uf.value;
+      uf.multiple = true; uf.remove(0); // "Escolha o estado": no menu, nenhum marcado já diz isso
+      for (const o of uf.options) o.selected = o.value === escolhido;
+      uf.classList.add('select-uf-multiplo');
+      global.criarSeletorUfs(uf);
+    });
 
     const blocoOrgao = bloco('1', 'Órgão comprador');
     blocoOrgao.append(linhaOrgao, achar, campo('Unidade compradora (UASG)', unidade));
@@ -865,19 +875,26 @@
     orgao.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); global.clearTimeout(espera); void procurarOrgao(); } });
 
     const linhasPorUf = new Map();
+    // Cada estado é uma leitura de até 5.000 licitações (listarOrgaos, painel). shortcut: até 5 estados por vez; para
+    // "todos", trocar por uma contagem agrupada no banco.
+    const MAX_UFS_LISTA = 5;
     function botao(texto, aoClicar) { const b = el('button', 'btn-imprimir', texto); b.type = 'button'; b.addEventListener('click', aoClicar); return b; }
     async function listarDoEstado() {
-      if (!uf.value) { estadoAchar.textContent = 'Escolha o estado.'; uf.focus(); return; }
-      listar.disabled = true; estadoAchar.textContent = `Carregando os órgãos de ${uf.value}…`;
+      const ufs = [...uf.options].filter((o) => o.selected && o.value).map((o) => o.value);
+      if (!ufs.length) { estadoAchar.textContent = uf.multiple ? 'Marque ao menos um estado.' : 'Escolha o estado.'; if (!uf.multiple) uf.focus(); return; }
+      if (ufs.length > MAX_UFS_LISTA) { estadoAchar.textContent = `Marque até ${MAX_UFS_LISTA} estados por vez (você marcou ${ufs.length}).`; return; }
+      const emUfs = ufs.join(', ');
+      listar.disabled = true; estadoAchar.textContent = `Carregando os órgãos de ${emUfs}…`;
       try {
-        if (!linhasPorUf.has(uf.value)) linhasPorUf.set(uf.value, await listarOrgaos(uf.value));
+        // Uma leitura por estado ainda não carregado; os já vistos saem da memória.
+        await Promise.all(ufs.filter((u) => !linhasPorUf.has(u)).map(async (u) => { linhasPorUf.set(u, await listarOrgaos(u)); }));
       } catch {
         estadoAchar.textContent = 'Não foi possível carregar os órgãos agora. Tente de novo.'; return;
       } finally { listar.disabled = false; }
-      const linhas = linhasPorUf.get(uf.value) || [];
+      const linhas = ufs.flatMap((u) => linhasPorUf.get(u) || []);
       cidades.replaceChildren(...[...new Set(linhas.map((l) => l.municipio).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((m) => new global.Option(m)));
       const achados = filtrarOrgaos(linhas, { municipio: cidade.value, esfera: esfera.value, tipo: tipo.value, nome: parte.value });
-      estadoAchar.textContent = achados.length ? `${achados.length} órgão(s) em ${uf.value}${achados.length > 60 ? '. Mostrando os 60 com mais licitações; use cidade ou tipo para achar outro' : ''}.`
+      estadoAchar.textContent = achados.length ? `${achados.length} órgão(s) em ${emUfs}${achados.length > 60 ? '. Mostrando os 60 com mais licitações; use cidade ou tipo para achar outro' : ''}.`
         : 'Nenhum órgão com licitação aberta com esses filtros. Tire a cidade ou o tipo.';
       listaAchar.replaceChildren(...achados.slice(0, 60).map((g) => {
         const item = el('div', 'la-orgao');

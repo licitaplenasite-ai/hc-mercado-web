@@ -1119,6 +1119,7 @@
   .mk-busca { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 20px; }
   .mk-busca .campo { margin: 0; }
   .mk-campo-termo { flex: 1 1 280px; }
+  .mk-busca .campo:has(.seletor-ufs) { min-width: 190px; } /* o seletor de vários estados ocupa 100% do campo: sem isso encolhe */
   .mk-busca .btn-buscar { height: 40px; min-width: 140px; } /* 40 px: mesma altura dos campos ao lado (painel-design.css). */
   .mk-recorte { margin: 0 0 14px; color: var(--texto-fraco); }
   .mk-bloco { margin: 26px 0; }
@@ -2130,7 +2131,7 @@
         </div>
         <div class="campo">
           <label for="mk-uf">Estado</label>
-          <select id="mk-uf" class="select-uf"></select>
+          <select id="mk-uf" class="select-uf select-uf-multiplo" multiple title="Selecione um ou mais estados. Sem seleção, pesquisa todos."></select>
         </div>
         <div class="campo">
           <label for="mk-dias">Período</label>
@@ -2318,7 +2319,8 @@
       </div>
       <div class="campo">
         <label for="cv-uf">Estado (UF) — opcional</label>
-        <select id="cv-uf" class="select-uf"></select>
+        <select id="cv-uf" class="select-uf select-uf-multiplo" multiple aria-describedby="cv-uf-ajuda"></select>
+        <p id="cv-uf-ajuda" class="dica-multiplos">Selecione um ou mais estados. Sem seleção, pesquisa todos.</p>
       </div>
       <div class="campo">
         <label for="cv-municipio">Município</label>
@@ -2846,7 +2848,10 @@
       const resumo = document.getElementById(config.resumo);
       if (!painel || !botao) return;
       const atualizarResumo = () => {
-        const valores = config.campos.map((id) => document.getElementById(id)?.value?.trim()).filter(Boolean);
+        const valores = config.campos.map((id) => {
+          const campo = document.getElementById(id);
+          return campo?.multiple ? Array.from(campo.selectedOptions).map((o) => o.value).join(", ") : campo?.value?.trim();
+        }).filter(Boolean);
         const texto = valores.length ? valores.join(" · ") : "Nenhum filtro preenchido";
         if (resumo) { resumo.textContent = texto; resumo.title = texto; }
       };
@@ -6530,10 +6535,30 @@
   // ILIKE não usa o índice trigram e "caldeira" em todo o Brasil lia a tabela inteira (passava do tempo e a tela avisava
   // "Parte das compras já guardadas não carregou"). Banco ainda sem a função (PGRST202): null, e quem chamou segue com a
   // consulta direta de antes.
+  // A função aceita só UMA UF (mudar o SQL exige o dono): com várias marcadas, uma chamada por UF em paralelo e as
+  // respostas são juntadas na mesma ordem (mais recente primeiro) e no mesmo limite da consulta única. Cada linha é de
+  // uma UF só, então não há repetição entre as chamadas. Nenhuma ou as 27 marcadas: p_uf null (Brasil inteiro).
+  const MERCADO_CAMPO_DATA = { contratos: "dataAssinatura", resultados: "dataResultado" };
   async function mercadoBuscarRapido(fonte, termos, desde, uf, limite) {
-    const { data, error } = await window.__sbClient.rpc("mercado_buscar", { p_fonte: fonte, p_termos: termos, p_desde: desde || null, p_uf: uf || null, p_limite: limite });
-    if (error && error.code === "PGRST202") return null;
-    return error ? { erro: error } : { dados: data || [] };
+    const ufs = normalizarUfs(uf);
+    const umaChamada = async (umaUf, linhas = limite) => {
+      const { data, error } = await window.__sbClient.rpc("mercado_buscar", { p_fonte: fonte, p_termos: termos, p_desde: desde || null, p_uf: umaUf, p_limite: linhas });
+      if (error && error.code === "PGRST202") return null;
+      return error ? { erro: error } : { dados: data || [] };
+    };
+    if (ufs.length <= 1 || ufs.length === SIGLAS_UF_VALIDAS.size) return umaChamada(ufs.length === 1 ? ufs[0] : null);
+    // Limite dividido entre as UFs (26 UFs x 1000 linhas seria baixar 26 mil para ficar com 1000, e nas atas, que não
+    // têm ordem, a primeira UF da lista ocuparia o corte inteiro) e no máximo 6 consultas da mesma fonte por vez.
+    const porUf = Math.ceil(limite / ufs.length);
+    const respostas = [];
+    for (let i = 0; i < ufs.length; i += 6) respostas.push(...await Promise.all(ufs.slice(i, i + 6).map((sigla) => umaChamada(sigla, porUf))));
+    if (respostas.some((r) => !r)) return null;
+    const comErro = respostas.find((r) => r.erro);
+    if (comErro) return comErro;
+    const dados = respostas.flatMap((r) => r.dados);
+    const campo = MERCADO_CAMPO_DATA[fonte]; // atas: a função não ordena
+    if (campo) dados.sort((a, b) => String((b && b[campo]) || "").localeCompare(String((a && a[campo]) || "")));
+    return { dados: dados.slice(0, limite) };
   }
 
   // Desde a migração pro Supabase (ver supabase/schema_dados_mercado.sql), as atas de
@@ -6557,7 +6582,8 @@
       // A lista detalhada alimenta rankings e amostras; mais de mil JSONs completos
       // não melhora a tela e só aumenta a latência da resposta.
       let query = window.__sbClient.from("mercado_atas").select("dado").limit(1000);
-      if (uf) query = query.eq("uf_orgao", uf);
+      const ufs = normalizarUfs(uf);
+      if (ufs.length) query = query.in("uf_orgao", ufs);
       const termos = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
       if (termos.length > 0) {
         query = query.or(termos.map((t) => `objeto.ilike.%${t}%`).join(","));
@@ -8950,8 +8976,9 @@
   // Substituiu, em 20/11/2026, o "Diagnóstico de Mercado" com filtros laterais, baixa concorrência, histórico de
   // compras e prospecção em abas separadas: o dono achou confuso e pediu uma tela só, igual à do Siga.
 
-  function salvarFiltroDiagnostico(termo, uf, dias) {
-    try { localStorage.setItem("hc_mercado_pesquisa", JSON.stringify({ termo, uf, dias })); } catch (e) { /* segue sem lembrar */ }
+  // Guarda "ufs" (lista). Quem lê aceita também o formato antigo "uf" (uma sigla): normalizarUfs(x.ufs || x.uf).
+  function salvarFiltroDiagnostico(termo, ufs, dias) {
+    try { localStorage.setItem("hc_mercado_pesquisa", JSON.stringify({ termo, ufs, dias })); } catch (e) { /* segue sem lembrar */ }
   }
   function lerFiltroDiagnostico() {
     try { const b = localStorage.getItem("hc_mercado_pesquisa"); return b ? JSON.parse(b) : null; } catch (e) { return null; }
@@ -9004,8 +9031,9 @@
     }
     // Filtra UF no servidor em vez de no cliente: antes o pedido de "só AM" baixava até
     // "limite" linhas NACIONAIS pra só depois descartar quase tudo.
-    if (uf) {
-      query = query.eq("uf", uf);
+    const ufs = normalizarUfs(uf);
+    if (ufs.length) {
+      query = query.in("uf", ufs);
     }
     const termos = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
     if (termos.length > 0) {
@@ -9050,7 +9078,8 @@
         const limiteDataIso = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         query = query.gte("data_resultado", limiteDataIso);
       }
-      if (uf) query = query.eq("uf", uf);
+      const ufs = normalizarUfs(uf);
+      if (ufs.length) query = query.in("uf", ufs);
       const termos = (palavras || []).map(sanitizarParaIlike).filter(Boolean);
       if (termos.length > 0) query = query.or(termos.map((t) => `descricao_item.ilike.%${t}%`).join(","));
       const { data, error } = await query.order("data_resultado", { ascending: false, nullsFirst: false });
@@ -9069,7 +9098,8 @@
   async function consultarMarcasPorProdutoOficial(termo, uf) {
     try {
       const parametros = new URLSearchParams({ termo });
-      if (uf) parametros.set("uf", uf);
+      const ufs = normalizarUfs(uf);
+      if (ufs.length) parametros.set("uf", ufs.join(","));
       const resposta = await fetchComSessao(`/api/comprasgov-marcas-produto?${parametros}`);
       const dados = await resposta.json();
       if (!resposta.ok || !dados.ok) return { erro: true, itens: [] };
@@ -9112,7 +9142,7 @@
   // Abas com a chave Tabela/Gráfico.
   const MK_COM_GRAFICO = new Set(["catalogo", "estados", "orgaos", "empresas", "marcas"]);
   const MK_FILTRO_NOME = { marca: "marca", catalogo: "código", uf: "estado" };
-  let mkAtual = null; // { termo, uf, dias, vendas, avisos, filtro, aba, modo, pca, vivo }
+  let mkAtual = null; // { termo, ufs, dias, vendas, avisos, filtro, aba, modo, pca, vivo }
   const mkData = (d) => (/^\d{4}-\d{2}-\d{2}/.test(d || "") ? d.slice(0, 10).split("-").reverse().join("/") : "-");
   const mkMoeda = (v) => (v ? formatarValor(v) : "-");
   const mkLink = (url, texto = "ver") => (url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${texto}</a>` : "-");
@@ -9225,7 +9255,7 @@
           const nota = '<p class="dica-clique">O que os órgãos planejam comprar nos próximos 12 meses, segundo o Plano de Contratações Anual (PCA) que cada órgão publica no Portal Nacional de Contratações Públicas. A lista é atualizada todo dia.</p>';
           if (pca.estado === "carregando") return `${nota}<div class="carregando">Buscando o que os órgãos planejam comprar...</div>`;
           if (pca.estado === "erro") return `${nota}<div class="aviso">${escapeHtml(pca.erro || "Não foi possível consultar a contratação futura agora. Tente de novo em instantes.")}</div>`;
-          if (!pca.linhas.length) return `${nota}<p class="dica-clique">Nenhum item planejado com esse termo${a.uf ? ` em ${escapeHtml(a.uf)}` : ""} nos próximos 12 meses.</p>`;
+          if (!pca.linhas.length) return `${nota}<p class="dica-clique">Nenhum item planejado com esse termo${normalizarUfs(a.ufs || a.uf).length ? ` em ${escapeHtml(textoUfs(a.ufs || a.uf))}` : ""} nos próximos 12 meses.</p>`;
           return `${nota}${pca.aviso ? `<div class="aviso">${escapeHtml(pca.aviso)}</div>` : ""}${mkTabela(["Item planejado", "Órgão", "UF", "Data prevista", "Qtd.", "Valor estimado", "Fonte"],
             pca.linhas.map((l) => `<tr><td class="mk-desc">${escapeHtml(l.descricao || l.objeto || "-")}${l.catmat ? `<br><small>CATMAT/CATSER ${escapeHtml(l.catmat)}</small>` : ""}</td><td>${escapeHtml(l.orgao_nome || l.unidade_nome || "-")}</td><td>${escapeHtml(l.uf || "-")}</td><td class="num">${mkData(l.data_ref)}</td><td class="num">${mkQtd(l.quantidade)}</td><td class="num">${mkMoeda(l.valor_total)}</td><td>${mkLink(l.link)}</td></tr>`))}`;
         },
@@ -9265,7 +9295,8 @@
     const cat = vivo.catalogos[indice];
     try {
       const p = new URLSearchParams({ termo: atual.termo, codigoPdm: String(cat.codigo), produto: cat.descricao || "", pagina: String(pagina) });
-      if (atual.uf) p.set("uf", atual.uf);
+      const ufs = normalizarUfs(atual.ufs || atual.uf);
+      if (ufs.length) p.set("uf", ufs.join(","));
       const resposta = await fetchComSessao(`/api/comprasgov-marcas-produto?${p}`);
       const dados = await resposta.json().catch(() => ({}));
       if (!resposta.ok || !dados.ok) throw new Error(dados.erro || `A Pesquisa de Preços não respondeu (${resposta.status}).`);
@@ -9281,9 +9312,10 @@
     if (mkAtual === atual) renderPesquisaMercado(document.getElementById("mk-resultado"), atual);
   }
 
-  function renderPesquisaMercado(alvo, { termo, uf, dias, vendas, avisos }) {
+  function renderPesquisaMercado(alvo, { termo, ufs, uf, dias, vendas, avisos }) {
     const M = window.MercadoPesquisa;
-    const local = uf ? `em ${uf}` : "no Brasil";
+    // "uf" (uma sigla): resultado guardado antes da seleção de vários estados.
+    const local = normalizarUfs(ufs || uf).length ? `em ${textoUfs(ufs || uf)}` : "no Brasil";
     const cabecalho = `<p class="mk-recorte">Resultado para <strong>${escapeHtml(termo)}</strong> ${escapeHtml(local)}, últimos ${escapeHtml(String(dias))} dias.</p>${avisos.map((a) => `<div class="aviso">${escapeHtml(a)}</div>`).join("")}`;
     if (!vendas.length) {
       alvo.innerHTML = `${cabecalho}<div class="estado-vazio"><p class="estado-vazio-titulo">Nenhuma compra encontrada</p><p>Tente uma palavra mais curta (ex.: "papel" em vez de "papel sulfite A4 75g"), outro estado ou um período maior.</p></div><div id="mk-angulos-caixa"><div id="mk-mais" hidden></div><div id="mk-angulos" hidden></div><div id="mk-aba-conteudo"></div></div>`;
@@ -9311,7 +9343,8 @@
   async function mkCarregarContratacaoFutura(atual) {
     const pedir = async (palavras) => {
       const p = new URLSearchParams({ tipo: "pca", palavras, dias: "365" });
-      if (atual.uf) p.set("uf", atual.uf);
+      const ufs = normalizarUfs(atual.ufs || atual.uf);
+      if (ufs.length) p.set("uf", ufs.join(","));
       const resposta = await fetchComSessao(`/api/prospeccao?${p}`);
       const dados = await resposta.json().catch(() => ({}));
       // Erro do servidor fala de "prospecção" (outra tela): aqui o aviso é o desta aba.
@@ -9348,7 +9381,7 @@
   // Volta para a Inteligência de Mercado (24/11, dono): campos, resultado, aba e filtro da última pesquisa desta aba
   // aparecem na hora, sem consultar de novo; passou de 15 min, confere em segundo plano sem apagar a tela.
   function mkGuardar() {
-    const campos = { termo: document.getElementById("mk-termo").value, uf: document.getElementById("mk-uf").value, dias: document.getElementById("mk-dias").value };
+    const campos = { termo: document.getElementById("mk-termo").value, ufs: ufsDoSelect(document.getElementById("mk-uf")), dias: document.getElementById("mk-dias").value };
     const subaba = document.querySelector("#dg-subabas .btn-subaba.ativo")?.dataset.subaba || "";
     const resultado = mkAtual ? { ...mkAtual, vivo: mkAtual.vivo ? { ...mkAtual.vivo, carregando: false } : null } : null;
     if (resultado || campos.termo) { window.EstadoTela?.guardar("mercado", { campos, subaba, resultado }); window.EstadoTela?.guardarDados("mercado", { campos, subaba, resultado }); }
@@ -9356,7 +9389,9 @@
 
   async function pesquisarMercado({ silencioso = false } = {}) {
     const termo = document.getElementById("mk-termo").value.trim();
-    const uf = document.getElementById("mk-uf").value.trim().toUpperCase();
+    // As 27 marcadas = Brasil inteiro: segue como "nenhuma", para as rotas não consultarem estado por estado.
+    const marcadas = ufsDoSelect(document.getElementById("mk-uf"));
+    const ufs = marcadas.length === SIGLAS_UF_VALIDAS.size ? [] : marcadas;
     const dias = parseInt(document.getElementById("mk-dias").value, 10) || 365;
     const alvo = document.getElementById("mk-resultado");
     const btn = document.getElementById("mk-buscar");
@@ -9365,7 +9400,7 @@
       return;
     }
     dgJaBuscado = true;
-    salvarFiltroDiagnostico(termo, uf, dias);
+    salvarFiltroDiagnostico(termo, ufs, dias);
     const seq = ++mkBuscaSeq;
     btn.disabled = true;
     if (!silencioso) alvo.innerHTML = '<div class="carregando">Pesquisando contratos e preços pagos pelos órgãos...</div>';
@@ -9374,11 +9409,11 @@
       const falha = { registros: [], erro: true };
       // Ao vivo (Compras.gov) em paralelo, mas sem segurar a tela: o que já está no nosso banco aparece primeiro
       // e os preços ao vivo entram quando chegarem (antes, tudo esperava a fonte mais lenta, até 20 s).
-      const aoVivoPromessa = comPrazoMercado(consultarMarcasPorProdutoOficial(palavras[0], uf), 20000, { erro: true, itens: [] });
+      const aoVivoPromessa = comPrazoMercado(consultarMarcasPorProdutoOficial(palavras[0], ufs), 20000, { erro: true, itens: [] });
       const [contratos, homologados, atas] = await Promise.all([
-        comPrazoMercado(consultarContratosSupabase({ palavras, dias, uf: uf || null }), 15000, { ...falha, truncado: false }),
-        comPrazoMercado(consultarResultadosHomologadosComprasGov({ palavras, dias, uf: uf || null }), 10000, falha),
-        comPrazoMercado(carregarMercadoSegmentos(palavras, uf || null), 15000, null),
+        comPrazoMercado(consultarContratosSupabase({ palavras, dias, uf: ufs }), 15000, { ...falha, truncado: false }),
+        comPrazoMercado(consultarResultadosHomologadosComprasGov({ palavras, dias, uf: ufs }), 10000, falha),
+        comPrazoMercado(carregarMercadoSegmentos(palavras, ufs), 15000, null),
       ]);
       if (seq !== mkBuscaSeq) return; // uma busca mais nova já está na tela
       const M = window.MercadoPesquisa;
@@ -9407,7 +9442,7 @@
         return { vendas, avisos, vivo };
       };
       // silencioso (conferência de um resultado guardado e velho): a tela atual fica até tudo chegar, com o mesmo filtro.
-      const novo = { termo, uf, dias, ...montarResultado(null), filtro: silencioso && mkAtual ? mkAtual.filtro : null, aba: mkAtual && MK_ABAS.some(([id]) => id === mkAtual.aba) ? mkAtual.aba : "correspondencias",
+      const novo = { termo, ufs, dias, ...montarResultado(null), filtro: silencioso && mkAtual ? mkAtual.filtro : null, aba: mkAtual && MK_ABAS.some(([id]) => id === mkAtual.aba) ? mkAtual.aba : "correspondencias",
         modo: (mkAtual && mkAtual.modo) || "tabela", pca: null };
       const atual = silencioso ? novo : (mkAtual = novo);
       // Nada guardado: em vez de "Nenhuma compra" provisório, segue o carregando até o ao vivo responder.
@@ -9610,9 +9645,9 @@
   }
 
   let cvBuscaSeq = 0;
-  function recortarConvenios(dados, uf, municipioFiltro, palavras) {
+  function recortarConvenios(dados, ufs, municipioFiltro, palavras) {
     let registros = dados.registros || [];
-    if (uf) registros = registros.filter((r) => siglaUf(r.uf) === uf);
+    registros = registros.filter((r) => ufEstaSelecionada(siglaUf(r.uf), ufs));
     if (municipioFiltro) {
       const mf = municipioFiltro.toLowerCase();
       registros = registros.filter((r) => (r.municipio || "").toLowerCase().includes(mf));
@@ -9622,14 +9657,14 @@
     }
     return [...registros].sort((a, b) => (b.dataPublicacao || "").localeCompare(a.dataPublicacao || ""));
   }
-  function renderizarConvenios(dados, uf, municipioFiltro, palavras) {
+  function renderizarConvenios(dados, ufs, municipioFiltro, palavras) {
     const alvo = document.getElementById("cv-resultado");
     if (!dados) {
       alvo.innerHTML = '<div class="aviso">A lista de convênios ainda não está disponível. Ela é atualizada todo dia; volte em breve.</div>';
       return;
     }
 
-    const registros = recortarConvenios(dados, uf, municipioFiltro, palavras);
+    const registros = recortarConvenios(dados, ufs, municipioFiltro, palavras);
 
     let html = `<div class="aviso" style="border-color:var(--aviso-neutro-borda);color:var(--aviso-neutro-texto);">Lista atualizada em ${escapeHtml(new Date(dados.atualizadoEm).toLocaleString("pt-BR"))} · convênios publicados de ${escapeHtml(dados.dataInicial || "-")} a ${escapeHtml(dados.dataFinal || "-")}.</div>`;
 
@@ -9693,32 +9728,33 @@
     });
   }
 
-  function salvarFiltroConvenios(uf, municipio, palavrasRaw) {
-    try { localStorage.setItem("hc_convenios_filtro", JSON.stringify({ uf, municipio, palavrasRaw })); } catch (e) {}
+  // Guarda "ufs" (lista); a restauração aceita também o formato antigo "uf" (uma sigla).
+  function salvarFiltroConvenios(ufs, municipio, palavrasRaw) {
+    try { localStorage.setItem("hc_convenios_filtro", JSON.stringify({ ufs, municipio, palavrasRaw })); } catch (e) {}
   }
   function lerFiltroConvenios() {
     try { const b = localStorage.getItem("hc_convenios_filtro"); return b ? JSON.parse(b) : null; } catch (e) { return null; }
   }
 
   async function executarBuscaConvenios() {
-    const uf = document.getElementById("cv-uf").value.trim().toUpperCase();
+    const ufs = ufsDoSelect(document.getElementById("cv-uf"));
     const municipioFiltro = document.getElementById("cv-municipio").value.trim();
     const palavrasRaw = document.getElementById("cv-palavras").value.trim();
     const palavras = palavrasRaw ? palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean) : [];
-    salvarFiltroConvenios(uf, document.getElementById("cv-municipio").value, palavrasRaw);
+    salvarFiltroConvenios(ufs, document.getElementById("cv-municipio").value, palavrasRaw);
 
     // O recorte do último filtro fica guardado (estado-tela.js, por conta + empresa + filtro): abre na hora em outra
     // carga de página e a lista do robô só é baixada de novo depois de 15 min, sem "Carregando" por cima.
     const E = window.EstadoTela;
-    const nome = "convenios:" + JSON.stringify([uf, municipioFiltro.toLowerCase(), palavras]);
+    const nome = "convenios:" + JSON.stringify([[...ufs].sort().join(","), municipioFiltro.toLowerCase(), palavras]);
     const vez = ++cvBuscaSeq;
     // Recebe o recorte já filtrado; filtrar de novo com o mesmo filtro dá a mesma lista.
-    const mostrar = (dados) => { if (vez === cvBuscaSeq) renderizarConvenios(dados, uf, municipioFiltro, palavras); };
+    const mostrar = (dados) => { if (vez === cvBuscaSeq) renderizarConvenios(dados, ufs, municipioFiltro, palavras); };
     const buscar = async () => {
       if (cacheConvenios === null) cacheConvenios = (await carregarBlobSupabase("convenios")) || false;
       if (!cacheConvenios) return undefined;
       const { atualizadoEm, dataInicial, dataFinal } = cacheConvenios;
-      return { atualizadoEm, dataInicial, dataFinal, registros: recortarConvenios(cacheConvenios, uf, municipioFiltro, palavras) };
+      return { atualizadoEm, dataInicial, dataFinal, registros: recortarConvenios(cacheConvenios, ufs, municipioFiltro, palavras) };
     };
     if (cacheConvenios === null && !E?.lerDados(nome)) document.getElementById("cv-resultado").innerHTML = '<div class="carregando">Carregando convênios...</div>';
     let dados;
@@ -9861,7 +9897,7 @@
     const g = guardado && guardado.dado;
     if (g && g.campos) {
       document.getElementById("mk-termo").value = g.campos.termo || "";
-      document.getElementById("mk-uf").value = g.campos.uf || "";
+      definirUfsNoSelect(document.getElementById("mk-uf"), g.campos.ufs || g.campos.uf);
       if (g.campos.dias) document.getElementById("mk-dias").value = g.campos.dias;
       if (g.subaba && g.subaba !== "pesquisa") document.querySelector(`#dg-subabas [data-subaba="${g.subaba}"]`)?.click();
       if (!g.resultado || !Array.isArray(g.resultado.vendas)) { dgJaBuscado = !!g.campos.termo; return; }
@@ -9871,10 +9907,10 @@
       if (!mkAtual.pca || mkAtual.pca.estado === "carregando") mkCarregarContratacaoFutura(mkAtual);
       // Velho: confere de novo com o que estava pesquisado (não com o que foi digitado depois sem buscar).
       if (guardado.velho) {
-        document.getElementById("mk-termo").value = mkAtual.termo; document.getElementById("mk-uf").value = mkAtual.uf || "";
+        document.getElementById("mk-termo").value = mkAtual.termo; definirUfsNoSelect(document.getElementById("mk-uf"), mkAtual.ufs || mkAtual.uf);
         document.getElementById("mk-dias").value = String(mkAtual.dias);
         void pesquisarMercado({ silencioso: true }).then(() => {
-          document.getElementById("mk-termo").value = g.campos.termo || ""; document.getElementById("mk-uf").value = g.campos.uf || "";
+          document.getElementById("mk-termo").value = g.campos.termo || ""; definirUfsNoSelect(document.getElementById("mk-uf"), g.campos.ufs || g.campos.uf);
           if (g.campos.dias) document.getElementById("mk-dias").value = g.campos.dias;
         });
       }
@@ -9883,7 +9919,7 @@
     const filtro = lerFiltroDiagnostico();
     if (!filtro || !filtro.termo) return;
     document.getElementById("mk-termo").value = filtro.termo;
-    document.getElementById("mk-uf").value = filtro.uf || "";
+    definirUfsNoSelect(document.getElementById("mk-uf"), filtro.ufs || filtro.uf);
     if (filtro.dias) document.getElementById("mk-dias").value = filtro.dias;
     pesquisarMercado();
   }
@@ -9906,7 +9942,7 @@
     definicoes.forEach(({ seletor, temFiltro }) => {
       const campo = document.getElementById(seletor);
       if (campo && !temFiltro() && !campo.value) campo.value = uf;
-      // O campo múltiplo (op-uf) mostra o resumo, não o select nativo: sem isso o filtro valia sem aparecer.
+      // O campo múltiplo mostra o resumo, não o select nativo: sem isso o filtro valia sem aparecer.
       if (campo && campo.multiple) atualizarSeletorUfs(campo);
     });
   }
@@ -9946,12 +9982,12 @@
     conveniosFiltroRestaurado = true;
     const filtro = lerFiltroConvenios();
     if (!filtro) return;
-    document.getElementById("cv-uf").value = filtro.uf || "";
+    definirUfsNoSelect(document.getElementById("cv-uf"), filtro.ufs || filtro.uf);
     document.getElementById("cv-palavras").value = filtro.palavrasRaw || "";
     if (filtro.municipio) {
       try {
         const municipios = await carregarTodosMunicipios();
-        renderOpcoesMunicipio(document.getElementById("cv-municipio"), (filtro.uf || "").toUpperCase(), municipios);
+        renderOpcoesMunicipio(document.getElementById("cv-municipio"), filtro.ufs || filtro.uf, municipios);
         document.getElementById("cv-municipio").value = filtro.municipio;
       } catch (e) { /* segue sem restaurar o município */ }
     }

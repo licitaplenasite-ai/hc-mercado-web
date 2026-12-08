@@ -83,7 +83,7 @@
 .fo-erro:empty{display:none}
 .fo-acoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .fo-carregando{color:var(--text-secondary);padding:24px;text-align:center}
-.fo-busca{display:grid;grid-template-columns:1fr 130px auto;gap:12px;align-items:end}
+.fo-busca{display:grid;grid-template-columns:1fr 170px auto;gap:12px;align-items:end}
 /* Autocompletar da busca de órgãos (24/11): lista sob o campo, item escolhido pelas setas com fundo e borda (não só cor). */
 .fo-busca-campo{position:relative;min-width:0}
 .fo-sugestoes{position:absolute;z-index:20;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--surface-default);border:1px solid var(--border-strong);border-radius:var(--radius-card);box-shadow:0 8px 24px rgba(0,0,0,.14);max-height:min(420px,60vh);overflow:auto}

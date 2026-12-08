@@ -12,6 +12,7 @@
 //                                termo como nome do produto vem primeiro) e uma amostra de compras de cada um;
 //   ?termo=notebook&codigoPdm=8435&pagina=2 -> 200 compras de um só produto (1 subrequisição), para a tela paginar;
 //   ?termo=caneta&codigoItem=622254         -> 200 compras de um item CATMAT exato (o catalogoCodigoItem do PNCP), 1 subrequisição.
+// Em qualquer uma, ?uf=AM ou ?uf=AM,PA (vários estados; sem uf = Brasil todo). Ver MAX_UFS.
 
 const { cabecalhosPadrao, exigirAprovadoComLimite, SUPABASE_URL, SUPABASE_ANON_KEY } = require("./_auth");
 const { comCache, cabecalhosDoCache } = require("./_cache_publico");
@@ -27,6 +28,41 @@ const MAX_PAGINA = 100;
 const MAX_LINHAS = 200;
 // A fonte muda no máximo uma vez por dia; 10 min no navegador/CDN poupam a API pública em buscas repetidas.
 const CACHE = "public, max-age=600";
+// Vários estados (07/12, dono: "todo filtro de estado aceita marcar vários"): a fonte só aceita um "estado" por consulta,
+// então até MAX_UFS estados vão um por consulta e as respostas são somadas. O orçamento não muda: as MAX_PDMS consultas
+// e as MAX_LINHAS linhas são divididas entre os estados (4 estados = 3 produtos consultados, os demais voltam como
+// "pendente" e a tela carrega ao clicar). Acima de MAX_UFS, consulta o Brasil todo e filtra as compras pela UF aqui
+// (ufsFiltradasNaAmostra: os totais são do país e a amostra do estado pode vir curta).
+const MAX_UFS = 4;
+const TODAS_AS_UFS = 27;
+
+// "AM,pa, AM" -> ["AM", "PA"] (ordenada, sem repetição: a mesma seleção em outra ordem usa a mesma chave de cache).
+// Vazio ou os 27 estados = Brasil todo ([]). Sigla fora do formato -> null (pedido inválido).
+function lerUfs(valor) {
+  const siglas = String(valor ?? "").slice(0, 200).split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  if (!siglas.every((s) => /^[A-Z]{2}$/.test(s))) return null;
+  const ufs = [...new Set(siglas)].sort();
+  return ufs.length >= TODAS_AS_UFS ? [] : ufs;
+}
+// Lista de estados do pedido -> o que vai à fonte (um "estado" por consulta; "" = Brasil) e o filtro feito aqui.
+function planoDeUfs(uf) {
+  const ufs = String(uf || "").split(",").filter(Boolean);
+  const filtrarAqui = ufs.length > MAX_UFS;
+  return { naFonte: filtrarAqui || !ufs.length ? [""] : ufs, filtrarAqui, daUf: (i) => !filtrarAqui || ufs.includes(i.uf) };
+}
+// Respostas do mesmo produto, uma por estado: o total é a soma (cada compra é de um estado só), as páginas são as do
+// estado com mais páginas (a página N é pedida a todos) e as compras ficam juntas, da mais recente para a mais antiga.
+// Média, mediana e mínimo não vêm prontos da fonte: a tela calcula sobre as compras, então juntar a lista basta.
+function juntarPorUf(respostas) {
+  const totais = respostas.map((r) => r.pdm.total);
+  const paginas = respostas.map((r) => r.paginas).filter(Number.isSafeInteger);
+  return {
+    // Um estado sem total informado deixa a soma desconhecida (null), nunca um número menor que o real.
+    pdm: { ...respostas[0].pdm, total: totais.every(Number.isSafeInteger) ? totais.reduce((a, b) => a + b, 0) : null },
+    paginas: paginas.length ? Math.max(...paginas) : null,
+    itens: respostas.flatMap((r) => r.itens).sort(porData),
+  };
+}
 
 function textoSeguro(valor, limite = 100) {
   return String(valor || "").trim().replace(/\s+/g, " ").slice(0, limite);
@@ -323,6 +359,7 @@ async function catalogoPorPartes(termo, signal) {
 
 // Busca por termo (sem produto escolhido): catálogo + 1 página de cada produto. Devolve o corpo JSON e se é parcial.
 async function buscarPorTermo(termo, uf, atributos, signal, prazoParcialMs = PRAZO_PARCIAL_MS) {
+  const { naFonte, filtrarAqui, daUf } = planoDeUfs(uf);
   const { busca, traducao } = buscaDoCatalogo(termo);
   const catalogo = await buscarJson(`${CATALOGO_URL}?${new URLSearchParams({ palavra: busca })}`, signal);
   let pdms = selecionarPdms(catalogo, busca === termo ? termo : busca);
@@ -335,20 +372,28 @@ async function buscarPorTermo(termo, uf, atributos, signal, prazoParcialMs = PRA
   const sugestoes = traducao ? traducao.sugestoes : [];
   const extras = { ...(buscaUsada ? { buscaCatalogo: buscaUsada } : {}), ...(sugestoes.length ? { sugestoes } : {}) };
   if (!pdms.length) return { corpo: JSON.stringify({ ok: true, itens: [], catalogos: [], atributos, ...extras }), parcial: false };
-  const tamanhoPagina = Math.max(10, Math.floor(MAX_LINHAS / pdms.length));
-  const consultas = await consultarComPrazo(pdms.map((pdm) => paginaDoPdm(pdm, { tamanhoPagina, uf, signal })), prazoParcialMs);
-  const grupos = consultas.filter((consulta) => consulta.status === "fulfilled").map((consulta) => consulta.value);
+  // Com vários estados, só os primeiros produtos (os mais prováveis) são consultados: produtos x estados <= MAX_PDMS.
+  const consultados = pdms.slice(0, Math.max(1, Math.floor(MAX_PDMS / naFonte.length)));
+  const tamanhoPagina = Math.max(10, Math.floor(MAX_LINHAS / (consultados.length * naFonte.length)));
+  const consultas = await consultarComPrazo(consultados.flatMap((pdm) => naFonte.map((estado) => paginaDoPdm(pdm, { tamanhoPagina, uf: estado, signal }))), prazoParcialMs);
+  // consultas vem na ordem produto x estado: cada produto fica com as respostas dos seus estados.
+  const porPdm = consultados.map((pdm, k) => ({ pdm, respostas: consultas.slice(k * naFonte.length, (k + 1) * naFonte.length) }));
+  // Produto com algum estado sem resposta: o total fica desconhecido (null), nunca a soma só dos que responderam.
+  const grupos = porPdm.map(({ respostas }) => ({ todas: respostas.length, prontas: respostas.filter((c) => c.status === "fulfilled").map((c) => c.value) }))
+    .filter((g) => g.prontas.length).map((g) => { const j = juntarPorUf(g.prontas); return g.prontas.length < g.todas ? { ...j, pdm: { ...j.pdm, total: null } } : j; });
   // Pendente entra no catálogo sem total (vai para o fim da sua faixa); a tela pagina ele ao ser escolhido.
-  const pendentes = pdms.filter((_, k) => consultas[k].status === "pendente").map((pdm) => ({ ...pdm, total: null }));
+  // Também os produtos que ficaram fora do orçamento de consultas por causa dos estados.
+  const pendentes = [...porPdm.filter(({ respostas }) => respostas.every((c) => c.status !== "fulfilled") && respostas.some((c) => c.status === "pendente")).map((x) => x.pdm),
+    ...pdms.slice(consultados.length)].map((pdm) => ({ ...pdm, total: null }));
   // O total de compras de cada PDM vem de graça na mesma resposta: decide qual produto aparece primeiro.
   const ordem = ordenarPorVolume([...grupos.map((g) => g.pdm), ...pendentes]).map((p, k) => ({ ...p, ordem: k }));
   const posicao = new Map(ordem.map((p) => [p.codigo, p.ordem]));
   grupos.sort((a, b) => posicao.get(a.pdm.codigo) - posicao.get(b.pdm.codigo));
-  const itens = marcarEspecificacao(grupos.flatMap((grupo) => grupo.itens.map((i) => ({ ...i, ordemCatalogo: posicao.get(grupo.pdm.codigo) })).sort(porData)).slice(0, MAX_LINHAS), termo);
+  const itens = marcarEspecificacao(grupos.flatMap((grupo) => grupo.itens.filter(daUf).map((i) => ({ ...i, ordemCatalogo: posicao.get(grupo.pdm.codigo) })).sort(porData)).slice(0, MAX_LINHAS), termo);
   const falhas = consultas.filter((c) => c.status !== "fulfilled").length;
   const bloqueios = consultas.filter((c) => c.status === "rejected" && c.reason?.status === 429);
   return {
-    corpo: JSON.stringify({ ok: true, fonte: "Catálogo e Pesquisa de Preços do Compras.gov", catalogos: ordem.filter((p) => p.total !== 0), atributos, itens, consultasComFalha: falhas, ...extras }),
+    corpo: JSON.stringify({ ok: true, fonte: "Catálogo e Pesquisa de Preços do Compras.gov", catalogos: ordem.filter((p) => p.total !== 0), atributos, itens, consultasComFalha: falhas, ...(filtrarAqui ? { ufsFiltradasNaAmostra: true } : {}), ...extras }),
     parcial: falhas > 0,
     esperarS: bloqueios.length ? Math.max(10, ...bloqueios.map((c) => c.reason.esperarS || 0)) : null,
   };
@@ -372,8 +417,17 @@ async function montarCorpo(p, { signal, prazoParcialMs = PRAZO_PARCIAL_MS } = {}
     // Paginação de um produto já escolhido (ou item CATMAT exato): o nome vem do parâmetro da tela.
     const pdm = p.codigoItem !== null ? { codigo: p.codigoItem, tipo: "codigoItemCatalogo", descricao: p.produto || p.termo, ordem: 0 }
       : { codigo: p.codigoPdm, descricao: p.produto || "Produto do catálogo", ordem: 0 };
-    const r = await paginaDoPdm(pdm, { pagina: p.pagina, tamanhoPagina: LINHAS_POR_PAGINA, uf: p.uf, signal });
-    return { corpo: JSON.stringify({ ok: true, fonte: "Pesquisa de Preços do Compras.gov", catalogo: r.pdm, pagina: p.pagina, paginas: r.paginas, atributos, itens: marcarEspecificacao(r.itens.sort(porData), p.termo) }), parcial: false };
+    // Vários estados: a mesma página de cada um, com as 200 linhas divididas entre eles. A página N é pedida a todos,
+    // inclusive ao estado que já acabou (tem menos páginas): a falha de um não derruba a página se outro respondeu.
+    // shortcut: falha real de um estado também some em silêncio aqui; tratar à parte se a fonte passar a falhar por UF.
+    const { naFonte, filtrarAqui, daUf } = planoDeUfs(p.uf);
+    const tamanhoPagina = Math.max(10, Math.floor(LINHAS_POR_PAGINA / naFonte.length));
+    const respostas = await Promise.allSettled(naFonte.map((estado) => paginaDoPdm(pdm, { pagina: p.pagina, tamanhoPagina, uf: estado, signal })));
+    const prontas = respostas.filter((c) => c.status === "fulfilled").map((c) => c.value);
+    if (!prontas.length) throw respostas[0].reason;
+    const r = juntarPorUf(prontas);
+    return { corpo: JSON.stringify({ ok: true, fonte: "Pesquisa de Preços do Compras.gov", catalogo: r.pdm, pagina: p.pagina, paginas: r.paginas, atributos,
+      ...(filtrarAqui ? { ufsFiltradasNaAmostra: true } : {}), itens: marcarEspecificacao(r.itens.filter(daUf), p.termo) }), parcial: false };
   }
   return buscarPorTermo(p.termo, p.uf, atributos, signal, prazoParcialMs);
 }
@@ -462,7 +516,7 @@ async function lerResultadosPncp(busca, uf, event) {
   if (!padrao || !auth) return [];
   const q = new URLSearchParams({ select: "id_compra_item,descricao_item,uf,data_resultado,item:dado->item,resultado:dado->resultado,fornecedor:dado->fornecedor,compra:dado->compra",
     descricao_item: `ilike.${padrao}`, order: "data_resultado.desc.nullslast", limit: String(LIMITE_PNCP) });
-  if (uf) q.set("uf", `eq.${uf}`);
+  if (uf) q.set("uf", `in.(${uf})`); // uf já validada: siglas de 2 letras separadas por vírgula
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/comprasgov_resultados?${q}`, {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: auth, Accept: "application/json" }, signal: globalThis.AbortSignal.timeout(3000),
@@ -505,11 +559,13 @@ exports.handler = async (event) => {
   const headers = cabecalhosPadrao(event);
   const q = event.queryStringParameters || {};
   const termo = textoSeguro(q.termo, 100);
-  const uf = textoSeguro(q.uf, 2).toUpperCase();
+  // Lista ordenada e sem repetição, unida por vírgula: um estado só mantém a chave de cache que o robô já grava.
+  const ufs = lerUfs(q.uf);
+  const uf = (ufs || []).join(",");
   const codigoPdm = q.codigoPdm === undefined ? null : Number(q.codigoPdm);
   const codigoItem = q.codigoItem === undefined ? null : Number(q.codigoItem);
   const pagina = q.pagina === undefined ? 1 : Number(q.pagina);
-  const valido = termo.length >= 2 && (!uf || /^[A-Z]{2}$/.test(uf)) && (codigoPdm === null || (Number.isSafeInteger(codigoPdm) && codigoPdm > 0))
+  const valido = termo.length >= 2 && ufs !== null && (codigoPdm === null || (Number.isSafeInteger(codigoPdm) && codigoPdm > 0))
     && (codigoItem === null || (Number.isSafeInteger(codigoItem) && codigoItem > 0)) && Number.isSafeInteger(pagina) && pagina >= 1 && pagina <= MAX_PAGINA;
   const consulta = { termo, uf, codigoPdm, codigoItem, pagina, produto: textoSeguro(q.produto, 120) };
   // Chave só com o que a tela pediu (dado público): o mesmo termo de outro cliente reaproveita a resposta.
@@ -521,7 +577,7 @@ exports.handler = async (event) => {
   const limite = await exigirAprovadoComLimite(event, "comprasgov-marcas-produto");
   if (!limite.ok) return { statusCode: limite.status, headers, body: JSON.stringify({ erro: limite.erro }) };
   if (termo.length < 2) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "Informe ao menos 2 caracteres do produto." }) };
-  if (uf && !/^[A-Z]{2}$/.test(uf)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "UF inválida." }) };
+  if (ufs === null) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "UF inválida. Use a sigla de cada estado separada por vírgula (ex.: AM,PA)." }) };
   if (codigoPdm !== null && !(Number.isSafeInteger(codigoPdm) && codigoPdm > 0)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "Produto do catálogo inválido." }) };
   if (codigoItem !== null && !(Number.isSafeInteger(codigoItem) && codigoItem > 0)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "Código CATMAT inválido." }) };
   if (!(Number.isSafeInteger(pagina) && pagina >= 1 && pagina <= MAX_PAGINA)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, erro: "Página inválida." }) };
@@ -578,3 +634,6 @@ module.exports.complementarComPncp = complementarComPncp;
 module.exports.normalizarPncp = normalizarPncp;
 module.exports.padraoDescricao = padraoDescricao;
 module.exports.linkPncp = linkPncp;
+module.exports.lerUfs = lerUfs;
+module.exports.juntarPorUf = juntarPorUf;
+module.exports.MAX_UFS = MAX_UFS;

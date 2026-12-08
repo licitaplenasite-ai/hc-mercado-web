@@ -6,7 +6,7 @@
   /* ---- Topo: marca livre + "Painel Admin" ---- */
   #painel > header {
     position: sticky; top: 0; z-index: 50; padding: 12px 32px;
-    background-color: color-mix(in srgb, var(--surface-default) 90%, transparent); -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px);
+    background-color: color-mix(in srgb, var(--surface-default) 96%, transparent); /* sem backdrop-filter: travava a rolagem */
     background-image: var(--grad-linha); background-size: 100% 3px; background-repeat: no-repeat; background-position: top left;
   }
   #painel > header .titulo { gap: 10px; }

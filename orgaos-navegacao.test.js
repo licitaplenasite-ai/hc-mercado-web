@@ -54,3 +54,18 @@ test("navegação de órgãos: órgãos com que a organização já disputou, pe
   ], "empate em disputas: ordem alfabética");
   assert.deepEqual(N.orgaosDisputados(undefined, normalizarNome), []);
 });
+
+test("filtro de estado aceita várias UFs: URL, RPC, título e cidade só com 1 UF", () => {
+  assert.deepEqual(N.normalizarUfs("am, PA,am,XX"), ["AM", "PA"]);
+  assert.deepEqual(N.normalizarUfs(["rr", "AM"]), ["RR", "AM"]);
+  assert.deepEqual(N.normalizarUfs(""), []);
+  assert.deepEqual(N.normalizarUfs(Object.keys(N.UF_NOME)), [], "as 27 = todas");
+  const f = N.normalizarFiltros({ uf: "am,pa", municipio: "Manaus" });
+  assert.equal(f.uf, "AM,PA");
+  assert.equal(f.municipio, "", "cidade não vale com mais de 1 UF");
+  assert.equal(N.parametrosRpc(f).p_uf, "AM,PA");
+  assert.equal(N.urlDosFiltros(f), "?uf=AM%2CPA");
+  assert.deepEqual(N.filtrosDaUrl(N.urlDosFiltros(f)), f);
+  assert.equal(N.tituloLista(7, f), "7 órgãos em AM, PA");
+  assert.equal(N.normalizarFiltros({ uf: ["AM"], municipio: "Manaus" }).municipio, "Manaus");
+});

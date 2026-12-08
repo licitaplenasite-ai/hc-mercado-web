@@ -17,7 +17,20 @@
   const opcoes = (lista) => lista.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   $("op-portal").insertAdjacentHTML("beforeend", opcoes(BX.PORTAIS));
   $("op-orgaos-portal").insertAdjacentHTML("beforeend", opcoes(BX.PORTAIS));
-  $("op-orgaos-uf").insertAdjacentHTML("beforeend", opcoes(UFS));
+  // Órgãos compradores: vários estados de uma vez (07/12). O <select> do painel é simples; aqui vira o menu de caixas do
+  // painel (criarSeletorUfs). Se o painel já entregar o campo pronto (popularSelectsUf), nada é refeito.
+  const campoUfOrgaos = $("op-orgaos-uf");
+  if (campoUfOrgaos.options.length <= 1) campoUfOrgaos.insertAdjacentHTML("beforeend", opcoes(UFS));
+  if (typeof window.criarSeletorUfs === "function" && !campoUfOrgaos._seletorUfs) {
+    campoUfOrgaos.multiple = true;
+    if (campoUfOrgaos.options[0] && !campoUfOrgaos.options[0].value) campoUfOrgaos.remove(0); // "Escolha": no menu, nenhum marcado já diz isso
+    for (const o of campoUfOrgaos.options) o.selected = false;
+    campoUfOrgaos.classList.add("select-uf-multiplo");
+    window.criarSeletorUfs(campoUfOrgaos);
+  }
+  // Cada estado custa até 5 leituras de 1.000 licitações: com todos os estados seriam dezenas de milhares de linhas no
+  // navegador. shortcut: até 5 estados por vez; para "todos", trocar por uma contagem agrupada no banco.
+  const MAX_UFS_ORGAOS = 5;
 
   // --- Sugestão de palavras enquanto digita ---
   const caixaSug = $("op-sugestoes"), campoPalavras = $("op-palavras");
@@ -136,27 +149,34 @@
   let capagBase = null;
   $("op-orgaos-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const uf = $("op-orgaos-uf").value, portal = $("op-orgaos-portal").value, texto = BX.norm($("op-orgaos-texto").value);
+    const ufs = [...campoUfOrgaos.options].filter((o) => o.selected && o.value).map((o) => o.value), portal = $("op-orgaos-portal").value, texto = BX.norm($("op-orgaos-texto").value);
     const status = $("op-orgaos-status"), alvo = $("op-orgaos-resultado");
-    if (!uf) { status.textContent = "Escolha um estado."; return; }
+    if (!ufs.length) { status.textContent = "Marque ao menos um estado."; return; }
+    if (ufs.length > MAX_UFS_ORGAOS) { status.textContent = `Marque até ${MAX_UFS_ORGAOS} estados por vez (você marcou ${ufs.length}).`; return; }
     status.textContent = "Carregando órgãos...";
     try {
       const cliente = await sb();
-      const linhas = [];
-      // shortcut: até 5.000 licitações abertas por UF (5 páginas de 1.000); subir se algum estado passar disso.
-      for (let i = 0; i < 5000; i += 1000) {
-        const { data, error } = await cliente.from("oportunidades_abertas")
-          .select("uf, orgao:dado->>orgao, municipio:dado->>municipio, codigoUnidade:dado->>codigoUnidade, usuarioNome:dado->>usuarioNome, esferaId:dado->>esferaId")
-          .eq("uf", uf).order("chave").range(i, i + 999);
-        if (error) throw error;
-        linhas.push(...(data || []));
-        if (!data || data.length < 1000) break;
-      }
+      // Uma leitura por estado, em paralelo (no máximo MAX_UFS_ORGAOS): o teto de linhas vale para cada estado, e um
+      // estado grande não tira os outros da lista (com .in("uf", ...) numa leitura só, o teto cortaria pelo total).
+      const lerEstado = async (uf) => {
+        const doEstado = [];
+        // shortcut: até 5.000 licitações abertas por UF (5 páginas de 1.000); subir se algum estado passar disso.
+        for (let i = 0; i < 5000; i += 1000) {
+          const { data, error } = await cliente.from("oportunidades_abertas")
+            .select("uf, orgao:dado->>orgao, municipio:dado->>municipio, codigoUnidade:dado->>codigoUnidade, usuarioNome:dado->>usuarioNome, esferaId:dado->>esferaId")
+            .eq("uf", uf).order("chave").range(i, i + 999);
+          if (error) throw error;
+          doEstado.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        return doEstado;
+      };
+      const linhas = (await Promise.all(ufs.map(lerEstado))).flat();
       capagBase = capagBase || await fetch("data/capag-municipios.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
       const capag = (g) => (window.Capag ? window.Capag.consultarCapag(capagBase, { orgao: g.orgao, municipio: g.municipio, uf: g.uf, esferaId: g.esferaId }) : null);
       const orgaos = BX.agruparOrgaos(linhas, capag)
         .filter((g) => (!portal || g.portais.includes(portal)) && (!texto || BX.norm(g.orgao).includes(texto) || g.uasgs.some((u) => u.includes(texto))));
-      status.textContent = `${orgaos.length} órgão(s) com licitação aberta em ${uf}${portal ? ` no ${portal}` : ""}. Ainda não há dados públicos suficientes para estimar em quantos dias cada órgão paga; por isso mostramos só a CAPAG.`;
+      status.textContent = `${orgaos.length} órgão(s) com licitação aberta em ${ufs.join(", ")}${portal ? ` no ${portal}` : ""}. Ainda não há dados públicos suficientes para estimar em quantos dias cada órgão paga; por isso mostramos só a CAPAG.`;
       alvo.innerHTML = orgaos.length ? `<div class="tabela-rolavel"><table><tr><th>Órgão</th><th>Município</th><th>UASG</th><th>Portal</th><th>Abertas</th><th>CAPAG</th></tr>${orgaos.slice(0, 200).map((g) => `<tr>
         <td>${esc(g.orgao)}</td><td>${esc(g.municipio)}</td><td>${esc(g.uasgs.join(", ") || "-")}</td><td>${esc(g.portais.join(", ") || "-")}</td><td>${g.abertas}</td>
         <td>${g.capag ? `<span class="badge-modalidade">${esc(g.capag)}</span>` : '<span class="dica-clique">não se aplica</span>'}</td></tr>`).join("")}</table></div>${orgaos.length > 200 ? '<p class="dica-clique">Mostrando os 200 com mais licitações abertas. Use o nome ou a UASG para achar outro.</p>' : ""}` : "";

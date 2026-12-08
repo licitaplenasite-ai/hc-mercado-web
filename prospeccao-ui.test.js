@@ -74,3 +74,14 @@ test("cobertura: data da última coleta por UF e resumo de 'Todas'", () => {
   assert.equal((html.match(/<li>/g) || []).length, 27);
   assert.equal(UI.coberturaHtml("irp", cob), "");
 });
+
+test("várias UFs: cobertura e mensagem de vazio falam só das escolhidas", () => {
+  const cob = { AM: { concluidaEm: "2026-11-22T10:00:00Z" }, PA: { concluidaEm: "2026-11-20T10:00:00Z" }, SP: { emAndamento: true } };
+  assert.equal(UI.textoCobertura("pca", ["AM", "PA"], cob), "As 2 UFs escolhidas já coletadas; a mais antiga em 20/11/2026.");
+  assert.match(UI.textoCobertura("pca", ["AM", "SP"], cob), /^1 de 2 UFs escolhidas já coletadas/);
+  assert.match(UI.textoCobertura("pca", ["SP", "RJ"], cob), /Nenhuma das UFs escolhidas/);
+  assert.equal(UI.textoCobertura("pca", ["AM"], cob), UI.textoCobertura("pca", "AM", cob), "uma UF: igual ao formato antigo");
+  assert.match(UI.mensagemVazio("pca", { ufs: ["AM", "PA"], palavras: "x" }, cob), /Nada encontrado em AM, PA com esse filtro/);
+  assert.match(UI.mensagemVazio("pca", { ufs: ["AM", "SP"], palavras: "" }, cob), /SP ainda está em andamento/);
+  assert.match(UI.mensagemVazio("pca", { ufs: ["SP", "RJ"], palavras: "" }, cob), /Ainda não temos o plano de compras \(PCA\) de SP, RJ/);
+});

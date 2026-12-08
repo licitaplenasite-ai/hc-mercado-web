@@ -30,6 +30,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="ds-tokens.css">
+<link rel="stylesheet" href="seletor-ufs.css">
 <script>
   // Tema antes de pintar (sem piscar): mesma chave e mesmo padrão claro do sistema (app-comercial.js).
   (function () { var t = null; try { t = localStorage.getItem("licitaplena_tema"); if (t === null) { var v = localStorage.getItem("licitaplena.tema"); if (v !== null) { t = v === "dark" ? "escuro" : "claro"; localStorage.setItem("licitaplena_tema", t); localStorage.removeItem("licitaplena.tema"); } } } catch (e) { t = null; } document.documentElement.dataset.theme = t === "escuro" ? "dark" : "light"; })();
@@ -121,7 +122,17 @@
   .busca { background: var(--surface-page); border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: 24px; }
   .busca h2 { font: var(--text-section); margin: 0 0 4px; }
   .busca > p { margin: 0 0 20px; color: var(--text-secondary); }
-  .busca-form { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 12px; align-items: start; }
+  .busca-form { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 12px; align-items: start; }
+  /* Campo de UF com várias marcações (seletor-ufs.js): mesma altura e letra dos .inp desta página. */
+  .busca-form .seletor-ufs { --seletor-ufs-altura: 44px; font-size: 16px; }
+  /* No cartão do topo (marca.css: vidro escuro com overflow escondido e rótulos brancos): o campo segue os .inp de lá,
+     o menu abre alinhado à direita e, só enquanto aberto, o cartão deixa o menu passar da borda. */
+  .busca-form .seletor-ufs-menu { left: auto; right: 0; }
+  .busca:has(.seletor-ufs.aberto) { overflow: visible; z-index: 5; }
+  .busca:has(.seletor-ufs.aberto)::before { left: 22px; right: 22px; }
+  .hero .busca .seletor-ufs { --seletor-ufs-altura: 48px; }
+  .hero .busca .seletor-ufs-controle { border-radius: 12px; }
+  .hero .busca .fld label.seletor-ufs-opcao { color: var(--text-primary); }
   .fld { display: grid; gap: 6px; min-width: 0; }
   .fld label { font: var(--text-label); color: var(--text-primary); }
   .inp { height: 44px; width: 100%; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-default); color: var(--text-primary); font-size: 16px; min-width: 0; }
@@ -319,7 +330,7 @@
     .hero { padding: 28px 0 40px; }
     .hero-acoes .btn, .cta-final .btn, .convite .btn { width: 100%; }
     .busca { padding: 16px; }
-    .busca-form { grid-template-columns: minmax(0, 1fr) 96px; }
+    .busca-form { grid-template-columns: minmax(0, 1fr); }
     .numeros dd { font-size: 24px; line-height: 32px; }
     .cv-preview-item { flex-direction: column; align-items: flex-start; gap: 4px; }
     .boletim-lado li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -416,7 +427,7 @@
           <input class="inp" id="busca-termo" name="termo" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" minlength="2" maxlength="60" placeholder="Ex.: uniformes" aria-describedby="busca-erro">
         </div>
         <div class="fld">
-          <label for="busca-uf">UF (opcional)</label>
+          <label for="busca-uf">Estados (opcional)</label>
           <select class="inp" id="busca-uf" name="uf">
             <option value="">Todas</option>
             <option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option>
@@ -1085,6 +1096,7 @@
     });
   })();
 </script>
+<script src="seletor-ufs.js"></script>
 <script>
   // Busca pública (netlify/functions/busca-publica.js) e prévia de convênios
   // (netlify/functions/convenios-publico.js). Só leitura, sem login.
@@ -1134,6 +1146,9 @@
     const form = document.getElementById("busca-form");
     const campo = document.getElementById("busca-termo");
     const uf = document.getElementById("busca-uf");
+    // Vários estados no mesmo campo (seletor-ufs.js); nenhum marcado = todos.
+    window.SeletorUfs.criar(uf);
+    const ufsMarcadas = () => window.SeletorUfs.ufsDoSelect(uf);
     const erro = document.getElementById("busca-erro");
     const botao = document.getElementById("busca-botao");
     const area = document.getElementById("busca-resultados");
@@ -1165,13 +1180,15 @@
       botao.textContent = "Buscando...";
       area.innerHTML = '<p class="status-busca">Consultando licitações abertas...</p>';
       try {
-        const resultados = await buscar(termo, uf.value);
+        const ufs = ufsMarcadas();
+        const emUfs = ufs.length ? " em " + escapeHtml(ufs.join(", ")) : "";
+        const resultados = await buscar(termo, ufs.join(","));
         if (resultados.length === 0) {
-          area.innerHTML = `<p class="status-busca">Nenhuma licitação aberta com "${escapeHtml(termo)}"${uf.value ? " em " + escapeHtml(uf.value) : ""} agora. Tente uma palavra mais geral ou tire o filtro de UF.</p>`;
+          area.innerHTML = `<p class="status-busca">Nenhuma licitação aberta com "${escapeHtml(termo)}"${emUfs} agora. Tente uma palavra mais geral ou tire o filtro de UF.</p>`;
           return;
         }
         area.innerHTML = `
-          <div class="resultados-topo"><h3>${resultados.length} licitaç${resultados.length > 1 ? "ões abertas" : "ão aberta"} para "${escapeHtml(termo)}"${uf.value ? " em " + escapeHtml(uf.value) : ""}</h3><span class="apoio" style="font:var(--text-label)">Fonte: PNCP</span></div>
+          <div class="resultados-topo"><h3>${resultados.length} licitaç${resultados.length > 1 ? "ões abertas" : "ão aberta"} para "${escapeHtml(termo)}"${emUfs}</h3><span class="apoio" style="font:var(--text-label)">Fonte: PNCP</span></div>
           <ul class="lista-op">${resultados.map(itemHtml).join("")}</ul>
           <div class="convite"><p>Crie sua conta para receber essas oportunidades todo dia útil.</p><a href="cadastro.html" class="btn btn-pri">Testar grátis por 14 dias</a></div>`;
       } catch (e) {

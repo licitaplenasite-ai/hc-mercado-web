@@ -1,9 +1,11 @@
 // Prospecção (Inteligência de Mercado): PCA/PGC, IRP aberta, ata com saldo para adesão e contrato vencendo,
 // lidos da tabela prospeccao_itens (carga diária do robô scripts/coletar_prospeccao.js).
-//   GET /api/prospeccao?tipo=pca|irp|ata|contrato&uf=AM&palavras=limpeza,papel&catmat=269941&dias=180
+//   GET /api/prospeccao?tipo=pca|irp|ata|contrato&uf=AM,PA&palavras=limpeza,papel&catmat=269941&dias=180
+//   uf: uma ou várias siglas separadas por vírgula (07/12: todo filtro de estado aceita vários); vazio ou as 27 = todas.
 //   (Authorization: Bearer <sessão>)
 // Resposta: { tipo, linhas:[...], limite, truncado, coletadoEm, cobertura: { UF: { concluidaEm, emAndamento, linhas } } | null }.
-// Até quatro subrequisições por chamada, todas ao mesmo tempo (três níveis da busca + cobertura; a tela pede uma aba por vez): cabe folgado nos 50 do Cloudflare, e o
+// Até quatro subrequisições por chamada, todas ao mesmo tempo (três níveis da busca + cobertura; a tela pede uma aba por vez; com palavra
+// e várias UFs, três por UF, até 49: ver ufsDaBusca): cabe nos 50 do Cloudflare, e o
 // trabalho pesado (varrer PNCP/Compras.gov) já foi feito pelo robô. Lê com o token do PRÓPRIO usuário,
 // e a RLS (authenticated) é a barreira (na busca com palavra, a mesma checagem dentro de buscar_prospeccao). Sem
 // verificarLimiteDiario: a mesma leitura já é possível direto
@@ -35,18 +37,29 @@ function radical(p) {
 }
 const palavrasDaFrase = (frase) => [...new Set(frase.split(" ").filter((w) => w.length >= 2 && !LIGACAO.has(w)).map(radical))].slice(0, 5);
 
+// "AM,PA" -> ["AM", "PA"]. Cada sigla precisa ser uma das 27 (uma inválida recusa o pedido inteiro: o valor vai para o
+// filtro do PostgREST). Repetida conta uma vez; vazio ou as 27 = todas ([]). null = inválido.
+function validarUfs(bruto) {
+  const texto = String(bruto ?? "").trim().toUpperCase();
+  if (!texto) return [];
+  if (texto.length > 27 * 3) return null;
+  const ufs = [...new Set(texto.split(",").map((u) => u.trim()))];
+  if (!ufs.every((u) => /^[A-Z]{2}$/.test(u) && UFS.has(u))) return null;
+  return ufs.length >= UFS.size ? [] : ufs;
+}
+
 function validar(q = {}) {
   const tipo = String(q.tipo || "");
   if (!TIPOS.has(tipo)) return { erro: "Escolha o tipo: pca, irp, ata ou contrato." };
-  const uf = String(q.uf || "").toUpperCase();
-  if (uf && !UFS.has(uf)) return { erro: "UF inválida." };
+  const ufs = validarUfs(q.uf);
+  if (!ufs) return { erro: "UF inválida." };
   const palavras = [...new Set(String(q.palavras || "").slice(0, 300).split(",").map(termo).filter((p) => p.length >= 3))].slice(0, 8);
   const catmat = String(q.catmat || "").trim();
   if (catmat && !/^\d{1,12}$/.test(catmat)) return { erro: "CATMAT/CATSER deve ter só dígitos." };
   const dias = Number(q.dias || 180);
   if (!DIAS.has(dias)) return { erro: "Período: 30, 90, 180 ou 365 dias." };
   const frases = palavras.map(palavrasDaFrase).filter((ws) => ws.length);
-  return { tipo, uf: uf || null, palavras, frases, catmat: catmat || null, dias };
+  return { tipo, ufs, palavras, frases, catmat: catmat || null, dias };
 }
 
 // Janela por data_ref: o que vence/acontece de hoje até hoje+dias. Ata é diferente: para adesão interessa a
@@ -56,7 +69,7 @@ const janela = (f, agora) => (f.tipo === "ata" ? { de: hojeBrasilia(agora, 30), 
 // Sem palavras: leitura direta da tabela pelo PostgREST (RLS de sempre; o índice (tipo, data_ref, valor_total) entrega a ordem).
 function montarConsulta(f, agora = Date.now(), limite = LIMITE + 1) {
   const p = new URLSearchParams({ select: COLUNAS, tipo: `eq.${f.tipo}`, order: "data_ref.asc,valor_total.desc.nullslast", limit: String(limite) });
-  if (f.uf) p.set("uf", `eq.${f.uf}`);
+  if (f.ufs.length) p.set("uf", f.ufs.length === 1 ? `eq.${f.ufs[0]}` : `in.(${f.ufs.join(",")})`);
   if (f.catmat) p.set("catmat", `eq.${f.catmat}`);
   const { de, ate } = janela(f, agora);
   p.append("data_ref", `gte.${de}`);
@@ -72,9 +85,22 @@ function montarConsulta(f, agora = Date.now(), limite = LIMITE + 1) {
 // pela primeira palavra e tem as demais. Quem monta o LIKE é a função buscar_prospeccao (supabase/prospeccao.sql): v5 por
 // causa da RLS (sem índice, UF "Todas" dava 503); v7 filtra na cópia estreita prospeccao_busca (index-only, < 0,5 s frio).
 const NIVEIS = ["inicio", "nome", "espec"];
-function montarBusca(f, agora = Date.now(), nivel = "inicio", limite = LIMITE + 1) {
+// A função do banco filtra uma UF por chamada (p_uf): com várias, o handler chama uma vez por UF (ufsDaBusca).
+function montarBusca(f, agora = Date.now(), nivel = "inicio", limite = LIMITE + 1, uf = f.ufs.length === 1 ? f.ufs[0] : null) {
   const { de, ate } = janela(f, agora);
-  return { p_tipo: f.tipo, p_uf: f.uf, p_catmat: f.catmat, p_de: de, p_ate: ate, p_frases: f.frases, p_nivel: nivel, p_limite: limite };
+  return { p_tipo: f.tipo, p_uf: uf, p_catmat: f.catmat, p_de: de, p_ate: ate, p_frases: f.frases, p_nivel: nivel, p_limite: limite };
+}
+
+// Busca com palavra em várias UFs: uma chamada por UF e por nível, todas juntas. Até MAX_UFS_POR_CHAMADA: 3 níveis x 5 =
+// 15 consultas simultâneas no banco por pedido (eram 3), longe das 50 subrequisições do Cloudflare (login gasta 2 e a
+// cobertura 1). shortcut: acima disso é uma chamada só, sem UF, e as UFs não marcadas são descartadas aqui (pode faltar
+// resultado: a resposta sai como truncada); trocar por p_ufs text[] na buscar_prospeccao quando o dono puder rodar o SQL.
+const MAX_UFS_POR_CHAMADA = 5;
+const ufsDaBusca = (f) => (f.ufs.length > 1 && f.ufs.length <= MAX_UFS_POR_CHAMADA ? f.ufs : [f.ufs.length === 1 ? f.ufs[0] : null]);
+// Mesma ordem do banco: data_ref crescente, depois valor_total decrescente com nulo por último.
+function juntarLotes(lotes, limite) {
+  const valor = (l) => (l.valor_total === null || l.valor_total === undefined ? -Infinity : Number(l.valor_total));
+  return lotes.flat().sort((a, b) => (a.data_ref < b.data_ref ? -1 : a.data_ref > b.data_ref ? 1 : valor(b) - valor(a))).slice(0, limite);
 }
 
 // Cobertura da coleta (o robô grava um resumo por grupo de UFs em dados_robo, chaves prospeccao_cobertura_<grupo>):
@@ -113,16 +139,30 @@ exports.handler = async (event) => {
   if (filtro.erro) return resposta(400, { erro: filtro.erro });
   try {
     const cabecalhos = { apikey: ANON, Authorization: event.headers?.authorization || event.headers?.Authorization, Accept: "application/json" };
-    const consultar = async (nivel, limite) => {
+    const pedir = async (nivel, limite, uf) => {
       const r = await (nivel
         ? fetch(`${URL_SB}/rest/v1/rpc/buscar_prospeccao?${new URLSearchParams({ select: COLUNAS })}`, {
-          method: "POST", headers: { ...cabecalhos, "Content-Type": "application/json" }, body: JSON.stringify(montarBusca(filtro, Date.now(), nivel, limite)),
+          method: "POST", headers: { ...cabecalhos, "Content-Type": "application/json" }, body: JSON.stringify(montarBusca(filtro, Date.now(), nivel, limite, uf)),
           signal: globalThis.AbortSignal.timeout(10000),
         })
         : fetch(montarConsulta(filtro, Date.now(), limite), { headers: cabecalhos, signal: globalThis.AbortSignal.timeout(10000) }));
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const lote = await r.json();
       if (!Array.isArray(lote)) throw new Error("resposta inválida");
+      return lote;
+    };
+    // Sem palavras o PostgREST já filtra as UFs (uf=in.(...)). Com palavras: uma chamada por UF, juntadas na ordem do banco.
+    let cortado = false; // chamada única sem UF (muitas UFs marcadas) bateu no limite antes do descarte
+    const consultar = async (nivel, limite) => {
+      let lote;
+      if (!nivel) lote = await pedir(null, limite);
+      else {
+        const lotes = await Promise.all(ufsDaBusca(filtro).map((uf) => pedir(nivel, limite, uf)));
+        if (filtro.ufs.length > MAX_UFS_POR_CHAMADA) {
+          cortado = cortado || lotes[0].length >= limite;
+          lote = lotes[0].filter((l) => filtro.ufs.includes(l.uf));
+        } else lote = lotes.length > 1 ? juntarLotes(lotes, limite) : lotes[0];
+      }
       return nivel === "espec" ? lote.map((l) => ({ ...l, so_especificacao: true })) : lote;
     };
     // Sem a cobertura a tela ainda funciona (só não explica o vazio por UF): falha aqui não derruba a busca.
@@ -132,7 +172,7 @@ exports.handler = async (event) => {
     const buscar = async () => {
       const [achado, cobertura] = await Promise.all([buscarLinhas(filtro.frases.length ? NIVEIS : [null], consultar), lerCobertura()]);
       const coletadoEm = achado.linhas.reduce((m, l) => (l.coletado_em > m ? l.coletado_em : m), "") || null;
-      return { parcial: achado.parcial, corpo: { tipo: filtro.tipo, linhas: achado.linhas, limite: LIMITE, truncado: achado.truncado, coletadoEm, cobertura } };
+      return { parcial: achado.parcial, corpo: { tipo: filtro.tipo, linhas: achado.linhas, limite: LIMITE, truncado: achado.truncado || cortado, coletadoEm, cobertura } };
     };
     // Sem cache no servidor de propósito: a resposta depende do plano de quem chama (RLS eu_posso('prospeccao')),
     // e uma resposta guardada por filtro vazaria o módulo pago ou serviria lista vazia a quem paga.
@@ -143,6 +183,9 @@ exports.handler = async (event) => {
   }
 };
 exports.validar = validar;
+exports.validarUfs = validarUfs;
+exports.ufsDaBusca = ufsDaBusca;
+exports.juntarLotes = juntarLotes;
 exports.montarConsulta = montarConsulta;
 exports.montarBusca = montarBusca;
 exports.coberturaDoTipo = coberturaDoTipo;

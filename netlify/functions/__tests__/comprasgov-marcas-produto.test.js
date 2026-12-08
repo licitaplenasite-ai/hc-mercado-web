@@ -341,3 +341,110 @@ test("montarCorpo (robô): 429 da fonte devolve o tempo de espera pedido (Retry-
     global.fetch = original;
   }
 });
+
+// --- Vários estados no mesmo pedido (uf=AM,PA) ---
+const { lerUfs, juntarPorUf, MAX_UFS, chaveDaConsulta: chaveUfs } = require("../comprasgov-marcas-produto");
+
+test("lerUfs: valida cada sigla, tira repetição, ordena; vazio ou os 27 estados = Brasil todo", () => {
+  assert.deepEqual(lerUfs(undefined), []);
+  assert.deepEqual(lerUfs(""), []);
+  assert.deepEqual(lerUfs("am"), ["AM"]);
+  assert.deepEqual(lerUfs("PA, am,PA,"), ["AM", "PA"]);
+  assert.equal(lerUfs("AM,1A"), null);
+  assert.equal(lerUfs("AM;PA"), null);
+  assert.equal(lerUfs("AMA"), null);
+  const todas = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
+  assert.deepEqual(lerUfs(todas.join(",")), []);
+  assert.equal(lerUfs(todas.slice(1).join(",")).length, 26);
+});
+
+test("juntarPorUf: total é a soma, páginas é a maior, compras ficam por data; total desconhecido não vira número", () => {
+  const resposta = (total, paginas, datas) => ({ pdm: { codigo: 7, descricao: "Caneta", total }, paginas, itens: datas.map((dataResultado) => ({ dataResultado })) });
+  const junto = juntarPorUf([resposta(10, 1, ["2026-01-05", "2026-01-01"]), resposta(250, 3, ["2026-01-09", "2026-01-03"])]);
+  assert.equal(junto.pdm.total, 260);
+  assert.equal(junto.paginas, 3);
+  assert.deepEqual(junto.itens.map((i) => i.dataResultado), ["2026-01-09", "2026-01-05", "2026-01-03", "2026-01-01"]);
+  assert.equal(juntarPorUf([resposta(10, 1, []), resposta(null, null, [])]).pdm.total, null);
+  assert.equal(juntarPorUf([resposta(null, null, [])]).paginas, null);
+});
+
+test("chave do cache: a mesma seleção de estados em outra ordem é a mesma chave; um estado mantém a chave antiga", () => {
+  const base = { termo: "caneta", codigoPdm: null, codigoItem: null, pagina: 1, produto: "" };
+  assert.equal(chaveUfs({ ...base, uf: lerUfs("PA,AM").join(",") }), chaveUfs({ ...base, uf: lerUfs("am,pa").join(",") }));
+  assert.equal(chaveUfs({ ...base, uf: lerUfs("AM").join(",") }), chaveUfs({ ...base, uf: "AM" }));
+  assert.notEqual(chaveUfs({ ...base, uf: "AM,PA" }), chaveUfs({ ...base, uf: "AM" }));
+});
+
+// Fonte de mentira: cada estado tem o seu total e as suas compras; sem "estado" responde pelo Brasil.
+function fonteComEstados(chamadas, { pdms = 1 } = {}) {
+  const porUf = { AM: { total: 3, precos: [1, 2] }, PA: { total: 40, precos: [5] }, "": { total: 900, precos: [7, 8, 9] } };
+  const ufDaLinha = { 7: "SP", 8: "AM", 9: "RR" };
+  return async (url) => {
+    chamadas.push(String(url));
+    if (String(url).includes("cnbs")) return { ok: true, json: async () => Array.from({ length: pdms }, (_, k) => ({ codigoPdm: k + 1, descricaoPDM: `Caneta tipo ${k}` })) };
+    const estado = new URL(String(url)).searchParams.get("estado") || "";
+    const dados = porUf[estado] || { total: 0, precos: [] };
+    return { ok: true, json: async () => ({ totalRegistros: dados.total, totalPaginas: Math.ceil(dados.total / 10), resultado: dados.precos.map((p) => ({ marca: "BIC", descricaoItem: "CANETA", precoUnitario: p, estado: estado || ufDaLinha[p], dataResultado: `2026-01-0${p}` })) }) };
+  };
+}
+
+test("página de um produto com uf=AM,PA: uma consulta por estado, 200 linhas divididas, totais somados", async () => {
+  const original = global.fetch;
+  const chamadas = [];
+  global.fetch = fonteComEstados(chamadas);
+  try {
+    assert.equal((await handler({ queryStringParameters: { termo: "caneta ufs", codigoPdm: "1", uf: "AM,X1" } })).statusCode, 400);
+    assert.equal(chamadas.length, 0);
+    const r = await handler({ queryStringParameters: { termo: "caneta ufs", codigoPdm: "1", uf: "pa,AM,PA" } });
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(chamadas.map((u) => new URL(u).searchParams.get("estado")), ["AM", "PA"]);
+    assert.ok(chamadas.every((u) => new URL(u).searchParams.get("tamanhoPagina") === "100"));
+    const j = JSON.parse(r.body);
+    assert.equal(j.catalogo.total, 43);
+    assert.equal(j.paginas, 4);
+    assert.deepEqual(j.itens.map((i) => [i.uf, i.valorUnitarioCentavos]), [["PA", 500], ["AM", 200], ["AM", 100]]);
+    assert.equal(j.ufsFiltradasNaAmostra, undefined);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test("busca por termo com vários estados não passa do orçamento de consultas: produtos x estados <= MAX_PDMS, o resto fica pendente", async () => {
+  const original = global.fetch;
+  const chamadas = [];
+  global.fetch = fonteComEstados(chamadas, { pdms: 40 });
+  try {
+    const r = await handler({ queryStringParameters: { termo: "caneta tipo", uf: "AM,PA,RR" } });
+    assert.equal(r.statusCode, 200);
+    const consultas = chamadas.slice(1).map((u) => new URL(u).searchParams);
+    assert.equal(consultas.length, Math.floor(MAX_PDMS / 3) * 3);
+    assert.ok(consultas.length <= MAX_PDMS);
+    assert.ok(consultas.every((q) => Number(q.get("tamanhoPagina")) * consultas.length <= 200));
+    const j = JSON.parse(r.body);
+    // Cada produto consultado soma AM (3) + PA (40) + RR (0); os outros candidatos voltam sem total, para carregar ao clicar.
+    assert.equal(j.catalogos.length, MAX_PDMS);
+    assert.deepEqual(j.catalogos.map((c) => c.total), [...Array(Math.floor(MAX_PDMS / 3)).fill(43), ...Array(MAX_PDMS - Math.floor(MAX_PDMS / 3)).fill(null)]);
+    assert.equal(j.consultasComFalha, 0);
+    assert.ok(j.itens.every((i) => ["AM", "PA"].includes(i.uf)));
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test("acima de MAX_UFS estados: uma consulta ao Brasil todo e as compras filtradas pela UF, com aviso na resposta", async () => {
+  const original = global.fetch;
+  const chamadas = [];
+  global.fetch = fonteComEstados(chamadas);
+  try {
+    const ufs = ["AM", "RR", "AC", "AP", "RO", "TO"];
+    assert.ok(ufs.length > MAX_UFS);
+    const r = await handler({ queryStringParameters: { termo: "caneta norte", codigoPdm: "1", uf: ufs.join(",") } });
+    assert.equal(chamadas.length, 1);
+    assert.equal(new URL(chamadas[0]).searchParams.get("estado"), null);
+    const j = JSON.parse(r.body);
+    assert.equal(j.ufsFiltradasNaAmostra, true);
+    assert.deepEqual(j.itens.map((i) => i.uf), ["RR", "AM"]);
+  } finally {
+    global.fetch = original;
+  }
+});

@@ -1,0 +1,36 @@
+/* Seletor de estados (UF) com várias marcações: seletor-ufs.js. Cores, raio e sombra vêm de ds-tokens.css.
+   O <select> nativo continua como fonte do filtro, mas fica fora da tela; a interação é pelo botão e pelo menu de caixas.
+   Os seletores levam a tag junto da classe para vencer as regras gerais "select,input{...}" das páginas. */
+select.seletor-ufs-nativo { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.seletor-ufs { position: relative; width: 100%; min-width: 0; }
+button.seletor-ufs-controle {
+  width: 100%; box-sizing: border-box; min-height: var(--seletor-ufs-altura, 40px); padding: 8px 34px 8px 12px;
+  display: flex; align-items: center; text-align: left; cursor: pointer;
+  background: var(--surface-default); border: 1px solid var(--border-strong); border-radius: var(--radius-control);
+  color: var(--text-primary); font: inherit;
+}
+button.seletor-ufs-controle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.seletor-ufs-valor { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Seta desenhada em CSS, igual à do painel. */
+.seletor-ufs-icone {
+  position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; margin-top: -6px; pointer-events: none;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); color: var(--text-primary);
+}
+.seletor-ufs.aberto .seletor-ufs-icone { transform: rotate(-135deg); margin-top: -2px; }
+/* O campo de UF costuma ser estreito: o menu tem largura mínima própria para caber "RN — Rio Grande do Norte". */
+.seletor-ufs-menu {
+  display: none; position: absolute; z-index: 30; top: calc(100% + 5px); left: 0; min-width: max(100%, 250px);
+  max-height: 274px; overflow: auto; padding: 6px; text-align: left; background: var(--surface-default);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-control); box-shadow: var(--shadow-overlay);
+}
+.seletor-ufs.aberto .seletor-ufs-menu { display: block; }
+input.seletor-ufs-busca {
+  width: 100%; box-sizing: border-box; min-height: 36px; margin: 0 0 4px; padding: 6px 10px; font: inherit; font-size: 14px;
+  background: var(--surface-default); border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--text-primary);
+}
+label.seletor-ufs-opcao { display: flex; align-items: center; gap: 9px; margin: 0; padding: 8px; border-radius: 5px; cursor: pointer; color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 400; }
+label.seletor-ufs-opcao[hidden] { display: none; }
+label.seletor-ufs-opcao:hover { background: var(--surface-sunken); }
+.seletor-ufs-opcao input[type=checkbox] { accent-color: var(--action-strong); width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; flex: none; }
+.seletor-ufs-acoes { display: flex; justify-content: space-between; gap: 8px; padding: 7px 8px 3px; border-top: 1px solid var(--border-default); margin-top: 4px; }
+.seletor-ufs-acoes button { appearance: none; background: transparent; border: 0; min-height: 0; padding: 4px 0; color: var(--action-strong); cursor: pointer; font: inherit; font-size: 12px; }
