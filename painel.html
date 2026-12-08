@@ -4605,10 +4605,15 @@
   function formatarValorCompacto(v) {
     const n = Number(v) || 0;
     const abs = Math.abs(n);
-    const formato = (valor, sufixo) => `R$ ${valor.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${sufixo}`;
-    if (abs >= 1e9) return formato(n / 1e9, "bi");
-    if (abs >= 1e6) return formato(n / 1e6, "mi");
-    if (abs >= 1e3) return formato(n / 1e3, "mil");
+    // Por extenso (08/12, dono: "R$ 2,0 mi" lia mal): "R$ 2 milhões", "R$ 29,6 milhões", "R$ 1,5 milhão", "R$ 950 mil".
+    // Mesma regra de extenso() de _diagnostico_mercado.js: uma casa, sem ",0", plural a partir de 2.
+    const grande = (divisor, um, varios) => {
+      const v = Math.round((abs / divisor) * 10) / 10;
+      return `${n < 0 ? "-" : ""}R$ ${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${v < 2 ? um : varios}`;
+    };
+    if (Math.round((abs / 1e6) * 10) / 10 >= 1000) return grande(1e9, "bilhão", "bilhões");
+    if (Math.round(abs / 1e3) >= 1000) return grande(1e6, "milhão", "milhões");
+    if (abs >= 1e3) return `${n < 0 ? "-" : ""}R$ ${Math.round(abs / 1e3)} mil`;
     return formatarValor(n);
   }
 
@@ -9118,6 +9123,18 @@
     }
   }
 
+  // Junta a Pesquisa de Preços de cada produto. Cada catálogo guarda a palavra que o achou ("Trazer mais" precisa dela).
+  // Erro só quando nenhum produto respondeu; um que falhe não apaga os outros.
+  const MK_MAX_PRODUTOS_VIVO = 3;
+  async function mkAoVivoDeTodos(palavras, ufs) {
+    const respostas = await Promise.all(palavras.map((p) => consultarMarcasPorProdutoOficial(p, ufs)));
+    const boas = respostas.filter((r) => !r.erro);
+    if (!boas.length) return { erro: true, itens: [] };
+    return { erro: false, itens: boas.flatMap((r) => r.itens),
+      catalogos: respostas.flatMap((r, i) => (r.catalogos || []).map((c) => ({ ...c, termo: palavras[i] }))),
+      guardadoEm: (boas.find((r) => r.guardadoEm) || {}).guardadoEm || null };
+  }
+
   function comPrazoMercado(promessa, milissegundos, fallback) {
     let temporizador = null;
     const limite = new Promise((resolve) => {
@@ -9300,7 +9317,7 @@
     const { indice, pagina } = vivo.proxima;
     const cat = vivo.catalogos[indice];
     try {
-      const p = new URLSearchParams({ termo: atual.termo, codigoPdm: String(cat.codigo), produto: cat.descricao || "", pagina: String(pagina) });
+      const p = new URLSearchParams({ termo: cat.termo || atual.termo, codigoPdm: String(cat.codigo), produto: cat.descricao || "", pagina: String(pagina) });
       const ufs = normalizarUfs(atual.ufs || atual.uf);
       if (ufs.length) p.set("uf", ufs.join(","));
       const resposta = await fetchComSessao(`/api/comprasgov-marcas-produto?${p}`);
@@ -9411,11 +9428,15 @@
     btn.disabled = true;
     if (!silencioso) alvo.innerHTML = '<div class="carregando">Pesquisando contratos e preços pagos pelos órgãos...</div>';
     try {
-      const palavras = termo.split(",").map((p) => p.trim()).filter(Boolean);
+      // "refrigerador e computador" são dois produtos (08/12): vírgula, ponto e vírgula ou " e " separam. Antes a frase
+      // inteira ia para a busca e não achava quase nada.
+      const palavras = termo.split(/[,;]|\s+e\s+/i).map((p) => p.trim()).filter(Boolean);
       const falha = { registros: [], erro: true };
       // Ao vivo (Compras.gov) em paralelo, mas sem segurar a tela: o que já está no nosso banco aparece primeiro
       // e os preços ao vivo entram quando chegarem (antes, tudo esperava a fonte mais lenta, até 20 s).
-      const aoVivoPromessa = comPrazoMercado(consultarMarcasPorProdutoOficial(palavras[0], ufs), 20000, { erro: true, itens: [] });
+      // Cada produto pesquisado é consultado ao vivo (antes só o primeiro: "refrigerador, computador" deixava de fora
+      // R$ 28 milhões de computador em AC+AM). No máximo MK_MAX_PRODUTOS_VIVO, para não estourar o teto do proxy.
+      const aoVivoPromessa = comPrazoMercado(mkAoVivoDeTodos(palavras.slice(0, MK_MAX_PRODUTOS_VIVO), ufs), 20000, { erro: true, itens: [] });
       const [contratos, homologados, atas] = await Promise.all([
         comPrazoMercado(consultarContratosSupabase({ palavras, dias, uf: ufs }), 15000, { ...falha, truncado: false }),
         comPrazoMercado(consultarResultadosHomologadosComprasGov({ palavras, dias, uf: ufs }), 10000, falha),
