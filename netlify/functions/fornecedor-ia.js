@@ -200,10 +200,12 @@ exports.handler = async (event, deps = {}) => {
     };
     const r = await medir("ia", (deps.responder || responderComFallback)(
       [{ role: "system", content: INSTRUCOES }, { role: "user", content: `<produto>${descricao}</produto>\n${JSON.stringify(lista)}` }],
-      // Nota de 3 empresas é tarefa simples: opções rápidas primeiro (economico) e prazo curto. Medido em 07/12: o Gemini
-      // gastava os 12 s da tentativa sem responder e só então a reserva respondia em 4 s (16 s de espera). Sem resposta
-      // em 10 s, a tela recebe a aderência calculada pelos dados.
-      { maxTokens: 1200, timeoutMs: 6000, timeoutTentativaMs: 6000, orcamentoMs: 10000, json: true, economico: true }, { groq: chamarGroq, env, fetchFn: fetchIA }));
+      // Nota de 3 empresas é tarefa simples e a pessoa está esperando na tela. Medido em 07/12 pelo Server-Timing: o
+      // Gemini gastava os 12 s da tentativa sem responder; os modelos grátis do OpenRouter devolvem o cabeçalho em 3 s
+      // mas o corpo não chega em 6 s; o Cloudflare responde em ~4 s. Por isso aqui o OpenRouter fica de fora e a ordem
+      // é Cloudflare, Groq, Gemini (economico). Sem resposta em 12 s, a tela recebe a aderência calculada pelos dados.
+      { maxTokens: 1200, timeoutMs: 7000, timeoutTentativaMs: 7000, orcamentoMs: 12000, json: true, economico: true },
+      { groq: chamarGroq, env: { ...env, OPENROUTER_API_KEY: "" }, fetchFn: fetchIA }));
     provedorIA = r.ok ? String(r.provedor || "").replace(/[^a-z]/g, "") : "falhou";
     if (r.ok) avaliacao = lerAvaliacaoIA(r.texto, new Set(lista.map((l) => l.id)));
   }
