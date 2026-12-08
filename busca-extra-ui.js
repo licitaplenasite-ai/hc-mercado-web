@@ -152,10 +152,28 @@
     const ufs = [...campoUfOrgaos.options].filter((o) => o.selected && o.value).map((o) => o.value), portal = $("op-orgaos-portal").value, texto = BX.norm($("op-orgaos-texto").value);
     const status = $("op-orgaos-status"), alvo = $("op-orgaos-resultado");
     if (!ufs.length) { status.textContent = "Marque ao menos um estado."; return; }
-    if (ufs.length > MAX_UFS_ORGAOS) { status.textContent = `Marque até ${MAX_UFS_ORGAOS} estados por vez (você marcou ${ufs.length}).`; return; }
+    const muitos = ufs.length > MAX_UFS_ORGAOS;
+    // O catálogo de órgãos não guarda o portal: com filtro de portal continua valendo a leitura por estado (até 5).
+    if (muitos && portal) { status.textContent = `Com filtro de portal, marque até ${MAX_UFS_ORGAOS} estados por vez (você marcou ${ufs.length}).`; return; }
     status.textContent = "Carregando órgãos...";
     try {
       const cliente = await sb();
+      capagBase = capagBase || await fetch("data/capag-municipios.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const capag = (g) => (window.Capag ? window.Capag.consultarCapag(capagBase, { orgao: g.orgao, municipio: g.municipio, uf: g.uf, esferaId: g.esferaId }) : null);
+      if (muitos) {
+        // Mais de 5 estados (ou todos): ler licitação por licitação não cabe (SP sozinho passa de 13 mil). O catálogo de
+        // órgãos (listar_orgaos, supabase/orgaos_navegacao.sql) já tem a contagem pronta e aceita a lista de estados.
+        const { data, error } = await cliente.rpc("listar_orgaos", { p_uf: ufs.length >= 27 ? null : ufs.join(","), p_so_abertas: true, p_agrupar: false, p_limite: 60, p_termo: texto || null });
+        if (error) throw error;
+        const itens = (data && data.itens) || [];
+        status.textContent = itens.length ? `Os ${itens.length} órgãos com mais licitações abertas ${ufs.length >= 27 ? "no Brasil" : `em ${ufs.length} estados`}${data.total > itens.length ? ` (de ${data.total})` : ""}. Use o nome para achar outro; portal e UASG aparecem ao marcar até ${MAX_UFS_ORGAOS} estados.`
+          : "Nenhum órgão com licitação aberta com esse nome nesses estados.";
+        alvo.innerHTML = itens.length ? `<div class="tabela-rolavel"><table><tr><th>Órgão</th><th>Município</th><th>Abertas</th><th>CAPAG</th></tr>${itens.map((o) => {
+          const c = capag({ orgao: o.nome, municipio: o.municipio, uf: o.uf, esferaId: o.esfera });
+          return `<tr><td>${esc(o.nome)}</td><td>${esc([o.municipio, o.uf].filter(Boolean).join("/"))}</td><td>${Number(o.abertas) || 0}</td>
+        <td>${c && c.disponivel ? `<span class="badge-modalidade">${esc(c.nota)}</span>` : '<span class="dica-clique">não se aplica</span>'}</td></tr>`; }).join("")}</table></div>` : "";
+        return;
+      }
       // Uma leitura por estado, em paralelo (no máximo MAX_UFS_ORGAOS): o teto de linhas vale para cada estado, e um
       // estado grande não tira os outros da lista (com .in("uf", ...) numa leitura só, o teto cortaria pelo total).
       const lerEstado = async (uf) => {
@@ -172,8 +190,6 @@
         return doEstado;
       };
       const linhas = (await Promise.all(ufs.map(lerEstado))).flat();
-      capagBase = capagBase || await fetch("data/capag-municipios.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      const capag = (g) => (window.Capag ? window.Capag.consultarCapag(capagBase, { orgao: g.orgao, municipio: g.municipio, uf: g.uf, esferaId: g.esferaId }) : null);
       const orgaos = BX.agruparOrgaos(linhas, capag)
         .filter((g) => (!portal || g.portais.includes(portal)) && (!texto || BX.norm(g.orgao).includes(texto) || g.uasgs.some((u) => u.includes(texto))));
       status.textContent = `${orgaos.length} órgão(s) com licitação aberta em ${ufs.join(", ")}${portal ? ` no ${portal}` : ""}. Ainda não há dados públicos suficientes para estimar em quantos dias cada órgão paga; por isso mostramos só a CAPAG.`;

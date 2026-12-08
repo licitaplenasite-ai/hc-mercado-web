@@ -2217,6 +2217,12 @@
         }
         return linhas;
       },
+      // Mais de 5 estados (ou todos): os órgãos com mais licitações abertas, já contados no catálogo (listar_orgaos).
+      listarOrgaosCatalogo: async (ufs, { esfera, tipo, nome } = {}) => {
+        const { data, error } = await window.__sbClient.rpc("listar_orgaos", { p_uf: ufs.length >= 27 ? null : ufs.join(","), p_so_abertas: true, p_agrupar: false, p_limite: 60, p_esfera: esfera || null, p_tipo: tipo || null, p_termo: nome || null });
+        if (error) throw error;
+        return (data && data.itens) || [];
+      },
       requisitar: async (corpo) => {
         const { data } = await window.__sbClient.auth.getSession();
         const token = data && data.session && data.session.access_token;

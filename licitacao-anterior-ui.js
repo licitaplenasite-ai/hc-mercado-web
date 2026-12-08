@@ -771,7 +771,7 @@
   const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
 
   // listarOrgaos(uf) (opcional, painel): linhas de oportunidades_abertas do estado. Sem ele, só a busca por nome/UASG/CNPJ.
-  function montarPesquisa({ alvo, requisitar, cliente, sancoes, listarOrgaos }) {
+  function montarPesquisa({ alvo, requisitar, cliente, sancoes, listarOrgaos, listarOrgaosCatalogo }) {
     const form = el('form', 'la-form');
     form.noValidate = true;
     let seq = 0;
@@ -875,27 +875,41 @@
     orgao.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); global.clearTimeout(espera); void procurarOrgao(); } });
 
     const linhasPorUf = new Map();
-    // Cada estado é uma leitura de até 5.000 licitações (listarOrgaos, painel). shortcut: até 5 estados por vez; para
-    // "todos", trocar por uma contagem agrupada no banco.
+    // Cada estado é uma leitura de até 5.000 licitações (listarOrgaos, painel): até 5 estados por vez. Acima disso (ou
+    // todos), listarOrgaosCatalogo traz os órgãos com mais licitações abertas já contados no catálogo, sem as UASGs.
     const MAX_UFS_LISTA = 5;
     function botao(texto, aoClicar) { const b = el('button', 'btn-imprimir', texto); b.type = 'button'; b.addEventListener('click', aoClicar); return b; }
     async function listarDoEstado() {
       const ufs = [...uf.options].filter((o) => o.selected && o.value).map((o) => o.value);
       if (!ufs.length) { estadoAchar.textContent = uf.multiple ? 'Marque ao menos um estado.' : 'Escolha o estado.'; if (!uf.multiple) uf.focus(); return; }
-      if (ufs.length > MAX_UFS_LISTA) { estadoAchar.textContent = `Marque até ${MAX_UFS_LISTA} estados por vez (você marcou ${ufs.length}).`; return; }
-      const emUfs = ufs.join(', ');
+      const muitos = ufs.length > MAX_UFS_LISTA;
+      if (muitos && typeof listarOrgaosCatalogo !== 'function') { estadoAchar.textContent = `Marque até ${MAX_UFS_LISTA} estados por vez (você marcou ${ufs.length}).`; return; }
+      const emUfs = muitos ? `${ufs.length} estados` : ufs.join(', ');
       listar.disabled = true; estadoAchar.textContent = `Carregando os órgãos de ${emUfs}…`;
+      let achados;
       try {
-        // Uma leitura por estado ainda não carregado; os já vistos saem da memória.
-        await Promise.all(ufs.filter((u) => !linhasPorUf.has(u)).map(async (u) => { linhasPorUf.set(u, await listarOrgaos(u)); }));
+        if (muitos) {
+          const cidadeBusca = semAcento(cidade.value).trim();
+          achados = (await listarOrgaosCatalogo(ufs, { esfera: esfera.value, tipo: tipo.value, nome: parte.value }))
+            .map((o) => ({ orgao: o.nome, municipio: o.municipio || '', uf: o.uf || '', esfera: ESFERAS_ORGAO[o.esfera === 'D' ? 'E' : o.esfera] || '', uasgs: [], cnpj: o.cnpj || '', abertas: Number(o.abertas) || 0 }))
+            .filter((g) => g.orgao && (!cidadeBusca || semAcento(g.municipio).includes(cidadeBusca)));
+        } else {
+          // Uma leitura por estado ainda não carregado; os já vistos saem da memória.
+          await Promise.all(ufs.filter((u) => !linhasPorUf.has(u)).map(async (u) => { linhasPorUf.set(u, await listarOrgaos(u)); }));
+        }
       } catch {
         estadoAchar.textContent = 'Não foi possível carregar os órgãos agora. Tente de novo.'; return;
       } finally { listar.disabled = false; }
-      const linhas = ufs.flatMap((u) => linhasPorUf.get(u) || []);
-      cidades.replaceChildren(...[...new Set(linhas.map((l) => l.municipio).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((m) => new global.Option(m)));
-      const achados = filtrarOrgaos(linhas, { municipio: cidade.value, esfera: esfera.value, tipo: tipo.value, nome: parte.value });
-      estadoAchar.textContent = achados.length ? `${achados.length} órgão(s) em ${emUfs}${achados.length > 60 ? '. Mostrando os 60 com mais licitações; use cidade ou tipo para achar outro' : ''}.`
-        : 'Nenhum órgão com licitação aberta com esses filtros. Tire a cidade ou o tipo.';
+      if (muitos) {
+        estadoAchar.textContent = achados.length ? `Os ${achados.length} órgãos com mais licitações abertas em ${emUfs}. Use tipo, esfera ou parte do nome para achar outro.`
+          : 'Nenhum órgão com licitação aberta com esses filtros. Tire a cidade ou o tipo.';
+      } else {
+        const linhas = ufs.flatMap((u) => linhasPorUf.get(u) || []);
+        cidades.replaceChildren(...[...new Set(linhas.map((l) => l.municipio).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((m) => new global.Option(m)));
+        achados = filtrarOrgaos(linhas, { municipio: cidade.value, esfera: esfera.value, tipo: tipo.value, nome: parte.value });
+        estadoAchar.textContent = achados.length ? `${achados.length} órgão(s) em ${emUfs}${achados.length > 60 ? '. Mostrando os 60 com mais licitações; use cidade ou tipo para achar outro' : ''}.`
+          : 'Nenhum órgão com licitação aberta com esses filtros. Tire a cidade ou o tipo.';
+      }
       listaAchar.replaceChildren(...achados.slice(0, 60).map((g) => {
         const item = el('div', 'la-orgao');
         const info = el('div', 'la-orgao-info');
