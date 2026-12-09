@@ -1907,16 +1907,6 @@
         <p class="dica-clique" style="margin:4px 0 0;">Pesquise oportunidades publicadas e aplique apenas os filtros que importam. Depois, abra o processo para ver os detalhes e a fonte oficial.</p>
       </div>
     </div>
-    <details class="op-numero" id="op-numero">
-      <summary><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Já tenho o número (UASG + pregão)</summary>
-      <form class="op-linha" id="op-numero-form">
-        <div class="campo"><label for="op-numero-uasg">UASG</label><input id="op-numero-uasg" inputmode="numeric" maxlength="6" placeholder="Ex: 158465" autocomplete="off"></div>
-        <div class="campo"><label for="op-numero-num">Número/ano</label><input id="op-numero-num" maxlength="12" placeholder="Ex: 90012/2026" autocomplete="off"></div>
-        <div class="campo"><label for="op-numero-mod">Modalidade</label><select id="op-numero-mod"><option value="pregao">Pregão eletrônico</option><option value="dispensa">Dispensa eletrônica</option></select></div>
-        <button type="submit" class="btn-buscar" id="op-numero-buscar">Achar</button>
-        <p class="dica-clique op-linha-dica" id="op-numero-status" role="status" aria-live="polite">Para compras do Compras.gov.br. Procuramos nas licitações publicadas e mostramos o link oficial.</p>
-      </form>
-    </details>
     <div class="painel-filtros painel-filtros-recolhivel" id="op-filtros-principais">
       <div class="painel-filtros-recolhivel-cabecalho">
         <h3 class="painel-filtros-recolhivel-titulo">Filtros de busca</h3>
@@ -1935,32 +1925,26 @@
         <p id="op-uf-ajuda" class="dica-multiplos">Selecione um ou mais estados. Sem seleção, pesquisa todos.</p>
       </div>
       <div class="campo">
+        <label for="op-situacao">Situação</label>
+        <select id="op-situacao"><option value="recebendo_proposta">Recebendo proposta</option><option value="todos">Todas, inclusive encerradas</option></select>
+      </div>
+      <!-- Quebra de linha: 1ª linha o que procurar e onde; 2ª o que esconder, o período e o botão. -->
+      <div style="flex-basis:100%;height:0;margin:0;padding:0;" aria-hidden="true"></div>
+      <div class="campo">
         <label for="op-excluir">Não quero ver (opcional)</label>
         <input id="op-excluir" placeholder="Ex: obra, veículo" maxlength="600">
       </div>
       <div class="campo">
-        <label for="op-situacao">Situação</label>
-        <select id="op-situacao"><option value="recebendo_proposta">Recebendo proposta</option><option value="todos">Todas, inclusive encerradas</option></select>
+        <label for="op-data-de">Publicado de</label>
+        <input id="op-data-de" type="date">
+      </div>
+      <div class="campo">
+        <label for="op-data-ate">Publicado até</label>
+        <input id="op-data-ate" type="date">
       </div>
       <button class="btn-buscar" id="op-buscar">Buscar oportunidades</button>
     </div>
     <div class="op-ferramentas" id="op-ferramentas">
-      <div class="op-linha" id="op-onde">
-        <div class="campo">
-          <label for="op-regiao">Região</label>
-          <select id="op-regiao"><option value="">Qualquer</option><option>Norte</option><option>Nordeste</option><option>Centro-Oeste</option><option>Sudeste</option><option>Sul</option></select>
-        </div>
-        <div class="campo">
-          <label for="op-raio-km">Raio (km)</label>
-          <input id="op-raio-km" type="number" min="1" max="3000" step="1" inputmode="numeric" placeholder="Ex: 200">
-        </div>
-        <div class="campo campo-largo">
-          <label for="op-raio-cidade">A partir da cidade</label>
-          <input id="op-raio-cidade" list="op-raio-cidades" autocomplete="off" placeholder="Digite a cidade, ex: Manaus">
-          <datalist id="op-raio-cidades"></datalist>
-        </div>
-        <p class="dica-clique op-linha-dica" id="op-onde-status" role="status" aria-live="polite">Com raio e cidade, a busca ignora os estados marcados e olha todos os que ficam dentro do raio (distância até a sede do município).</p>
-      </div>
       <div class="op-linha" id="op-salvos">
         <div class="campo campo-largo">
           <label for="op-salvos-lista">Meus filtros salvos</label>
@@ -2001,7 +1985,23 @@
       </details>
     </div>
     <details class="painel-filtros-avancados" id="op-mais-filtros" style="margin:8px 2px 0;">
-      <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--azul-texto,#1c63c7);"><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Mais filtros (município, datas, UASG, esfera, valor, órgão)</summary>
+      <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--azul-texto,#1c63c7);"><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Mais filtros (região, raio, município, modalidade, UASG, esfera, valor, órgão)</summary>
+      <div class="op-linha" id="op-onde" style="margin-top:10px;">
+        <div class="campo">
+          <label for="op-regiao">Região</label>
+          <select id="op-regiao"><option value="">Qualquer</option><option>Norte</option><option>Nordeste</option><option>Centro-Oeste</option><option>Sudeste</option><option>Sul</option></select>
+        </div>
+        <div class="campo">
+          <label for="op-raio-km">Raio (km)</label>
+          <input id="op-raio-km" type="number" min="1" max="3000" step="1" inputmode="numeric" placeholder="Ex: 200">
+        </div>
+        <div class="campo campo-largo">
+          <label for="op-raio-cidade">A partir da cidade</label>
+          <input id="op-raio-cidade" list="op-raio-cidades" autocomplete="off" placeholder="Digite a cidade, ex: Manaus">
+          <datalist id="op-raio-cidades"></datalist>
+        </div>
+        <p class="dica-clique op-linha-dica" id="op-onde-status" role="status" aria-live="polite">Com raio e cidade, a busca ignora os estados marcados e olha todos os que ficam dentro do raio (distância até a sede do município).</p>
+      </div>
       <div class="painel-filtros" style="margin-top:10px;">
         <div class="campo">
           <label for="op-municipio">Município</label>
@@ -2009,14 +2009,6 @@
             <select id="op-municipio" class="select-municipio"></select>
             <button type="button" class="btn-limpar-select" data-limpa="op-municipio" title="Limpar município selecionado" aria-label="Limpar município selecionado">✕</button>
           </div>
-        </div>
-        <div class="campo">
-          <label for="op-data-de">Publicado de</label>
-          <input id="op-data-de" type="date">
-        </div>
-        <div class="campo">
-          <label for="op-data-ate">Publicado até</label>
-          <input id="op-data-ate" type="date">
         </div>
         <div class="campo">
           <label for="op-uasg">UASG (só órgãos federais/distritais)</label>
@@ -2048,7 +2040,7 @@
           <input id="op-orgao" placeholder="Ex: Ministério da Saúde">
         </div>
         <div class="campo">
-          <label for="op-periodo-por">As datas acima valem para</label>
+          <label for="op-periodo-por">As datas da busca valem para</label>
           <select id="op-periodo-por"><option value="">Data de publicação</option><option value="abertura">Data de abertura (fim das propostas)</option></select>
         </div>
         <div class="campo">
@@ -2089,6 +2081,16 @@
       <p class="dica-clique" style="margin:8px 2px 0;">Palavras-chave: cada termo entre vírgulas é procurado como frase exata (ex.: "papel sulfite"); basta um deles aparecer. Use "Precisa ter também" para exigir todos e "Não quero ver" para excluir. ME/EPP e SRP são lidos do texto e do cadastro oficial da licitação; o filtro de órgãos sem disputa só aparece quando já temos o histórico de pregões anteriores desse órgão.</p>
       <p class="dica-clique" style="margin:8px 2px 0;">Deixe as duas datas em branco para buscar em todo o histórico. Preencha pra buscar num período específico (ex: últimos 30 ou 60 dias) — inclui licitações já encerradas nesse período, não só as que ainda estão com prazo aberto.</p>
       <p class="dica-clique" style="margin:8px 2px 0;">Esfera: quando o portal oficial não informa, classificamos pelo nome do órgão — em casos raros pode ficar "Não classificado". Licitações publicadas há poucas horas podem ainda não ter valor, código e modo de disputa (com o filtro de modo de disputa, elas ficam de fora). Produto ou serviço e valor do item são conferidos nos itens oficiais das 40 primeiras licitações da lista.</p>
+    </details>
+    <details class="op-numero" id="op-numero" style="margin:8px 2px 0;border:0;padding:0;background:none;">
+      <summary><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Já tenho o número (UASG + pregão)</summary>
+      <form class="op-linha" id="op-numero-form">
+        <div class="campo"><label for="op-numero-uasg">UASG</label><input id="op-numero-uasg" inputmode="numeric" maxlength="6" placeholder="Ex: 158465" autocomplete="off"></div>
+        <div class="campo"><label for="op-numero-num">Número/ano</label><input id="op-numero-num" maxlength="12" placeholder="Ex: 90012/2026" autocomplete="off"></div>
+        <div class="campo"><label for="op-numero-mod">Modalidade</label><select id="op-numero-mod"><option value="pregao">Pregão eletrônico</option><option value="dispensa">Dispensa eletrônica</option></select></div>
+        <button type="submit" class="btn-buscar" id="op-numero-buscar">Achar</button>
+        <p class="dica-clique op-linha-dica" id="op-numero-status" role="status" aria-live="polite">Para compras do Compras.gov.br. Procuramos nas licitações publicadas e mostramos o link oficial.</p>
+      </form>
     </details>
     <details class="painel-filtros-avancados" id="op-orgaos" style="margin:8px 2px 0;">
       <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--azul-texto,#1c63c7);"><svg class='icone-ph'><use href='#ph-map-pin'></use></svg> Órgãos compradores (por estado e portal, com CAPAG)</summary>
