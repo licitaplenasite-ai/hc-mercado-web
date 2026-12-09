@@ -70,7 +70,7 @@
     botaoZip.title = "Os marcados na coluna PDF, ou todos da pasta escolhida, separados em pastas";
     const status = criar("p", { className: "nota", id: "lp-zip-status" });
     status.setAttribute("aria-live", "polite");
-    const barra = criar("div", { className: "lp-pastas-barra", style: "display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px" }, [criar("label", { className: "nota" }, ["Pasta ", seletor]), botaoZip, lista]);
+    const barra = criar("div", { className: "lp-pastas-barra", style: "display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px" }, [criar("label", { className: "nota", style: "margin:0" }, ["Pasta ", seletor]), botaoZip, lista]);
     const wrap = corpo.closest(".tabela-wrap");
     wrap?.before(barra);
     wrap?.after(status);
