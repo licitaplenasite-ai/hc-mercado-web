@@ -6818,7 +6818,32 @@
       processarPagina(dados, demais[i].termo);
     });
 
+    // "Achado nos itens" só entra conferido: para "evento" a busca do PNCP devolve "eventual aquisição de material
+    // permanente" (ela corta a palavra no radical). Lê os itens do edital e exige o termo no nome de um deles (09/12).
+    // shortcut: confere até MAX_CONFERIR_ITENS editais por busca e descarta o resto; subir se faltar resultado bom.
+    const aConferir = [...encontradosPorId].filter(([, o]) => o.achadoNosItens);
+    await emLotes(aConferir.map(([chave, o], i) => async () => {
+      if (i >= MAX_CONFERIR_ITENS || !(await itensBatemComTermos(o.numeroControlePNCP, palavras))) encontradosPorId.delete(chave);
+    }), PEDIDOS_PNCP_SIMULTANEOS);
+
     return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais, parcial };
+  }
+  const MAX_CONFERIR_ITENS = 40;
+  // Itens já lidos nesta sessão: "Carregar mais" e filtros repetem a busca sem pedir de novo.
+  const itensConferidos = new Map();
+  async function itensBatemComTermos(numeroControle, palavras) {
+    const partes = partesNumeroControleCliente(numeroControle);
+    if (!partes) return false;
+    if (!itensConferidos.has(numeroControle)) {
+      try {
+        const resp = await fetchComSessao(`/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
+        const dados = resp.ok ? await resp.json() : null;
+        if (!dados || !Array.isArray(dados.itens)) return false; // falha não fica guardada: tenta na próxima busca
+        itensConferidos.set(numeroControle, dados.itens.map((it) => it.descricao || ""));
+      } catch (e) { return false; }
+    }
+    // Só o nome do item (começo da descrição): "evento" no meio da ficha técnica de uma caixa de som não é compra de evento.
+    return itensConferidos.get(numeroControle).some((d) => bateComSegmento(d.slice(0, 80), palavras));
   }
 
   // Monta um par rótulo:valor do dl.boletim-meta, mostrando "Não informado" em vez de
