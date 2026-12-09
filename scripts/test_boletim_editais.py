@@ -636,13 +636,16 @@ def test_conferir_achados_so_aceita_termo_no_texto_ou_no_nome_de_um_item():
         {"numeroControlePNCP": "B", "objetoCompra": "Registro de preço para eventual aquisição de material permanente"},
         {"numeroControlePNCP": "C", "objetoCompra": "Eventual contratação sob demanda"},
         {"numeroControlePNCP": "D", "objetoCompra": "Eventual fornecimento de materiais"},
+        {"numeroControlePNCP": "E", "objetoCompra": "Eventual fornecimento de EPI e material de limpeza"},
     ]}
-    nomes = {"B": "Câmara para conservação | Mesa de escritório", "C": "TENDAS PARA EVENTOS | Palco"}
+    # E: 1 item de evento entre 10 de outra coisa fica de fora (Nova Olinda do Norte, 09/12).
+    nomes = {"B": "Câmara para conservação | Mesa de escritório", "C": "TENDAS PARA EVENTOS | Palco",
+             "E": "TENDAS PARA EVENTOS | " + " | ".join(["Luva de raspa"] * 9)}
 
     def ler(numero):
         if numero == "D":
             raise OSError("PNCP fora do ar")
         return nomes.get(numero, "")
 
-    achados = {"evento": ["A", "B", "C", "D", "FORA-DO-POOL"]}
+    achados = {"evento": ["A", "B", "C", "D", "E", "FORA-DO-POOL"]}
     assert be.conferir_achados(achados, pool, ler_nomes=ler) == {"evento": ["A", "C"]}

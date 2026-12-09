@@ -6845,8 +6845,13 @@
       } catch (e) { return false; }
     }
     // Só o nome do item (começo da descrição): "evento" no meio da ficha técnica de uma caixa de som não é compra de evento.
-    return itensConferidos.get(numeroControle).some((d) => bateComSegmento(d.slice(0, 80), palavras));
+    // E precisa ser parte relevante da compra: 1 "tenda para eventos" entre 23 itens de EPI e limpeza (Nova Olinda do
+    // Norte, 09/12) não é licitação de evento. Abaixo de PARTE_MINIMA_ITENS dos itens, o edital fica de fora.
+    const nomes = itensConferidos.get(numeroControle);
+    const batem = nomes.filter((d) => bateComSegmento(d.slice(0, 80), palavras)).length;
+    return batem > 0 && batem / nomes.length >= PARTE_MINIMA_ITENS;
   }
+  const PARTE_MINIMA_ITENS = 0.2;
 
   // Monta um par rótulo:valor do dl.boletim-meta, mostrando "Não informado" em vez de
   // esconder o campo quando a API do PNCP não trouxe valor pra ele (mesmo padrão que o

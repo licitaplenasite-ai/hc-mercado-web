@@ -719,6 +719,7 @@ def buscar_achados_pncp(termos, ufs, orcamento_min=None):
 URL_ITENS_PNCP = "https://pncp.gov.br/api/pncp/v1/orgaos/{}/compras/{}/{}/itens?pagina=1&tamanhoPagina=100"
 MAX_CONFERIR_ITENS = int(os.environ.get("MAX_CONFERIR_ITENS", "300"))  # editais lidos por rodada; o resto e descartado
 LETRAS_NOME_ITEM = 80
+PARTE_MINIMA_ITENS = float(os.environ.get("PARTE_MINIMA_ITENS", "0.2"))  # fatia dos itens que precisa bater com o termo
 
 
 def _nomes_dos_itens(numero_controle):
@@ -746,8 +747,13 @@ def conferir_achados(achados, pool, ler_nomes=_nomes_dos_itens):
                     nomes[n] = ler_nomes(n)
                 except Exception:
                     nomes[n] = ""  # sem os itens nao da para conferir: fica de fora
-        indices = _casar_termos({"termos": [termo], "editais": [{"texto": textos[n] + " | " + nomes.get(n, "")} for n in do_pool]})["indices"]
-        conferidos[termo] = [do_pool[i] for i in indices]
+        no_texto = set(_casar_termos({"termos": [termo], "editais": [{"texto": textos[n]} for n in do_pool]})["indices"])
+        # Item solto nao basta: 1 "tenda para eventos" entre 23 itens de EPI e limpeza nao e licitacao de evento (09/12).
+        partes = [(i, nome) for i, n in enumerate(do_pool) for nome in nomes.get(n, "").split(" | ") if nome]
+        batem = [partes[j][0] for j in _casar_termos({"termos": [termo], "editais": [{"texto": nome} for _, nome in partes]})["indices"]] if partes else []
+        total = [i for i, _ in partes]
+        conferidos[termo] = [n for i, n in enumerate(do_pool)
+                             if i in no_texto or (batem.count(i) and batem.count(i) / total.count(i) >= PARTE_MINIMA_ITENS)]
         log("Conferencia dos itens para '" + termo + "': " + str(len(conferidos[termo])) + " de " + str(len(do_pool)) + " edital(is) do pool.")
     return conferidos
 
