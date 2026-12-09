@@ -80,11 +80,11 @@ const SOFTWARE = {
 // (como o site da HC), idioma pt-BR (o site tem uma língua só: hreflang aponta para a própria página e para x-default),
 // cartão do X/Twitter completo e o feed RSS do blog.
 const cabecaSeo = (url, titulo, descricao, imagem) => {
-  const capa = imagem !== "/logo.png";
+  // Capa 1200x630 em toda página: a logo branca de fundo transparente saía como quadro branco no WhatsApp (09/12).
   return ['<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">',
     `<link rel="alternate" hreflang="pt-BR" href="${url}">`, `<link rel="alternate" hreflang="x-default" href="${url}">`,
     `<link rel="alternate" type="application/rss+xml" title="Blog do LicitaPlena" href="${SITE}/feed.xml">`,
-    ...(capa ? ['<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta property="og:image:type" content="image/jpeg">'] : []),
+    '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta property="og:image:type" content="image/jpeg">',
     `<meta property="og:image:alt" content="${esc(titulo)}">`,
     `<meta name="twitter:title" content="${esc(titulo)}">`, `<meta name="twitter:description" content="${esc(descricao)}">`, `<meta name="twitter:image" content="${SITE}${imagem}">`].join("\n");
 };
@@ -155,7 +155,7 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 @media (max-width:760px){.c{padding:0 16px}h1{font-size:27px;line-height:35px}.mapa-site{grid-template-columns:1fr 1fr}.menu{order:3;width:100%;margin:0 -10px 6px}.topo .c{padding-top:8px}.acoes .btn{flex:1 1 auto}.chamada{padding:20px}}
 @media (max-width:420px){.acoes{width:100%}.chamada .btn{width:100%}}`;
 
-function pagina({ arquivo, titulo, descricao, corpo, schemas = [], migalhas = [], tipoOg = "website", indexar = true, imagem = "/logo.png" }) {
+function pagina({ arquivo, titulo, descricao, corpo, schemas = [], migalhas = [], tipoOg = "website", indexar = true, imagem = "/capa-link.jpg" }) {
   const url = SITE + urlDe(arquivo);
   const grafo = { "@context": "https://schema.org", "@graph": [ORGANIZACAO, ...schemas, ...(migalhas.length ? [migalhasSchema(migalhas)] : [])] };
   const trilha = migalhas.length ? `<ol class="migalhas">${migalhas.map(([n, u], i) => (i === migalhas.length - 1 ? `<li aria-current="page">${esc(n)}</li>` : `<li><a href="${u}">${esc(n)}</a></li>`)).join("")}</ol>` : "";
@@ -173,7 +173,7 @@ ${indexar ? `<link rel="canonical" href="${url}">` : '<meta name="robots" conten
 <meta property="og:title" content="${esc(titulo)}">
 <meta property="og:description" content="${esc(descricao)}">
 ${indexar ? `<meta property="og:url" content="${url}">\n` : ""}<meta property="og:image" content="${SITE}${imagem}">
-<meta name="twitter:card" content="${imagem === "/logo.png" ? "summary" : "summary_large_image"}">
+<meta name="twitter:card" content="summary_large_image">
 ${indexar ? cabecaSeo(url, titulo, descricao, imagem) + "\n" : ""}<link rel="icon" type="image/png" href="/favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -415,7 +415,7 @@ function montarIndex(html, artigos) {
   const descricao = html.match(/<meta name="description" content="([^"]*)"/)[1];
   const cabeca = [`<link rel="canonical" href="${SITE}/">`, '<meta property="og:type" content="website">', '<meta property="og:site_name" content="LicitaPlena">',
     '<meta property="og:locale" content="pt_BR">', `<meta property="og:title" content="${titulo}">`, `<meta property="og:description" content="${descricao}">`,
-    `<meta property="og:url" content="${SITE}/">`, `<meta property="og:image" content="${SITE}/logo.png">`, '<meta name="twitter:card" content="summary">', cabecaSeo(`${SITE}/`, titulo, descricao, "/logo.png"),
+    `<meta property="og:url" content="${SITE}/">`, `<meta property="og:image" content="${SITE}/capa-link.jpg">`, '<meta name="twitter:card" content="summary_large_image">', cabecaSeo(`${SITE}/`, titulo, descricao, "/capa-link.jpg"),
     jsonld({ "@context": "https://schema.org", "@graph": [ORGANIZACAO, { "@type": "WebSite", "@id": `${SITE}/#site`, name: "LicitaPlena", url: `${SITE}/`, inLanguage: "pt-BR", publisher: { "@id": `${SITE}/#organizacao` } }, SOFTWARE, faqSchema(faqDoIndex(html))] })].join("\n");
   const blog = `<ul class="grade-blog">${artigos.slice(0, 3).map((a) => `<li>${imgCapa(a.slug, "grade-blog-capa")}<p class="sobretitulo">${esc(CATEGORIAS[a.categoria])}</p><h3><a href="/blog/${a.slug}">${esc(a.titulo)}</a></h3><p>${esc(a.resumo)}</p></li>`).join("")}</ul>`;
   let saida = trocarBloco(html, "seo-cabeca", cabeca);
