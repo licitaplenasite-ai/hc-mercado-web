@@ -464,15 +464,15 @@
   .campo .dica-multiplos { margin: 0; font-size: 11px; color: var(--texto-fraco); text-transform: none; }
   /* Os campos de UF têm uma dica abaixo do controle. Sem esta regra, o flex alinhava
      todos os demais campos pelo rodapé da dica e deixava seus rótulos/desenhos fora
-     de linha. Nos dois filtros principais, todos começam pela mesma linha; o botão
+     de linha. Em todo painel com dica (Convênios ficava torto, 09/12), todos começam pela mesma linha; o botão
      começa na altura dos controles. */
-  #bol-config-painel, #op-filtros-principais { align-items: flex-start; }
-  #bol-config-painel > .btn-buscar, #op-filtros-principais > .btn-buscar {
+  .painel-filtros:has(> .campo > .dica-multiplos) { align-items: flex-start; }
+  .painel-filtros:has(> .campo > .dica-multiplos) > .btn-buscar, #duvida-form > .btn-buscar {
     align-self: flex-start;
     margin-top: 23px;
   }
   @media (max-width: 768px) {
-    #bol-config-painel > .btn-buscar, #op-filtros-principais > .btn-buscar {
+    .painel-filtros:has(> .campo > .dica-multiplos) > .btn-buscar, #duvida-form > .btn-buscar {
       margin-top: 0;
     }
   }
