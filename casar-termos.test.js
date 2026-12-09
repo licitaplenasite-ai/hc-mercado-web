@@ -114,3 +114,14 @@ test("etiquetas: locação vence compra; gatilho do tema etiqueta quando não h�
   // Gatilho vago não etiqueta sozinho: "sistema" de abastecimento de água não é software.
   assert.deepEqual(C.etiquetas("Manutenção do sistema de bombeamento da estação"), []);
 });
+
+test("termo só de passagem não casa: finalidade de outra compra e cota de patrocínio (09/12)", () => {
+  const C = require("./casar-termos.js");
+  const termos = ["eventos", "sonorização", "tendas"];
+  assert.equal(C.casa("REGISTRO DE PREÇOS PARA AQUISIÇÃO DE CAMISETAS, BLUSAS MODELO POLO E COLETES PERSONALIZADOS, DESTINADOS AO ATENDIMENTO DOS PROJETOS, EVENTOS E AÇÕES INSTITUCIONAIS", termos), false);
+  assert.equal(C.casa("CREDENCIAMENTO PARA A CAPTAÇÃO DE COTAS DE PATROCÍNIO PARA APOIO NO CUSTEIO DOS EVENTOS PREVISTOS NO CALENDÁRIO DE EVENTOS DO MUNICÍPIO", termos), false);
+  assert.equal(C.casa("Captação de cotas de patrocínio para eventos", ["patrocínio"]), true);
+  // O que é do mercado continua entrando, com a finalidade depois ou sem mercado claro no objeto principal.
+  assert.equal(C.casa("Contratação de serviços de locação de estrutura para eventos, sonorização e iluminação, para atender as necessidades da Câmara", termos), true);
+  assert.equal(C.casa("Contratação de empresa especializada para atender os eventos do município", termos), true);
+});

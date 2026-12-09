@@ -70,8 +70,24 @@
     const lista = palavras(texto);
     if (!lista.length) return null;
     const doTexto = new Set(lista);
+    const casaCom = (t, conjunto, ordem) => t.alternativas.some((ps) => ps.every((p) => palavraCasa(p, conjunto, ordem)));
+    // 09/12, busca de "eventos": entravam "aquisição de camisetas [...] destinados ao atendimento dos eventos" e
+    // "captação de cotas de patrocínio para custeio dos eventos". O termo só de passagem não vale quando:
+    // - o órgão está pedindo patrocínio (não compra nada), salvo se o cliente procura patrocínio;
+    // - aparece só na finalidade ("destinados a atender...") e o objeto principal já diz outro mercado.
+    const plano = String(texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const pedePatrocinio = /cotas? de patrocinio/.test(plano);
+    // Como nas etiquetas: o que está entre parênteses é detalhe, não o objeto principal.
+    const semParenteses = plano.replace(/\([^)]*\)?/g, " ");
+    const corte = semParenteses.search(FIM_DO_OBJETO);
+    const principal = corte > 0 || semParenteses !== plano ? palavras(corte > 0 ? semParenteses.slice(0, corte) : semParenteses) : null;
+    const principalDizOutroMercado = principal && achadosNoTrecho(principal).size > 0;
+    const doPrincipal = principal && new Set(principal);
     for (const t of preparar(termos)) {
-      if (t.alternativas.some((ps) => ps.every((p) => palavraCasa(p, doTexto, lista)))) return t.termo;
+      if (!casaCom(t, doTexto, lista)) continue;
+      if (pedePatrocinio && !/patrocin/.test(T.chave(t.termo))) continue;
+      if (principalDizOutroMercado && !casaCom(t, doPrincipal, principal)) continue;
+      return t.termo;
     }
     return null;
   }
@@ -126,7 +142,7 @@
     frases: frasesDe(t.termos, NAO_DIZ_O_MERCADO),
     gatilhos: frasesDe(t.gatilhos, GATILHO_VAGO),
   }));
-  const FIM_DO_OBJETO = /;|\b(incluindo|inclusive|compreendendo|abrangendo|com fornecimento|bem como|conforme|de acordo com|a fim de|para suprir|nas dependencias|(?:para|visando|objetivando|destinad[ao]s?|em)(?: [ao]s?)? atend\w*)\b/;
+  const FIM_DO_OBJETO = /;|\b(incluindo|inclusive|compreendendo|abrangendo|com fornecimento|bem como|conforme|de acordo com|a fim de|para suprir|nas dependencias|(?:para|visando|objetivando|destinad[ao]s?|em)(?: (?:ao|a|o)s?)? atend\w*)\b/;
   const PESO_OBJETO = 3;
   const MAX_ETIQUETAS = 2;
 
