@@ -713,6 +713,45 @@ def buscar_achados_pncp(termos, ufs, orcamento_min=None):
     return {t: sorted(n) for t, n in achados.items()}
 
 
+# "Achado nos itens" so entra conferido (09/12): para "evento" a busca do PNCP devolve "eventual aquisicao de material
+# permanente" (corta a palavra no radical) e caixa de som com "eventos" no meio da ficha tecnica. Mesma regra do painel
+# (itensBatemComTermos): o termo precisa estar no NOME de um item (comeco da descricao) ou no texto do edital.
+URL_ITENS_PNCP = "https://pncp.gov.br/api/pncp/v1/orgaos/{}/compras/{}/{}/itens?pagina=1&tamanhoPagina=100"
+MAX_CONFERIR_ITENS = int(os.environ.get("MAX_CONFERIR_ITENS", "300"))  # editais lidos por rodada; o resto e descartado
+LETRAS_NOME_ITEM = 80
+
+
+def _nomes_dos_itens(numero_controle):
+    # shortcut: le so os 100 primeiros itens do edital; ler todas as paginas se faltar achado bom.
+    m = re.match(r"^(\d{14})-\d+-0*(\d+)/(\d{4})$", numero_controle or "")
+    if not m:
+        return ""
+    req = urllib.request.Request(URL_ITENS_PNCP.format(m.group(1), m.group(3), m.group(2)),
+                                 headers={"Accept": "application/json", "User-Agent": USER_AGENT_NAVEGADOR})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        itens = json.loads(resp.read().decode("utf-8") or "[]")
+    return " | ".join(str((i or {}).get("descricao") or "")[:LETRAS_NOME_ITEM] for i in (itens if isinstance(itens, list) else []))
+
+
+def conferir_achados(achados, pool, ler_nomes=_nomes_dos_itens):
+    # Devolve achados so com os editais do pool em que o termo esta no texto ou no nome de um item.
+    textos = {e.get("numeroControlePNCP"): _texto_edital(e) for lista in pool.values() for e in lista if e.get("numeroControlePNCP")}
+    nomes = {}
+    conferidos = {}
+    for termo, numeros in achados.items():
+        do_pool = [n for n in numeros if n in textos]
+        for n in do_pool:
+            if n not in nomes and len(nomes) < MAX_CONFERIR_ITENS:
+                try:
+                    nomes[n] = ler_nomes(n)
+                except Exception:
+                    nomes[n] = ""  # sem os itens nao da para conferir: fica de fora
+        indices = _casar_termos({"termos": [termo], "editais": [{"texto": textos[n] + " | " + nomes.get(n, "")} for n in do_pool]})["indices"]
+        conferidos[termo] = [do_pool[i] for i in indices]
+        log("Conferencia dos itens para '" + termo + "': " + str(len(conferidos[termo])) + " de " + str(len(do_pool)) + " edital(is) do pool.")
+    return conferidos
+
+
 # O boletim diario deve trazer so os editais publicados recentemente
 # (nao todos os que ainda estao com proposta aberta, que pode incluir
 # coisa publicada semanas atras). A busca no PNCP usa uma janela grande
@@ -1413,6 +1452,7 @@ def main():
     todas_palavras = [p for d in destinatarios for p in d["palavras_chave"]] + [p for j in jornais for p in _palavras_do_texto(j["filtro"].get("palavrasRaw"))]
     try:
         achados = buscar_achados_pncp(termos_para_buscar(todas_palavras), None if precisa_todas else ufs_para_buscar)
+        achados = conferir_achados(achados, pool)
     except Exception as e:  # a busca por termo so soma achados: nunca segura os e-mails
         log("AVISO: busca do PNCP por termo indisponivel (" + str(e) + "); boletim segue sem ela.")
         achados = {}

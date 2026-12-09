@@ -627,3 +627,22 @@ def test_boletim_por_email_usa_o_prazo_efetivo_da_fonte_extra():
     sessao_passada = b.edital_fora_do_pncp({"publicacao": "2026-12-01", "encerramento": None, "dataSessao": "2026-11-19"})
     sessao_futura = b.edital_fora_do_pncp({"publicacao": "2026-12-01", "encerramento": None, "dataSessao": "2026-12-09"})
     assert b.filtrar_por_publicacao_recente([sessao_passada, sessao_futura], agora=agora) == [sessao_futura]
+
+
+def test_conferir_achados_so_aceita_termo_no_texto_ou_no_nome_de_um_item():
+    # 09/12: "evento" trazia "eventual aquisição de material permanente" (a busca do PNCP corta a palavra no radical).
+    pool = {"AM": [
+        {"numeroControlePNCP": "A", "objetoCompra": "Locação de estrutura para eventos"},
+        {"numeroControlePNCP": "B", "objetoCompra": "Registro de preço para eventual aquisição de material permanente"},
+        {"numeroControlePNCP": "C", "objetoCompra": "Eventual contratação sob demanda"},
+        {"numeroControlePNCP": "D", "objetoCompra": "Eventual fornecimento de materiais"},
+    ]}
+    nomes = {"B": "Câmara para conservação | Mesa de escritório", "C": "TENDAS PARA EVENTOS | Palco"}
+
+    def ler(numero):
+        if numero == "D":
+            raise OSError("PNCP fora do ar")
+        return nomes.get(numero, "")
+
+    achados = {"evento": ["A", "B", "C", "D", "FORA-DO-POOL"]}
+    assert be.conferir_achados(achados, pool, ler_nomes=ler) == {"evento": ["A", "C"]}
