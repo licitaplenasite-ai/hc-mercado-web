@@ -16,6 +16,7 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `senac_am.js` | `senac_am` | SENAC Amazonas — lista de licitações do site regional | `coletar_fontes_extras.js` |
 | `senar_am.js` | `senar_am` | SENAR Amazonas — licitações em andamento (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
 | `sest_senat.js` | `sest_senat` | SEST SENAT — E-Compras (nacional e todas as unidades) | `coletar_fontes_extras.js` |
+| `fieam.js` | `fieam` | SESI/SENAI Amazonas — Portal de Licitações FIEAM (API JSON) | `coletar_fontes_extras.js` |
 | `senar.js` | `senar` | SENAR — licitações em andamento das Administrações Regionais (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
 | `paradigma_wbc.js` | `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems` | Portais de compras das federações de indústria (SESI, SENAI, IEL) em MG, RJ, SC, BA, CE, MS | `coletar_fontes_extras.js` |
 | `petrobras.js` | `petrobras` | Petrobras — oportunidades do Petronect | `coletar_fontes_extras.js` |
@@ -41,7 +42,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |

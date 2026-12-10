@@ -6,6 +6,7 @@ const path = require("node:path");
 const senac = require("./senac_am");
 const senar = require("./senar_am");
 const sest = require("./sest_senat");
+const fieam = require("./fieam");
 const { paraLinha } = require("./comum");
 const { coletarFonte } = require("../coletar_fontes_extras");
 
@@ -73,6 +74,21 @@ test("SEST SENAT: mural em andamento vira itens com UF da unidade e datas de Bra
   assert.deepEqual([moto.orgao.uf, moto.orgao.municipio], ["PE", "SERRA TALHADA"]);
   assert.equal(sest.dataDotNet("/Date(-62135589600000)/"), null);
   await assert.rejects(sest.listar({ cliente: { json: async () => ({}) }, desdeIso: "2026-08-02" }), /SEST SENAT: mural sem lista/);
+});
+
+test("FIEAM: API em andamento vira itens do SESI/SENAI no AM com sessão e edital", async () => {
+  const urls = [];
+  const cliente = { json: async (url) => { urls.push(url); return JSON.parse(ler("fieam/licitacoes-andamento.json")); } };
+  const itens = await fieam.listar({ cliente });
+  assert.equal(urls.length, 1, "sem próxima página, para na primeira");
+  assert.match(urls[0], /status=A/);
+  const senai = itens.find((i) => i.numero === "194");
+  assert.deepEqual([senai.orgao.nome, senai.orgao.uf, senai.ano, senai.aberto], ["SENAI - Amazonas", "AM", 2026, true]);
+  assert.equal(senai.encerramento, "2026-12-17T00:00:00");
+  assert.match(senai.linkEdital, /^https:\/\/licitacoes\.fieam\.com\.br\/media\/.+194\.docx$/);
+  assert.equal(itens.find((i) => i.numero === "190").orgao.nome, "SESI - Amazonas");
+  assert.equal(fieam.nomeDoOrgao([]), fieam.ORGAO.nome);
+  await assert.rejects(fieam.listar({ cliente: { json: async () => ({}) } }), /FIEAM: API de licitações sem lista/);
 });
 
 test("Robô: publicação achada no detalhe fica a da primeira leitura nas rodadas seguintes", async () => {

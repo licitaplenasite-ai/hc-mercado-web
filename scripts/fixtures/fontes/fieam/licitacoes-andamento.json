@@ -1,0 +1,94 @@
+{
+ "count": 39,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "id": 2089,
+   "numero": 194,
+   "titulo": "aquisição de materiais diversos para serem utilizados durante as aula",
+   "data_abertura": "2026-12-17",
+   "empresas": [
+    {
+     "id": 4,
+     "nome": "SENAI"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "RCAProcesso de Seleção",
+   "objeto": "aquisição de materiais diversos para serem utilizados durante as aulas práticas dos cursos da área de Corte e Costura da Agência SENAI Ernesto Thalheimer – Itacoatiara/AM",
+   "documentos": [
+    {
+     "id": 4909,
+     "descricao": "Edital",
+     "arquivo": "/media/EDITAL_PROCESSO_DE_SELE%C3%87%C3%83O_ABERTO_194.docx",
+     "tipo": "Edital"
+    }
+   ],
+   "status": "Em andamento",
+   "criterios_julgamento": "Menor Preço",
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  },
+  {
+   "id": 2085,
+   "numero": 190,
+   "titulo": "aquisição de grupo gerador (incluso a instalação) para atender o SESI",
+   "data_abertura": "2026-12-15",
+   "empresas": [
+    {
+     "id": 3,
+     "nome": "SESI"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "RCAProcesso de Seleção",
+   "objeto": "aquisição de grupo gerador (incluso a instalação) para atender o SESI SAÚDE LESTE",
+   "documentos": [
+    {
+     "id": 4905,
+     "descricao": "Edital",
+     "arquivo": "/media/EDITAL_PROCESSO_DE_SELE%C3%87%C3%83O_ABERTO_190.docx",
+     "tipo": "Edital"
+    }
+   ],
+   "status": "Em andamento",
+   "criterios_julgamento": "Menor Preço",
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  },
+  {
+   "id": 2077,
+   "numero": 182,
+   "titulo": "Registro de Preços para contratação de empresa especializada no forne",
+   "data_abertura": "2026-12-04",
+   "empresas": [
+    {
+     "id": 6,
+     "nome": "SISTEMA FIEAM"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "RCAProcesso de Seleção",
+   "objeto": "Registro de Preços para contratação de empresa especializada no fornecimento e instalação de licenças, manutenção e consultoria especializada na solução de Gestão de Serviços Corporativos e Gestão Administrativa para atender o Sistema FIEAM",
+   "documentos": [
+    {
+     "id": 4876,
+     "descricao": "Edital",
+     "arquivo": "/media/EDITAL_PROCESSO_DE_SELE%C3%87%C3%83O_ABERTO_182.docx",
+     "tipo": "Edital"
+    }
+   ],
+   "status": "Em andamento",
+   "criterios_julgamento": "Menor Preço",
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  }
+ ]
+}

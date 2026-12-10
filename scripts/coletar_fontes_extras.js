@@ -32,6 +32,7 @@ const ADAPTADORES = {
   senac_am: require("./fontes/senac_am"),
   senar_am: require("./fontes/senar_am"),
   sest_senat: require("./fontes/sest_senat"),
+  fieam: require("./fontes/fieam"),
   senar: require("./fontes/senar"),
   fiemg: require("./fontes/paradigma_wbc").fiemg,
   firjan: require("./fontes/paradigma_wbc").firjan,
