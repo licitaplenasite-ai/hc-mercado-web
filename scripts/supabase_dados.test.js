@@ -121,6 +121,7 @@ test("baixarMaisRecentes usa ordem servida pelo índice, pagina sem OFFSET, deix
       const or = q.get("or");
       if (or) {
         const [, d, k] = or.match(/^\(d\.lt\."([^"]+)",and\(d\.eq\."[^"]+",k\.lt\."([^"]+)"\)\)$/);
+        assert.ok(q.getAll("d").includes(`lte.${d}`), "lte limita o índice: sem ele cada página relê o que é mais novo (10/12)");
         resto = resto.filter((l) => l.d < d || (l.d === d && l.k < k));
       }
     } else {

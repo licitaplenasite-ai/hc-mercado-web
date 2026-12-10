@@ -20,7 +20,11 @@ function bancoFalso({ anteriores = [], pncp = [] } = {}) {
   return { chamadas,
     restFetch: async (caminho, op = {}) => {
       if (op.method === "DELETE") { chamadas.deletes.push(decodeURIComponent(caminho)); return {}; }
-      if (caminho.includes("numero_controle_pncp=like.")) return { json: async () => pncp };
+      if (caminho.includes("numero_controle_pncp=like.")) {
+        // Faixa na chave primária: sem ela a consulta varria a UF e dava statement timeout (10/12).
+        assert.ok(caminho.includes("chave=gte.13659617000165&chave=lt.13659617000166"), caminho);
+        return { json: async () => pncp };
+      }
       return { json: async () => anteriores };
     },
     upsertEmLotes: async (tabela, linhas) => { chamadas.upserts.push(...linhas); return linhas.length; } };

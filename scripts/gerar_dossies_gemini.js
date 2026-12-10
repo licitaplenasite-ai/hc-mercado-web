@@ -389,7 +389,8 @@ async function carregarCandidatos(agora = Date.now()) {
   const desde = new Date(agora - DIAS_BOLETIM * 86400000).toISOString().slice(0, 10);
   const hoje = new Date(agora).toISOString().slice(0, 10);
   const antecipados = await carregarAntecipados(desde, hoje);
-  const boletim = (await consultarEmLotes("oportunidades_abertas", "numero_controle_pncp", enviados, "numero_controle_pncp,publicacao,encerramento", `&publicacao=gte.${desde}`))
+  // Pela chave (primária = número de controle): numero_controle_pncp não tem índice e a busca dava statement timeout (10/12).
+  const boletim = (await consultarEmLotes("oportunidades_abertas", "chave", enviados, "numero_controle_pncp,publicacao,encerramento", `&publicacao=gte.${desde}`))
     .filter((linha) => !linha.encerramento || linha.encerramento >= hoje);
   const numeros = [...new Set([...fila, ...boletim, ...antecipados].map((linha) => linha.numero_controle_pncp))];
   const dossies = await consultarEmLotes("dossies_editais", "numero_controle_pncp", numeros, "numero_controle_pncp,versao,status");

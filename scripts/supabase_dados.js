@@ -127,7 +127,9 @@ async function baixarMaisRecentes(tabela, selecao, colunaData, chave, maximo) {
   const colunas = encodeURIComponent(`${selecao},${colunaData},${chave}`);
   const passadas = [
     { filtro: `&${colunaData}=not.is.null`, ordem: `${colunaData}.desc,${chave}.desc`,
-      depois: (u) => `&or=${encodeURIComponent(`(${colunaData}.lt."${u[colunaData]}",and(${colunaData}.eq."${u[colunaData]}",${chave}.lt."${u[chave]}"))`)}` },
+      // O "lte" vira limite do índice; sem ele o OR era só filtro e cada página relia tudo o que é mais novo
+      // (48 s por página no Supabase em 10/12, o robô morria em timeout desde 06/12).
+      depois: (u) => `&${colunaData}=lte.${encodeURIComponent(u[colunaData])}&or=${encodeURIComponent(`(${colunaData}.lt."${u[colunaData]}",and(${colunaData}.eq."${u[colunaData]}",${chave}.lt."${u[chave]}"))`)}` },
     { filtro: `&${colunaData}=is.null`, ordem: `${chave}.desc`, depois: (u) => `&${chave}=lt.${encodeURIComponent(u[chave])}` },
   ];
   for (const passada of passadas) {

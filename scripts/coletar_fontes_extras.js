@@ -91,7 +91,10 @@ async function linhasAnteriores(banco, fonteId) {
 async function processosNoPncp(banco, cnpj, uf) {
   if (!cnpj) return new Set();
   const porUf = uf ? `&uf=eq.${encodeURIComponent(uf)}` : "";
-  const linhas = await (await banco.restFetch(`${TABELA}?select=dado&numero_controle_pncp=like.${cnpj}-*${porUf}`)).json();
+  // A chave (primária) das linhas do PNCP é o próprio número de controle: a faixa [cnpj, cnpj+1) usa o índice
+  // primário. Só uf + like ainda varria o PR inteiro e dava statement timeout na Itaipu (10/12).
+  const faixa = /^\d{14}$/.test(cnpj) ? `&chave=gte.${cnpj}&chave=lt.${(BigInt(cnpj) + 1n).toString().padStart(14, "0")}` : "";
+  const linhas = await (await banco.restFetch(`${TABELA}?select=dado${faixa}&numero_controle_pncp=like.${cnpj}-*${porUf}`)).json();
   return new Set(linhas.map(({ dado }) => chaveComparacao(dado && dado.modalidadeNome, dado && dado.numeroCompra, dado && dado.anoCompra)).filter(Boolean));
 }
 
