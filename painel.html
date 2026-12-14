@@ -7762,7 +7762,9 @@
     const mesmoEdital = (a, b, ta, tb) => {
       const [curto, longo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
       return curto.length >= 40 && (longo === curto || longo.startsWith(curto + " "))
-        && mesmo(a.uf, b.uf) && mesmo(a.municipio, b.municipio) && perto(a.publicacao, b.publicacao) && numeroBate(a, b);
+        // Texto longo (80+ letras) igual não depende do local: órgão federal sai no PNCP com a UF da sede (Bonfim/RR, 04/12).
+        && (curto.length >= 80 || (mesmo(a.uf, b.uf) && mesmo(a.municipio, b.municipio)))
+        && perto(a.publicacao, b.publicacao) && numeroBate(a, b);
     };
     // Quem casa tem as primeiras 40 letras iguais: compara só dentro desse grupo (lista grande não vira n²).
     const grupos = new Map();

@@ -394,8 +394,8 @@ test("duplicado entre fontes fora do PNCP: texto continuado, travessão e lado s
   assert.deepEqual(ficam([amajariDou, amajariMunicipal]), [amajariMunicipal.numeroControlePNCP], "fica o que tem órgão e município");
   assert.deepEqual(ficam([moveisMunicipal, moveisBll]), [moveisBll.numeroControlePNCP], "fica o que tem órgão e número");
   assert.deepEqual(ficam([c16, c17, c18]), [c16, c17, c18].map((r) => r.numeroControlePNCP).sort());
-  // UF diferente impede; publicação a mais de 7 dias impede.
-  assert.equal(ficam([amajariMunicipal, { ...amajariDou, uf: "AM" }]).length, 2);
+  // Texto de 80+ letras igual: UF diferente não impede (órgão federal publica com a UF da sede); data longe impede.
+  assert.equal(ficam([amajariMunicipal, { ...amajariDou, uf: "AM" }]).length, 1);
   assert.equal(ficam([amajariMunicipal, { ...amajariDou, publicacao: "2026-12-20" }]).length, 2);
 });
 
@@ -403,4 +403,20 @@ test("dia selecionado: rótulo da semana e badge legíveis sobre o fundo azul", 
   const css = fs.readFileSync(path.join(__dirname, "..", "painel-design.css"), "utf8");
   assert.match(css, /\.bol-cal-dia\.selecionado \.bol-cal-dia-sem \{ color: rgba\(255, 255, 255, \.85\); \}/);
   assert.match(css, /\.bol-cal-dia\.selecionado \.bol-cal-dia-badge \{ background: #fff; color: var\(--action-strong\); \}/);
+});
+
+// Ao vivo, 14/12 (HCM, 04/12): a Polícia Federal publica no PNCP com a UF/município da sede, o DOU com o local da obra.
+test("objeto longo igual junta PNCP e DOU mesmo com UF/município diferentes; número diferente continua separando", () => {
+  const objeto = "Contratação de pessoa jurídica especializada na execução de obra de engenharia para a reforma de casa funcional do Posto Avançado da Policia Federal em Bonfim/RR, localizada na Rodovia BR-401, s/nº, na fronteira Brasil/Guiana";
+  const pncp = { encerramento: ABERTO, numeroControlePNCP: "00394494000136-1-000068/2026", publicacao: "2026-12-04", uf: "DF", municipio: "Brasília",
+    orgao: "Polícia Federal", modalidadeNome: "Concorrência - Eletrônica", numeroCompra: "68", anoCompra: 2026, objeto };
+  const dou = { encerramento: ABERTO, numeroControlePNCP: "fonte:dou:bonfim", fonte: "Diário Oficial da União", publicacao: "2026-12-04", uf: "RR",
+    municipio: "Bonfim", objeto: `${objeto.toUpperCase()}.` };
+  const { contexto } = criarCalendario([]);
+  const ficam = (lista) => [...vm.runInContext(`semDuplicadoEntreFontes(${JSON.stringify(lista)}).map((r) => r.numeroControlePNCP)`, contexto)];
+  assert.deepEqual(ficam([dou, pncp]), [pncp.numeroControlePNCP]);
+  assert.equal(ficam([pncp, { ...dou, numeroCompra: "69", anoCompra: 2026 }]).length, 2);
+  // Objeto curto (menos de 80 letras) em UF diferente continua separado.
+  const curto = "Reforma de casa funcional do Posto Avançado da Policia Federal em Bonfim";
+  assert.equal(ficam([{ ...pncp, objeto: curto }, { ...dou, objeto: curto }]).length, 2);
 });
