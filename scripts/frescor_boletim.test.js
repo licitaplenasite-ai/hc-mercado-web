@@ -48,8 +48,11 @@ function criarContexto(base, cache = null) {
     MS_DIA: 24 * 60 * 60 * 1000,
     bolChaveDaVisao: null,
     bolVoltarAoDiaMaisRecente: () => {},
+    bolGeracao: 0,
+    bolCancelamento: null,
+    AbortController,
   });
-  for (const nome of ["instantePrazo", "prazoEfetivo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
+  for (const nome of ["normalizar", "palavrasDoFiltroBoletim", "cancelarCargaBoletim", "instantePrazo", "prazoEfetivo", "metaBoletim", "filtrarResultadosDoBoletim", "combinarResultadosDoBoletim", "resultadosDoRoboParaBoletim", "carregarBaseDoRoboParaBoletim", "frescorBaseBoletim", "precisaAtualizarBoletim", "gerarBoletim"]) {
     vm.runInContext(extrairFuncao(nome), contexto);
   }
   return { contexto, renderizacoes, gravacoes, consultas: () => consultas, elementos };

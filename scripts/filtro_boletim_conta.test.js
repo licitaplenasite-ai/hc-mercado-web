@@ -46,7 +46,7 @@ function ambiente({ remoto = null, erro = null, cache = {}, empresas = null, por
     },
     normalizarUfs: (ufs) => [...new Set((Array.isArray(ufs) ? ufs : String(ufs || "").split(",")).map((s) => s.trim().toUpperCase()).filter((s) => ["AM", "SP"].includes(s)))],
   });
-  for (const nome of ["donoFiltroBoletim", "chaveFiltroBoletimConta", "lerFiltroBoletim", "filtrosBoletimDasEmpresas", "carregarFiltroBoletimConta", "salvarFiltroBoletim"]) vm.runInContext(funcao(nome), contexto);
+  for (const nome of ["normalizar", "palavrasDoFiltroBoletim", "donoFiltroBoletim", "chaveFiltroBoletimConta", "lerFiltroBoletim", "filtrosBoletimDasEmpresas", "carregarFiltroBoletimConta", "salvarFiltroBoletim"]) vm.runInContext(funcao(nome), contexto);
   return { contexto, dados, escritas, linhas };
 }
 const HCM = { id: "e-hcm", razao_social: "HCM" }, RYMO = { id: "e-rymo", razao_social: "RYMO" };

@@ -6622,15 +6622,57 @@
   // uma requisição por 60-70s+, o que sozinho já estoura o orçamento de tempo
   // do escaneamento. Com isso, cada página desiste em no máx. `timeoutMs` e
   // libera o restante do orçamento para as próximas páginas / avisos ao usuário.
-  async function fetchComTimeout(url, opts, timeoutMs) {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  // Fila única de pedidos ao PNCP (busca, itens e detalhe): trocar de empresa ou salvar o filtro várias vezes seguidas
+  // empilhava rajadas de 80+ buscas e 100+ itens ao mesmo tempo e travava a tela no celular (dono, 14/12).
+  // A vaga passa direto para quem espera, para nunca passar de PNCP_FILA_LIMITE pedidos no ar.
+  const PNCP_FILA_LIMITE = 6;
+  const filaPncp = { ativos: 0, espera: [] };
+  async function naFilaPncp(tarefa) {
+    if (filaPncp.ativos < PNCP_FILA_LIMITE) filaPncp.ativos += 1;
+    else await new Promise((ok) => filaPncp.espera.push(ok));
     try {
-      // Só a busca no PNCP (/api/pncp-proxy) passa aqui: o proxy exige login desde 20/11 (fetch-sessao.js).
-      return await fetchComSessao(url, { ...(opts || {}), signal: ctrl.signal });
+      return await tarefa();
     } finally {
-      clearTimeout(t);
+      const proximo = filaPncp.espera.shift();
+      if (proximo) proximo(); else filaPncp.ativos -= 1;
     }
+  }
+  // Itens e detalhe do mesmo edital: um pedido só em voo e a resposta boa guardada por 10 min. Cada redesenho do
+  // boletim recriava os cartões e pedia de novo o detalhe do mesmo edital (15 vezes o mesmo, medido em 14/12).
+  // Falha não fica guardada: a próxima tentativa pede de novo.
+  const PNCP_JSON_VALIDADE_MS = 10 * 60 * 1000;
+  const jsonPncpGuardado = new Map();
+  function jsonPncpCompartilhado(url) {
+    const guardado = jsonPncpGuardado.get(url);
+    if (guardado && (!guardado.em || Date.now() - guardado.em < PNCP_JSON_VALIDADE_MS)) return guardado.promessa;
+    const entrada = { em: 0, promessa: null };
+    entrada.promessa = naFilaPncp(async () => {
+      const resp = await fetchComSessao(url);
+      return resp.ok ? resp.json() : null;
+    }).catch(() => null).then((dados) => {
+      if (dados) entrada.em = Date.now(); else if (jsonPncpGuardado.get(url) === entrada) jsonPncpGuardado.delete(url);
+      return dados;
+    });
+    jsonPncpGuardado.set(url, entrada);
+    return entrada.promessa;
+  }
+
+  async function fetchComTimeout(url, opts, timeoutMs) {
+    const externo = opts && opts.signal; // carga do boletim cancelada (troca de empresa/filtro)
+    return naFilaPncp(async () => {
+      if (externo && externo.aborted) throw new Error("Consulta cancelada.");
+      const ctrl = new AbortController();
+      const cancelar = () => ctrl.abort();
+      if (externo) externo.addEventListener("abort", cancelar, { once: true });
+      const t = setTimeout(cancelar, timeoutMs);
+      try {
+        // Só a busca no PNCP (/api/pncp-proxy) passa aqui: o proxy exige login desde 20/11 (fetch-sessao.js).
+        return await fetchComSessao(url, { ...(opts || {}), signal: ctrl.signal });
+      } finally {
+        clearTimeout(t);
+        if (externo) externo.removeEventListener("abort", cancelar);
+      }
+    });
   }
 
   
@@ -6639,10 +6681,11 @@
   // sem isso, um único engasgo na 1ª página derrubava a busca inteira e mostrava
   // "PNCP não respondeu" mesmo quando a API voltava a responder normalmente na tentativa
   // seguinte, milissegundos depois.
-  async function fetchPaginaComRetry(url, timeoutMs) {
+  async function fetchPaginaComRetry(url, timeoutMs, signal) {
     for (let tentativa = 0; tentativa < 3; tentativa++) {
+      if (signal && signal.aborted) return null;
       try {
-        const resp = await fetchComTimeout(url, { headers: { Accept: "application/json" } }, timeoutMs);
+        const resp = await fetchComTimeout(url, { headers: { Accept: "application/json" }, signal }, timeoutMs);
         if (resp.ok) return resp;
         // 429: o proxy limita a conta a 300 pedidos por minuto (_auth.js). Espera o Retry-After (até 10 s) ou 2 s / 4 s.
         if (resp.status === 429 && tentativa < 2) {
@@ -6694,6 +6737,7 @@
   // Devolve também temMais: alguma palavra tem mais páginas além de maxPaginas.
   async function buscarOportunidadesAbertas(ufs, palavras, maxPaginas, opcoes = {}) {
     const status = opcoes.status || "recebendo_proposta";
+    const sinal = opcoes.signal || null; // boletim: carga trocada por outra empresa/filtro para de pedir na hora
     let temMais = false;
     let pedidos = 0;
     let parcial = false;
@@ -6781,6 +6825,7 @@
       const url = montarUrlPagina(termo, pagina, ufConsulta);
       const guardada = paginasBuscaPncp.get(url);
       if (guardada && Date.now() - guardada.em < PAGINAS_BUSCA_VALIDADE_MS) return guardada.dados;
+      if (sinal && sinal.aborted) return undefined;
       if (pedidos >= PEDIDOS_PNCP_POR_BUSCA) { parcial = true; return undefined; }
       pedidos += 1;
       const dados = await lerPagina(url);
@@ -6791,7 +6836,7 @@
       // O proxy aguarda até 15 s pelo PNCP. Dá margem para a ida/volta pela Function e
       // uma inicialização eventual do Netlify, sem o navegador cancelar uma resposta
       // válida pouco antes de ela chegar.
-      const resp = await fetchPaginaComRetry(url, 30000);
+      const resp = await fetchPaginaComRetry(url, 30000, sinal);
       if (!resp) return null;
       const doCache = resp.headers.get("X-Dados-Origem") === "guardado" ? resp.headers.get("X-Dados-Guardados-Em") : null;
       if (doCache && (!guardadoEm || doCache < guardadoEm)) guardadoEm = doCache;
@@ -6825,6 +6870,7 @@
     // shortcut: confere até MAX_CONFERIR_ITENS editais por busca e descarta o resto; subir se faltar resultado bom.
     const aConferir = [...encontradosPorId].filter(([, o]) => o.achadoNosItens);
     await emLotes(aConferir.map(([chave, o], i) => async () => {
+      if (sinal && sinal.aborted) return;
       if (i >= MAX_CONFERIR_ITENS || !(await itensBatemComTermos(o.numeroControlePNCP, palavras))) encontradosPorId.delete(chave);
     }), PEDIDOS_PNCP_SIMULTANEOS);
 
@@ -6837,12 +6883,9 @@
     const partes = partesNumeroControleCliente(numeroControle);
     if (!partes) return false;
     if (!itensConferidos.has(numeroControle)) {
-      try {
-        const resp = await fetchComSessao(`/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
-        const dados = resp.ok ? await resp.json() : null;
-        if (!dados || !Array.isArray(dados.itens)) return false; // falha não fica guardada: tenta na próxima busca
-        itensConferidos.set(numeroControle, dados.itens.map((it) => it.descricao || ""));
-      } catch (e) { return false; }
+      const dados = await jsonPncpCompartilhado(`/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
+      if (!dados || !Array.isArray(dados.itens)) return false; // falha não fica guardada: tenta na próxima busca
+      itensConferidos.set(numeroControle, dados.itens.map((it) => it.descricao || ""));
     }
     // Só o nome do item (começo da descrição): "evento" no meio da ficha técnica de uma caixa de som não é compra de evento.
     // E precisa ser parte relevante da compra: 1 "tenda para eventos" entre 23 itens de EPI e limpeza (Nova Olinda do
@@ -6936,6 +6979,8 @@
     const anotacoesMapa = lerMapa("anotacoes-licitacao");
     let html = '<div class="lista-boletim">';
     resultados.forEach((r, i) => {
+      // Um edital com dado estranho do PNCP pula só o próprio cartão; a lista inteira continua na tela.
+      try {
       const id = idOportunidade(r);
       const idAttr = escapeHtml(id);
       const isFav = favoritos.has(id);
@@ -7024,6 +7069,7 @@
           <div class="boletim-itens" style="display:none;"></div>
         </div>
       </div>`;
+      } catch (e) { console.error("[boletim] cartão ignorado:", e); }
     });
     html += "</div>";
     return html;
@@ -7069,9 +7115,7 @@
     const partes = partesNumeroControleCliente(edital.numeroControlePNCP);
     if (!partes) return edital;
     try {
-      const resp = await fetchComSessao(`/api/pncp-detalhe?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
-      if (!resp.ok) return edital;
-      const dados = await resp.json();
+      const dados = await jsonPncpCompartilhado(`/api/pncp-detalhe?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
       const detalhe = dados && dados.detalhe;
       if (!detalhe) return edital;
       Object.entries(detalhe).forEach(([campo, valor]) => {
@@ -7532,11 +7576,23 @@
       localStorage.setItem(chaveFiltroBoletimConta(), JSON.stringify(filtro));
     } catch (e) { /* a preferência da conta funciona mesmo sem cache local */ }
   }
+  // "merenda, , Merenda,  material   de limpeza," vira ["merenda", "material de limpeza"]: sem palavra vazia, sem espaço
+  // sobrando e sem repetida (maiúscula ou acento diferente contam como a mesma; fica a primeira grafia). Aceita ; e
+  // quebra de linha como separador, que o cliente usa ao colar lista de outro sistema.
+  function palavrasDoFiltroBoletim(raw) {
+    const vistas = new Set();
+    return String(raw || "").split(/[,;\n]/).map((p) => p.replace(/\s+/g, " ").trim()).filter((p) => {
+      const chave = normalizar(p);
+      if (!chave || vistas.has(chave)) return false;
+      vistas.add(chave);
+      return true;
+    });
+  }
   async function salvarFiltroBoletim(ufs, palavrasRaw) {
     await window.__clientePronto;
     if (!window.__clienteIdAtual) throw new Error("Entre novamente para salvar o filtro.");
     const lista = normalizarUfs(ufs);
-    const filtro = { ufs: lista, uf: lista[0] || "", palavrasRaw: String(palavrasRaw || "").trim() };
+    const filtro = { ufs: lista, uf: lista[0] || "", palavrasRaw: palavrasDoFiltroBoletim(palavrasRaw).join(", ") };
     if (!filtro.palavrasRaw || filtro.palavrasRaw.length > 1000) throw new Error("Informe palavras-chave com até 1.000 caracteres.");
     const empresaId = window.__filtroBoletimEmpresa, organizacaoId = window.__filtroBoletimOrg;
     const { data, error } = empresaId && organizacaoId
@@ -7964,10 +8020,12 @@
 
   function complementarBoletimComSistemaS(filtro, ufs, palavras, resultadosBase, metaEl, sufixo = "", atualizadoAoVivoEm = null) {
     const chaveDaEdicao = chaveCacheBoletim(filtro);
+    const geracao = bolGeracao;
     // Sistema S fica fora do caminho crítico da primeira pintura. Quando existir dado
     // complementar, ele entra depois sem deixar a tela em estado de carregamento.
     void buscarExtrasSistemaS(ufs, palavras).then((extras) => {
-      if (!extras || extras.length === 0 || chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveDaEdicao) return;
+      if (!extras || extras.length === 0 || geracao !== bolGeracao || window.__bolEdicaoAberta
+        || chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveDaEdicao) return;
       const resultados = combinarResultadosDoBoletim(resultadosBase, extras)
         .filter((r) => ufEstaSelecionada(r.uf, ufs));
       salvarCacheResultadoBoletim(filtro, resultados, atualizadoAoVivoEm);
@@ -7976,15 +8034,37 @@
     }).catch(() => {});
   }
 
+  // Cada carga do boletim tem um número. Trocar de empresa ou salvar o filtro começa outra e cancela a anterior:
+  // antes a nova esperava a velha terminar (80+ buscas ao PNCP) e a tela ficava presa na empresa anterior (14/12).
+  let bolGeracao = 0;
+  let bolCancelamento = null;
+  function cancelarCargaBoletim() {
+    bolGeracao += 1;
+    if (bolCancelamento) bolCancelamento.abort();
+    bolCancelamento = null;
+    bolAtualizacao.emAndamento = false;
+  }
+
   async function gerarBoletim({ atualizarAoVivo = false } = {}) {
-    if (window.__bolEdicaoAberta || bolAtualizacao.emAndamento) return; // edição de um dia anterior na tela
+    if (window.__bolEdicaoAberta) return; // edição de um dia anterior na tela
+    const filtro = lerFiltroBoletim();
+    const palavras = palavrasDoFiltroBoletim(filtro && filtro.palavrasRaw);
+    const chaveEdicao = palavras.length ? chaveCacheBoletim(filtro) : null;
+    // A mesma carga já está andando (aba clicada de novo): não começa outra.
+    if (bolAtualizacao.emAndamento && !atualizarAoVivo && chaveEdicao === bolAtualizacao.chave) return;
+    cancelarCargaBoletim();
+    const geracao = bolGeracao;
+    bolCancelamento = new AbortController();
+    const sinal = bolCancelamento.signal;
+    // Resposta de uma carga antiga (outra empresa, outro filtro, edição aberta) nunca desenha na tela.
+    const obsoleta = () => geracao !== bolGeracao || window.__bolEdicaoAberta
+      || chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao;
     bolJaGerado = true;
     const alvo = document.getElementById("bol-resultado");
     const metaEl = document.getElementById("bol-meta");
-    const filtro = lerFiltroBoletim();
 
-    if (typeof window.__ajustarBoletimSemFiltro === "function") window.__ajustarBoletimSemFiltro(!filtro || !filtro.palavrasRaw);
-    if (!filtro || !filtro.palavrasRaw) {
+    if (typeof window.__ajustarBoletimSemFiltro === "function") window.__ajustarBoletimSemFiltro(!palavras.length);
+    if (!palavras.length) {
       metaEl.textContent = "Escolha estados e palavras-chave uma vez; o boletim passa a ser montado sozinho a cada visita.";
       // Empresa sem filtro próprio: estado vazio claro, nunca a lista da empresa anterior.
       const nomeEmpresa = window.__filtroBoletimEmpresaNome;
@@ -8000,16 +8080,18 @@
     }
 
     const ufs = normalizarUfs(filtro.ufs || filtro.uf);
-    const palavras = filtro.palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean);
-    const chaveEdicao = chaveCacheBoletim(filtro);
     if (chaveEdicao !== bolChaveDaVisao) {
       bolVoltarAoDiaMaisRecente();
       bolChaveDaVisao = chaveEdicao;
     }
     bolAtualizacao.emAndamento = true;
+    bolAtualizacao.chave = chaveEdicao;
     bolAtualizacao.ultimaLeitura = Date.now();
     const cacheInicial = lerCacheResultadoBoletim(filtro);
-    let resultadosAnteriores = filtrarResultadosDoBoletim(cacheInicial?.resultados || []);
+    let resultadosAnteriores = [];
+    // Tudo dentro do try: uma exceção aqui antes deixava emAndamento preso em true e o boletim nunca mais recarregava.
+    try {
+    resultadosAnteriores = filtrarResultadosDoBoletim(cacheInicial?.resultados || []);
     if (cacheInicial) {
       // A edição anterior vem do próprio navegador de forma síncrona: login e refresh não
       // dependem da rede para ter conteúdo na tela.
@@ -8020,7 +8102,6 @@
       const baseLida = window.EstadoTela?.ler("bol-base:" + chaveEdicao);
       if (!atualizarAoVivo && cacheInicial.resultados.length && baseLida && Date.now() - baseLida.em < BOL_REVALIDACAO_MS) {
         metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}`);
-        bolAtualizacao.emAndamento = false;
         return;
       }
       metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}; buscando editais novos`);
@@ -8034,11 +8115,10 @@
       bolDiaSelecionado = null;
     }
 
-    try {
       // A base do robô é sempre a primeira fonte do boletim. Ela já contém os detalhes
       // enriquecidos e é independente da disponibilidade momentânea do PNCP.
       const cacheOportunidades = await carregarBaseDoRoboParaBoletim(ufs);
-      if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
+      if (obsoleta()) return;
       if (cacheOportunidades) window.EstadoTela?.guardar("bol-base:" + chaveEdicao, 1);
       if (!atualizarAoVivo) {
         const resultadosRobo = resultadosDoRoboParaBoletim(cacheOportunidades, ufs, palavras);
@@ -8078,8 +8158,8 @@
       bolAtualizacao.tentativas.set(chaveEdicao, Date.now());
       metaEl.textContent = metaBoletim(ufs, palavras, `${frescorBaseBoletim(cacheOportunidades)} · buscando editais novos`);
       // O boletim mostra só o que é recente (filtrarResultadosDoBoletim): as 4 páginas mais novas de cada palavra bastam.
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, 4);
-      if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, 4, { signal: sinal });
+      if (obsoleta()) return;
       let resultadosBrutos = resp.encontrados;
       if (cacheOportunidades && Array.isArray(cacheOportunidades.registros) && cacheOportunidades.registros.length > 0) {
         resultadosBrutos = mesclarComCacheRobo(resultadosBrutos, cacheOportunidades.registros, ufs, palavras);
@@ -8093,7 +8173,7 @@
 
       resultados = combinarResultadosDoBoletim(resultados, await buscarExtrasSistemaS(ufs, palavras))
         .filter((r) => ufEstaSelecionada(r.uf, ufs));
-      if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
+      if (obsoleta()) return;
 
       const atualizadoAoVivoEm = resp.falhaConexao ? cacheInicial?.atualizadoAoVivoEm || null : new Date().toISOString();
       if (resultados.length === 0) {
@@ -8114,15 +8194,14 @@
         : ` · atualizado em ${new Date(atualizadoAoVivoEm).toLocaleString("pt-BR")}`);
       renderizarBoletimComCalendario(resultados, avisoHtml);
     } catch (e) {
-      if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) return;
+      if (obsoleta()) return;
       if (resultadosAnteriores.length || cacheInicial) {
         metaEl.textContent = metaBoletim(ufs, palavras, " · não foi possível atualizar agora; mantendo a última edição disponível");
         return;
       }
       alvo.innerHTML = '<div class="aviso">Não foi possível montar o boletim agora. Tente de novo em instantes.</div>';
     } finally {
-      bolAtualizacao.emAndamento = false;
-      if (chaveCacheBoletim(lerFiltroBoletim() || {}) !== chaveEdicao) void gerarBoletim();
+      if (geracao === bolGeracao) bolAtualizacao.emAndamento = false;
     }
   }
 
@@ -8168,6 +8247,13 @@
   });
   // Troca de empresa no seletor: carrega o filtro (e os jornais) daquela empresa e refaz o boletim.
   function trocarFiltroBoletimDaEmpresa() {
+    // Na hora da troca: para a carga da empresa anterior e tira a lista dela da tela, antes de ler o filtro novo.
+    cancelarCargaBoletim();
+    if (!window.__bolEdicaoAberta) {
+      document.getElementById("bol-resultado").innerHTML = '<div class="carregando">Carregando o boletim desta empresa...</div>';
+      document.getElementById("bol-calendario").innerHTML = "";
+      bolResultadosCompletos = [];
+    }
     window.__filtroBoletimPronto = carregarFiltroBoletimConta().catch(() => {
       document.getElementById("bol-filtro-status").textContent = "Não foi possível carregar o filtro desta empresa. Tente de novo.";
     });
@@ -8222,7 +8308,7 @@
     const ufs = ufsDoSelect(document.getElementById("bol-uf"));
     const campoPalavras = document.getElementById("bol-palavras");
     const palavrasRaw = campoPalavras.value.trim();
-    if (!palavrasRaw) {
+    if (!palavrasDoFiltroBoletim(palavrasRaw).length) {
       mostrarErroCampo(campoPalavras, document.getElementById("bol-palavras-erro"), true);
       return;
     }
