@@ -770,18 +770,22 @@ DIAS_PUBLICACAO_BOLETIM = 2
 # O boletim so lista edital aberto ou por vir (dono, 02/12: SESC/AM com abertura ja passada). Fora do PNCP o
 # "encerramento" e a abertura/sessao; so a data vale ate o fim do dia em Brasilia. Mesma regra do painel
 # (filtrarResultadosDoBoletim). Sem prazo, quem decide e a publicacao recente (abaixo).
-def ainda_aberto(e, agora):
-    # Prazo efetivo, igual a prazoEfetivo() do painel: fim das propostas ou a abertura/sessao.
+def _instante_prazo(e):
+    # Prazo efetivo, igual a instantePrazo(prazoEfetivo()) do painel: fim das propostas ou a abertura/sessao.
+    # None = sem prazo ou data ilegivel.
     texto = str(e.get("dataEncerramentoProposta") or e.get("dataSessao") or "").strip()
     if not texto:
-        return True
+        return None
     try:
         fim = datetime.fromisoformat(texto.replace("Z", "+00:00") if len(texto) > 10 else texto + "T23:59:59")
     except ValueError:
-        return True
-    if fim.tzinfo is None:
-        fim = fim.replace(tzinfo=timezone(timedelta(hours=-3)))
-    return fim >= agora
+        return None
+    return fim.replace(tzinfo=timezone(timedelta(hours=-3))) if fim.tzinfo is None else fim
+
+
+def ainda_aberto(e, agora):
+    fim = _instante_prazo(e)
+    return fim is None or fim >= agora
 
 
 def filtrar_por_publicacao_recente(editais, dias=DIAS_PUBLICACAO_BOLETIM, agora=None):
@@ -807,6 +811,70 @@ def filtrar_por_publicacao_recente(editais, dias=DIAS_PUBLICACAO_BOLETIM, agora=
         if data_pub >= limite and ainda_aberto(e, agora):
             resultado.append(e)
     return resultado
+
+
+# Lista do dia do e-mail = lista do dia do painel (bolListaDaVisao, dono 14/12): so o publicado no dia (Brasilia),
+# aberto, sem repetir o mesmo edital e sem o que vence em ate 7 dias, que vai so no bloco "Vencendo". Antes o e-mail
+# contava 48 h com os vencendo juntos e gravava esse total na edicao ("Boletim 1045 · 12" num dia sem publicacao).
+DIAS_VENCENDO = 7  # BOL_DIAS_VENCENDO do painel
+
+
+def _data_publicacao(e):
+    texto = str(e.get("dataPublicacaoPncp") or e.get("dataInclusao") or "").strip()
+    try:
+        d = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (d.astimezone(timezone(timedelta(hours=-3))) if d.tzinfo else d).date()
+
+
+def vence_em_ate_dias(e, limite, agora):
+    # venceEmAteDias() do painel: prazo ainda nao passou e cai em ate `limite` dias de calendario (0 = hoje).
+    fim = _instante_prazo(e)
+    if fim is None or fim < agora:
+        return False
+    fuso = timezone(timedelta(hours=-3))
+    return (fim.astimezone(fuso).date() - agora.astimezone(fuso).date()).days <= limite
+
+
+def _sem_repetidos(editais):
+    # O mesmo edital pode vir duas vezes (pagina do PNCP que andou durante a leitura, PNCP + fonte extra).
+    vistos, saida = set(), []
+    for e in editais:
+        n = e.get("numeroControlePNCP") or id(e)
+        if n not in vistos:
+            vistos.add(n)
+            saida.append(e)
+    return saida
+
+
+def _feriados_nacionais():
+    try:
+        import holidays
+    except ImportError:
+        return {}
+    return holidays.Brazil()
+
+
+def dias_da_edicao(dia, feriados=None):
+    # Datas de publicação que a edição de `dia` cobre: `dia` e os dias sem boletim logo antes dele (sábado, domingo,
+    # feriado nacional). Na segunda entram sábado, domingo e segunda; no dia seguinte a um feriado, o feriado também.
+    feriados = _feriados_nacionais() if feriados is None else feriados
+    dias, d = {dia}, dia - timedelta(days=1)
+    while d.weekday() >= 5 or d in feriados:
+        dias.add(d)
+        d -= timedelta(days=1)
+    return dias
+
+
+def editais_do_dia(editais, dias, agora):
+    # Sem data de publicação: fica fora do dia (só pode aparecer no Vencendo). Sem prazo: conta como aberto.
+    return [e for e in _sem_repetidos(editais)
+            if _data_publicacao(e) in dias and ainda_aberto(e, agora) and not vence_em_ate_dias(e, DIAS_VENCENDO, agora)]
+
+
+def editais_vencendo(editais, agora):
+    return [e for e in _sem_repetidos(editais) if vence_em_ate_dias(e, DIAS_VENCENDO, agora)]
 
 
 def filtrar_por_uf_exata(editais, ufs):
@@ -1028,6 +1096,20 @@ def montar_resumo_abertas(abertas, agora=None):
     return partes
 
 
+def montar_resumo_vencendo(vencendo, agora=None):
+    # Bloco vermelho "Vencendo" (cartão Vencendo do painel): só números, separado da contagem do dia.
+    if not vencendo:
+        return None
+    agora = agora or agora_brasilia()
+    total = len(vencendo)
+    partes = [("1 licitação do seu filtro vence" if total == 1 else str(total) + " licitações do seu filtro vencem")
+              + " nos próximos " + str(DIAS_VENCENDO) + " dias"]
+    hoje = sum(1 for e in vencendo if vence_em_ate_dias(e, 0, agora))
+    if hoje:
+        partes.append(("1 vence" if hoje == 1 else str(hoje) + " vencem") + " hoje")
+    return partes
+
+
 def deve_mandar_abertas(primeiro_boletim, agora=None):
     agora = agora or agora_brasilia()
     return primeiro_boletim or (agora.weekday() == 0 and e_rodada_dos_jornais(agora))
@@ -1055,6 +1137,7 @@ def _processado(cab):
 # protegido fica só no quadrado da logo (imagem branca, que o Gmail não mexe).
 FONTE_EMAIL = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
 COR_TEXTO, COR_ROTULO, COR_LINHA, COR_CORPO = "#14213D", "#4A5878", "#DCE5F5", "#2B3A5C"
+VERMELHO = "#C81E1E"  # bloco "Vencendo", vermelho como o cartão do painel
 
 
 def _fundo_fixo(cor):
@@ -1071,7 +1154,7 @@ def _botao(link, rotulo, cheio=True):
             + ';text-decoration:none;padding:13px 30px;border-radius:999px;">' + rotulo + '</a></td></tr></table>')
 
 
-def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None):
+def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None):
     esc = html.escape
     cab = cab or {}
     f = FONTE_EMAIL
@@ -1119,11 +1202,17 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
         corpo = (
             '<tr><td style="padding:22px 28px 28px 28px;">'
             '<div style="' + f + 'font-size:20px;line-height:26px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 6px 0;">'
-            'Nenhuma licitação nova desde o último aviso</div>'
+            'Nenhuma licitação nova publicada hoje</div>'
             '<div style="' + f + 'font-size:15px;line-height:22px;color:' + COR_CORPO + ';padding:0 0 16px 0;">no filtro <b>' + esc(filtro)
             + '</b> da empresa <b>' + esc(nome_empresa) + '</b>.</div>' + _botao(URL_AJUSTAR_FILTROS, "Abrir o painel", cheio=False)
             + '</td></tr>'
         )
+    if vencendo:
+        corpo += ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-left:4px solid ' + VERMELHO + ';padding:4px 0 4px 14px;">'
+                  '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + VERMELHO + ';padding:0 0 4px 0;">Vencendo nos próximos '
+                  + str(DIAS_VENCENDO) + ' dias</div>'
+                  '<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 12px 0;">' + esc(" · ".join(vencendo)) + '</div>'
+                  + _botao(URL_AJUSTAR_FILTROS, "Ver as que vencem no painel", cheio=False) + '</div></td></tr>')
     if abertas:
         corpo += ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-top:1px solid ' + COR_LINHA + ';padding:16px 0 0 0;">'
                   '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 4px 0;">Ainda abertas para você</div>'
@@ -1183,7 +1272,7 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
     )
 
 
-def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None):
+def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None):
     cab = cab or {}
     topo = "LicitaPlena\n"
     if cab.get("numero"):
@@ -1197,11 +1286,14 @@ def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=No
                 + "Política de Privacidade: " + URL_PRIVACIDADE + "\nApoio: " + EMAIL_SUPORTE + "\n")
     if abertas:
         politica = "\nAinda abertas para você: " + " · ".join(abertas) + "\nVer no painel: " + link + "\n" + politica
+    if vencendo:
+        politica = ("\nVENCENDO NOS PRÓXIMOS " + str(DIAS_VENCENDO) + " DIAS: " + " · ".join(vencendo) + "\nVer no painel: "
+                    + URL_AJUSTAR_FILTROS + "\n" + politica)
     rodape = politica + ("\n--\nVocê recebe este aviso porque cadastrou o filtro " + filtro + " no LicitaPlena.\n"
               "Ajustar meus filtros ou parar os avisos: " + URL_AJUSTAR_FILTROS + "\n"
               "Dúvidas: " + EMAIL_SUPORTE + "\nAviso automático: não responda este e-mail.\n" + RODAPE_EMPRESA + "\n")
     if not quantidade:
-        return (topo + "\nNenhuma licitação nova desde o último aviso no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
+        return (topo + "\nNenhuma licitação nova publicada hoje no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
                 "Abrir o painel: " + URL_AJUSTAR_FILTROS + "\n" + rodape)
     return (topo + "\n" + _titulo_quantidade(quantidade) + " no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
             "Edição de " + edicao.strftime("%d/%m/%Y") + ".\n"
@@ -1309,7 +1401,8 @@ def enviar_gmail(destino_email, assunto, texto, html_corpo):
         servidor.sendmail(remetente, [destino_email], msg.as_string())
 
 
-def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", filtro_id=FILTRO_ID_PADRAO, cab=None, abertas=None):
+def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", filtro_id=FILTRO_ID_PADRAO, cab=None, abertas=None, vencendo=None,
+                 total_dia=None):
     # Aviso curto: so a quantidade e o link do painel (a lista fica la, atras do login). cab: numero da edicao e
     # dados do cliente (carregar_cabecalhos); a hora do processamento e a de agora em Brasilia.
     quantidade = len(editais_novos)
@@ -1319,9 +1412,12 @@ def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", fil
     link = montar_link_boletim(edicao, filtro_id)
     assunto = montar_assunto(cab.get("numero"), agora)
     resumo = montar_resumo(editais_novos)
+    if quantidade and total_dia and total_dia > quantidade:  # rodada seguinte do dia: o total bate com o selo do painel
+        resumo = [str(total_dia) + " no total na edição de hoje"] + resumo
     resumo_abertas = montar_resumo_abertas(abertas, agora)
-    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas)
-    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas)
+    resumo_vencendo = montar_resumo_vencendo(vencendo, agora)
+    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo)
+    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo)
     token = os.environ.get("ZEPTOMAIL_TOKEN")
     erro = RuntimeError("ZEPTOMAIL_TOKEN nao configurado (Settings > Secrets and variables > Actions no GitHub).")
     for tentativa in range(1, TENTATIVAS_ZEPTO + 1) if token else []:
@@ -1417,6 +1513,7 @@ def enviar_whatsapp(telefone, apikey, mensagem):
 # caindo no sabado, 12/12), por isso a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql) e as
 # rodadas automaticas atrasadas ou repetidas sao puladas aqui.
 INTERVALO_MINIMO_RODADAS = timedelta(minutes=150)
+HORA_AVISO_DIA_VAZIO = 17  # rodada das 17h20: dia sem nenhum edital publicado no filtro ganha 1 aviso "nenhuma"
 
 
 def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=True):
@@ -1518,6 +1615,10 @@ def main():
         achados = {}
     prospecta = carregar_prospecta()
     cabecalhos = carregar_cabecalhos([d.get("id") for d in destinatarios] + [j["cliente_id"] for j in jornais])
+    # Um "agora" para a rodada toda: o dia do boletim é o dia em Brasília em que a rodada começou.
+    agora_rodada = agora_brasilia()
+    dia = agora_rodada.date()
+    dias_publicacao = dias_da_edicao(dia)
 
     for d in destinatarios:
         try:
@@ -1531,38 +1632,52 @@ def main():
                     editais.extend(pool.get(uf, []))
 
             chave_hist = d.get("chave_historico") or d["email"]
-            # Uma passada pela regra de palavras para tudo que está aberto; as novas saem daí pela data de publicação.
+            # Uma passada pela regra de palavras para tudo que está aberto; o dia e o Vencendo saem daí.
             do_filtro = filtrar_por_palavra_chave(filtrar_por_uf_exata(editais, d["ufs"]), d["palavras_chave"], achados)
-            filtrados = filtrar_por_publicacao_recente(do_filtro)
-            abertas = ainda_abertas(do_filtro) if deve_mandar_abertas(chave_hist not in historico) else None
+            filtrados = editais_do_dia(do_filtro, dias_publicacao, agora_rodada)
+            vencendo = editais_vencendo(do_filtro, agora_rodada)
+            abertas = ainda_abertas(_sem_repetidos(do_filtro), agora_rodada) if deve_mandar_abertas(chave_hist not in historico, agora_rodada) else None
 
-            log(d["nome"] + ": " + str(len(filtrados)) + " editais no filtro.")
+            # Idempotência por empresa/dia: as rodadas do dia acumulam na MESMA edição (numeros unidos) e cada e-mail conta
+            # só o que entrou desde o aviso anterior. Marca só depois do envio: falha de envio tenta de novo na próxima.
+            chave_envio = "enviado:" + chave_hist
+            ja = historico.get(chave_envio) if isinstance(historico.get(chave_envio), dict) else {}
+            ja_hoje = None if teste or ja.get("dia") != dia.isoformat() else list(ja.get("numeros") or [])
+            novos = [e for e in filtrados if e.get("numeroControlePNCP") not in set(ja_hoje or [])]
+            uniao = list(ja_hoje or []) + [e.get("numeroControlePNCP") for e in novos if e.get("numeroControlePNCP")]
 
-            filtro_id = d.get("chave_historico") or FILTRO_ID_PADRAO
-            numero = registrar_edicao(d, hoje_brasilia(), filtrados, filtro_id)  # antes do aviso: o link ja abre a edicao
-            cab = dict(cabecalhos.get(d.get("id")) or {}, numero=numero)
-            enviar_email(d["email"], d["nome"], filtrados, nome_filtro(d), filtro_id, cab, abertas)
-            if filtrados:
-                log("E-mail enviado para " + d["email"] + " com " + str(len(filtrados)) + " edital(is).")
-                registrar_log_boletim(d, "enviado", len(filtrados))
+            log(d["nome"] + ": " + str(len(filtrados)) + " publicado(s) no dia (" + str(len(novos)) + " novo(s)), "
+                + str(len(vencendo)) + " vencendo.")
 
-                whatsapp_cfg = None if teste else d.get("whatsapp")
+            # Sem novidade: um aviso por dia no máximo, e só se o dia inteiro ficou vazio (última rodada) ou para o resumo
+            # "Ainda abertas" do 1º boletim e da segunda de manhã.
+            if teste or novos or (ja_hoje is None and (abertas or agora_rodada.hour >= HORA_AVISO_DIA_VAZIO)):
+                filtro_id = d.get("chave_historico") or FILTRO_ID_PADRAO
+                # Antes do aviso: o link já abre a edição. Quantidade gravada = publicados no dia (o "· N" do painel).
+                numero = registrar_edicao(d, dia, [{"numeroControlePNCP": n} for n in uniao], filtro_id)
+                cab = dict(cabecalhos.get(d.get("id")) or {}, numero=numero)
+                enviar_email(d["email"], d["nome"], novos, nome_filtro(d), filtro_id, cab, abertas, vencendo, len(uniao))
+                if not teste:
+                    historico[chave_envio] = {"dia": dia.isoformat(), "numeros": uniao}
+                log("E-mail enviado para " + d["email"] + " com " + str(len(novos)) + " edital(is) novo(s).")
+                registrar_log_boletim(d, "enviado" if novos else "sem_novidades", len(novos))
+
+                whatsapp_cfg = None if teste or not novos else d.get("whatsapp")
                 if whatsapp_cfg and whatsapp_cfg.get("telefone") and whatsapp_cfg.get("apikey"):
                     try:
-                        mensagem = montar_mensagem_whatsapp(d["nome"], filtrados)
+                        mensagem = montar_mensagem_whatsapp(d["nome"], novos)
                         enviar_whatsapp(whatsapp_cfg["telefone"], whatsapp_cfg["apikey"], mensagem)
                         log("WhatsApp enviado para " + whatsapp_cfg["telefone"] + ".")
                     except Exception as e:
                         # Falha no WhatsApp nao pode derrubar o e-mail, que ja foi enviado.
                         log("ERRO ao enviar WhatsApp para " + d["nome"] + ": " + str(e))
             else:
-                log("E-mail enviado para " + d["email"] + " avisando que nao ha oportunidades novas.")
-                registrar_log_boletim(d, "sem_novidades", 0)
+                log(d["nome"] + ": nada novo no dia desde o último aviso; sem e-mail.")
 
             empresa_id = (d.get("chave_historico") or "").partition("empresa:")[2]
-            if empresa_id in prospecta and filtrados and not teste:
+            if empresa_id in prospecta and novos and not teste:
                 try:
-                    n = sugerir_no_funil(empresa_id, itens_prospecta(filtrados, d["palavras_chave"], prospecta[empresa_id]))
+                    n = sugerir_no_funil(empresa_id, itens_prospecta(novos, d["palavras_chave"], prospecta[empresa_id]))
                     log(d["nome"] + ": Prospecta pos " + str(n) + " licitacao(oes) no Funil.")
                 except Exception as e:
                     # Falha no Prospecta nao pode derrubar o boletim, que ja foi enviado.

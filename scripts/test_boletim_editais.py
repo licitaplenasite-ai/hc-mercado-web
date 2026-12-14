@@ -238,7 +238,7 @@ def test_modo_somente_email_manda_so_para_ele_e_nao_grava_nada(monkeypatch):
     monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [_edital(1, "Papel sulfite A4")]})
     monkeypatch.setenv("BOLETIM_SOMENTE_EMAIL", " dono@example.invalid ")
     enviados = []
-    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", filtro_id="", cab=None, abertas=None: enviados.append((email, len(eds), cab)))
+    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", filtro_id="", cab=None, *a: enviados.append((email, len(eds), cab)))
     be.main()
     assert enviados == [("Dono@Example.invalid", 1, {"numero": None})]
 
@@ -677,3 +677,109 @@ def test_rodada_automatica_de_madrugada_ou_repetida_pula_e_manual_passa():
     assert be.motivo_para_pular(_br(2026, 12, 15, 12, 20), ultima_rodada=_br(2026, 12, 15, 6, 20)) is None
     assert be.motivo_para_pular(_br(2026, 12, 15, 0, 30), ultima_rodada=_br(2026, 12, 15, 0, 10), automatica=False) is None
     assert be.motivo_para_pular(_br(2026, 12, 14, 6, 20)) is None
+
+
+# ---- Auditoria 14/12: o dia do e-mail = o dia do painel (bolListaDaVisao), Vencendo à parte, sem envio repetido ----
+def test_dia_do_email_so_tem_publicados_no_dia_sem_vencendo_e_sem_repetido():
+    agora = _br(2026, 12, 14, 12, 20)
+    dia = agora.date()
+    hoje_longe = _edital(1, "a", dataPublicacaoPncp="2026-12-14T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    hoje_sem_prazo = _edital(2, "b", dataPublicacaoPncp="2026-12-14T08:00:00")
+    hoje_vence_3 = _edital(3, "c", dataPublicacaoPncp="2026-12-14T09:00:00", dataEncerramentoProposta="2026-12-17T10:00:00")
+    ontem = _edital(4, "d", dataPublicacaoPncp="2026-12-13T16:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    # 02:00 UTC do dia 14 = 23:00 do dia 13 em Brasília: é do dia 13 (o runner roda em UTC).
+    utc_madrugada = _edital(5, "e", dataPublicacaoPncp="2026-12-14T02:00:00Z")
+    antigo_vence_hoje = _edital(6, "f", dataPublicacaoPncp="2026-12-01T09:00:00", dataEncerramentoProposta="2026-12-14T18:00:00")
+    encerrado = _edital(7, "g", dataPublicacaoPncp="2026-12-14T07:00:00", dataEncerramentoProposta="2026-12-14T10:00:00")
+    eds = [hoje_longe, hoje_sem_prazo, hoje_vence_3, ontem, utc_madrugada, antigo_vence_hoje, encerrado, dict(hoje_longe)]
+    assert [e["objetoCompra"] for e in be.editais_do_dia(eds, {dia}, agora)] == ["a", "b"]
+    vencendo = be.editais_vencendo(eds, agora)
+    assert [e["objetoCompra"] for e in vencendo] == ["c", "f"]
+    assert be.montar_resumo_vencendo(vencendo, agora) == ["2 licitações do seu filtro vencem nos próximos 7 dias", "1 vence hoje"]
+    assert be.montar_resumo_vencendo([], agora) is None
+
+
+def test_edicao_da_segunda_cobre_o_fim_de_semana_e_a_do_dia_seguinte_cobre_o_feriado():
+    d = be.date
+    assert be.dias_da_edicao(d(2026, 12, 14), {}) == {d(2026, 12, 12), d(2026, 12, 13), d(2026, 12, 14)}  # segunda
+    assert be.dias_da_edicao(d(2026, 12, 15), {}) == {d(2026, 12, 15)}  # terça: só o dia
+    natal = {d(2026, 12, 25): "Natal"}  # sexta: a segunda 28/12 cobre sexta, sábado, domingo e segunda
+    assert be.dias_da_edicao(d(2026, 12, 28), natal) == {d(2026, 12, 25), d(2026, 12, 26), d(2026, 12, 27), d(2026, 12, 28)}
+
+
+def test_email_mostra_vencendo_em_bloco_vermelho_separado_da_contagem_do_dia():
+    agora = _br(2026, 12, 14, 12, 20)
+    vencendo = ["3 licitações do seu filtro vencem nos próximos 7 dias"]
+    corpo = be.montar_email_html("HCM", "papel", agora.date(), 2, "https://x", None, None, None, vencendo)
+    assert "Chegaram 2 novas licitações" in corpo and "Vencendo nos próximos 7 dias" in corpo and be.VERMELHO in corpo
+    assert corpo.index("Chegaram 2") < corpo.index("Vencendo nos próximos")
+    texto = be.montar_email_texto("HCM", "papel", agora.date(), 2, "https://x", None, None, None, vencendo)
+    assert "VENCENDO NOS PRÓXIMOS 7 DIAS: 3 licitações" in texto
+    assert "Vencendo" not in be.montar_email_html("HCM", "papel", agora.date(), 2, "https://x")
+
+
+def _rodar_main(monkeypatch, pool, historico, agora, falha_envio=False):
+    monkeypatch.setattr(be, "montar_lista_destinatarios", lambda: [
+        {"id": "c1", "nome": "HCM", "email": "dono@example.invalid", "ufs": ["AM"], "palavras_chave": ["papel"], "whatsapp": None,
+         "chave_historico": "empresa:e1"}])
+    monkeypatch.setattr(be, "agora_brasilia", lambda: agora)
+    monkeypatch.setattr(be, "carregar_historico", lambda: historico)
+    monkeypatch.setattr(be, "salvar_historico", lambda h: None)
+    monkeypatch.setattr(be, "registrar_log_boletim", lambda *a, **k: None)
+    monkeypatch.setattr(be, "carregar_prospecta", lambda: {})
+    monkeypatch.setattr(be, "carregar_cabecalhos", lambda ids, hoje=None: {})
+    monkeypatch.setattr(be, "e_rodada_dos_jornais", lambda agora=None: False)
+    monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": list(pool)})
+    edicoes, enviados = [], []
+    monkeypatch.setattr(be, "registrar_edicao", lambda d, dia, eds, filtro_id, *a: edicoes.append((dia, len(eds), filtro_id)) or 1101)
+
+    def enviar(email, nome, eds, filtro, filtro_id, cab, abertas, vencendo, total_dia):
+        if falha_envio:
+            raise RuntimeError("ZeptoMail fora do ar")
+        enviados.append((len(eds), len(vencendo or []), cab["numero"], total_dia))
+    monkeypatch.setattr(be, "enviar_email", enviar)
+    be.main()
+    return edicoes, enviados
+
+
+def test_edicao_grava_a_contagem_do_dia_e_rodada_repetida_nao_manda_de_novo(monkeypatch):
+    agora = _br(2026, 12, 15, 12, 20)  # terça
+    hoje = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-15T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    ontem = _edital(2, "Papel toalha", dataPublicacaoPncp="2026-12-14T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    vence = _edital(3, "Papel kraft", dataPublicacaoPncp="2026-12-15T09:00:00", dataEncerramentoProposta="2026-12-17T10:00:00")
+    historico = {"empresa:e1": []}  # já recebeu boletim antes (sem o resumo "Ainda abertas")
+    edicoes, enviados = _rodar_main(monkeypatch, [hoje, ontem, vence, dict(hoje)], historico, agora)
+    assert edicoes == [(agora.date(), 1, "empresa:e1")] and enviados == [(1, 1, 1101, 1)]
+    # Mesma rodada de novo (manual, atrasada às 22h): nada novo no dia, nenhum e-mail nem edição regravada.
+    edicoes, enviados = _rodar_main(monkeypatch, [hoje, ontem, vence], historico, agora.replace(hour=22))
+    assert edicoes == [] and enviados == []
+    # Entrou edital novo no dia: o e-mail conta só o novo; a edição acumula o dia inteiro (o "· N" do painel).
+    novo = _edital(4, "Papel ofício", dataPublicacaoPncp="2026-12-15T15:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    edicoes, enviados = _rodar_main(monkeypatch, [hoje, novo, vence], historico, agora.replace(hour=17))
+    assert edicoes == [(agora.date(), 2, "empresa:e1")] and enviados == [(1, 1, 1101, 2)]
+    # Dia seguinte: edição nova, só com o publicado nele; o de ontem não volta.
+    edicoes, enviados = _rodar_main(monkeypatch, [hoje, novo], historico, _br(2026, 12, 16, 12, 20))
+    assert edicoes == [] and enviados == []
+
+
+def test_dia_sem_edital_publicado_nao_manda_e_falha_de_envio_nao_marca_como_enviado(monkeypatch):
+    agora = _br(2026, 12, 3, 12, 20)
+    antigo = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-01T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    historico = {"empresa:e1": []}
+    assert _rodar_main(monkeypatch, [antigo], historico, agora) == ([], [])  # dia 03/12 com 0 publicados: sem "Boletim · 12"
+    # Na rodada das 17h o dia seguiu vazio: um aviso "nenhuma", uma vez só.
+    assert _rodar_main(monkeypatch, [antigo], historico, agora.replace(hour=17)) == ([(agora.date(), 0, "empresa:e1")], [(0, 0, 1101, 0)])
+    assert _rodar_main(monkeypatch, [antigo], historico, agora.replace(hour=22)) == ([], [])
+    agora = _br(2026, 12, 4, 12, 20)
+    historico = {"empresa:e1": []}
+    hoje = _edital(2, "Papel A4", dataPublicacaoPncp="2026-12-04T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    _rodar_main(monkeypatch, [hoje], historico, agora, falha_envio=True)
+    assert "enviado:empresa:e1" not in historico
+    assert _rodar_main(monkeypatch, [hoje], historico, agora.replace(hour=17))[1] == [(1, 0, 1101, 1)]
+
+
+def test_primeiro_boletim_manda_resumo_mesmo_sem_edital_no_dia(monkeypatch):
+    agora = _br(2026, 12, 15, 12, 20)
+    antigo = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-01T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
+    edicoes, enviados = _rodar_main(monkeypatch, [antigo], {}, agora)
+    assert enviados == [(0, 0, 1101, 0)]
