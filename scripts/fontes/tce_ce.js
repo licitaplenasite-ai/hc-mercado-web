@@ -134,11 +134,21 @@ async function linhasPncpDoCeara() {
   if (process.env.SIMULAR === "1" || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
   const { restFetch } = require("../supabase_dados");
   const linhas = [];
+  // 14/12: página de 1000 estourava o statement timeout (57014) e derrubava o robô de fontes; repete pela metade.
+  let limite = 1000;
   for (let ultima = ""; ;) {
     const filtro = ultima ? `&chave=gt.${encodeURIComponent(ultima)}` : "";
-    const pagina = await (await restFetch(`oportunidades_abertas?select=chave,municipio:dado->>municipio,numero:dado->>numeroCompra,ano:dado->>anoCompra,objeto:dado->>objeto&uf=eq.CE&numero_controle_pncp=not.is.null&order=chave.asc&limit=1000${filtro}`)).json();
+    let pagina;
+    try {
+      pagina = await (await restFetch(`oportunidades_abertas?select=chave,municipio:dado->>municipio,numero:dado->>numeroCompra,ano:dado->>anoCompra,objeto:dado->>objeto&uf=eq.CE&numero_controle_pncp=not.is.null&order=chave.asc&limit=${limite}${filtro}`)).json();
+    } catch (e) {
+      if (limite <= 25 || !/57014|statement timeout/.test(String(e && e.message))) throw e;
+      limite = Math.ceil(limite / 2);
+      console.warn(`[tce_ce] timeout lendo o PNCP do CE; repetindo com ${limite} linhas.`);
+      continue;
+    }
     linhas.push(...pagina);
-    if (pagina.length < 1000) return linhas;
+    if (pagina.length < limite) return linhas;
     ultima = pagina[pagina.length - 1].chave;
   }
 }

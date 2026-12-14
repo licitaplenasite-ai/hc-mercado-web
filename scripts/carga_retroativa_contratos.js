@@ -103,6 +103,17 @@ function mb(bytes) {
   return (bytes / 1024 / 1024).toFixed(1);
 }
 
+// false = statement timeout (banco ocupado); outro erro sobe.
+async function gravouPagina(deps, porId, atualizadoEm) {
+  try {
+    if (porId.size) await deps.upsert([...porId.values()].map((r) => linhaContratoSupabase(r, atualizadoEm)));
+    return true;
+  } catch (e) {
+    if (!/57014|statement timeout/.test(String(e && e.message))) throw e;
+    return false;
+  }
+}
+
 async function executarCarga(deps, opcoes = opcoesDoAmbiente()) {
   const { agora, log } = deps;
   const inicioMs = agora();
@@ -149,7 +160,13 @@ async function executarCarga(deps, opcoes = opcoesDoAmbiente()) {
     const existentes = ids.length ? await deps.idsExistentes(ids) : new Set();
     const novos = ids.filter((id) => !existentes.has(id)).length;
     const atualizadoEm = new Date(agora()).toISOString();
-    if (ids.length) await deps.upsert([...porId.values()].map((r) => linhaContratoSupabase(r, atualizadoEm)));
+    // 12-14/12: com o banco saturado, até lotes de 16 linhas estouravam o statement timeout por minutos e a carga
+    // ficava vermelha em toda execução, piorando a fila dos outros robôs. Carga retroativa é opcional: cede o banco,
+    // guarda o checkpoint (a página não avança; o upsert é idempotente) e retoma na próxima execução.
+    if (!(await gravouPagina(deps, porId, atualizadoEm))) {
+      log(`[carga-retroativa] Banco ocupado (statement timeout) na página ${janela.proximaPagina} de ${janela.inicio}-${janela.fim}; retoma na próxima execução.`);
+      return parar("banco_ocupado");
+    }
     linhasNoBanco += novos;
     paginasNestaExecucao += 1;
     Object.assign(janela, {
@@ -197,6 +214,7 @@ async function main() {
     upsert: (linhas) => upsertEmLotes("contratos", linhas, "numero_controle_pncp"),
   });
   if (resultado.motivo === "teto") console.log("::warning::Carga retroativa de contratos parou no teto do banco; ver log.");
+  if (resultado.motivo === "banco_ocupado") console.log("::warning::Carga retroativa de contratos cedeu o banco (statement timeout); checkpoint salvo, retoma na próxima execução.");
   if (resultado.motivo === "falha") {
     console.log("::error::Carga retroativa de contratos desistiu de uma página após as retentativas; checkpoint salvo.");
     process.exitCode = 1;

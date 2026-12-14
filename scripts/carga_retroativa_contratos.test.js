@@ -112,3 +112,14 @@ test("página que falha em todas as retentativas para com motivo falha e mantém
   assert.deepEqual(f.esperas.filter((ms) => ms >= 5000), [5000, 10000, 20000, 40000]);
   assert.equal(f.salvos.at(-1).janela.proximaPagina, 1);
 });
+
+test("statement timeout no upsert cede o banco: para com banco_ocupado sem avançar a página; outro erro sobe", async () => {
+  const f = montar({ respostas: [resposta(200, pagina(["a", "b"], 3))] });
+  f.deps.upsert = async () => { throw new Error('Supabase REST contratos -> HTTP 500: {"code":"57014"}'); };
+  const r = await executarCarga(f.deps, OPCOES);
+  assert.equal(r.motivo, "banco_ocupado");
+  assert.equal(f.salvos.at(-1).janela.proximaPagina, 1);
+  const g = montar({ respostas: [resposta(200, pagina(["a"], 3))] });
+  g.deps.upsert = async () => { throw new Error("HTTP 401: JWT expired"); };
+  await assert.rejects(executarCarga(g.deps, OPCOES), /401/);
+});

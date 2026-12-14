@@ -252,7 +252,7 @@ test("consultarAdesoes: pergunta por ata + UASG + item, soma as páginas; 429 so
 test("etapaAta: UF acima da janela é lida por município; só as N atas mais recentes ganham itens; retoma de onde parou", async () => {
   const gravadas = [];
   const antes = { ...P.banco };
-  Object.assign(P.banco, { upsertEmLotes: async (_t, ls) => { gravadas.push(...ls); return ls.length; }, restFetch: async () => ({ ok: true }) });
+  Object.assign(P.banco, { upsertEmLotes: async (_t, ls) => { gravadas.push(...ls); return ls.length; }, restFetch: async () => ({ ok: true, json: async () => [] }) });
   const urls = [];
   const ata = (n, mun) => ({ ...contrato, numero_controle_pncp: `13272780000170-1-00000${n}/2026-000001`, item_url: `/atas/13272780000170/2026/${n}/1`,
     unidade_codigo: "UG-X", municipio_nome: mun, fornecedor_ni: null, data_fim_vigencia: "2027-06-30", permite_adesao: true });
@@ -313,4 +313,23 @@ test("limparVencidos: um dia por vez, só as UFs do grupo (+ sem UF no grupo da 
   } finally { P.banco.restFetch = original; }
   assert.deepEqual(deletes, ["lt.2026-11-02", "lt.2026-11-21", "lt.2026-11-23", "lt.2026-11-11"]);
   assert.deepEqual(linhas, [{ uf: "AM", data_ref: "2026-11-23" }, { uf: "MG", data_ref: "2026-11-02" }]);
+});
+
+test("limpar: apaga as linhas velhas do tipo/UF em pedaços pelo id, nunca num DELETE único", async () => {
+  let linhas = Array.from({ length: 450 }, (_, i) => ({ id: `ata:AM:${i}`, velha: i < 430 }));
+  const deletes = [];
+  const original = P.banco.restFetch;
+  P.banco.restFetch = async (caminho, op = {}) => {
+    if (op.method === "DELETE") {
+      const ids = decodeURIComponent(/id=in\.\((.*)\)$/.exec(caminho)[1]).split(",").map((s) => s.slice(1, -1));
+      deletes.push(ids.length);
+      linhas = linhas.filter((l) => !ids.includes(l.id));
+      return { ok: true };
+    }
+    assert.match(caminho, /tipo=eq\.ata&uf=eq\.AM&coletado_em=lt\..*&select=id&limit=200$/);
+    return { ok: true, json: async () => linhas.filter((l) => l.velha).slice(0, 200).map(({ id }) => ({ id })) };
+  };
+  try { await P.limpar("tipo=eq.ata&uf=eq.AM", { coletadoEm: "2026-12-14T00:00:00Z" }); } finally { P.banco.restFetch = original; }
+  assert.deepEqual(deletes, [200, 200, 30]);
+  assert.equal(linhas.length, 20);
 });

@@ -580,7 +580,18 @@ async function gravar(linhas, filtroLimpeza, ctx, rotulo) {
   if (filtroLimpeza) await limpar(filtroLimpeza, ctx);
   return unicas.length;
 }
-const limpar = (filtro, ctx) => restFetch(`${TABELA}?${filtro}&coletado_em=lt.${encodeURIComponent(ctx.coletadoEm)}`, { method: "DELETE" });
+// 10-14/12: DELETE único de todas as linhas velhas de um tipo/UF estourava o statement timeout (57014) e a etapa
+// nunca fechava (MG:ata parada desde 04/12, robô vermelho por 48 h). Apaga em pedaços de LOTE_LIMPEZA ids.
+const LOTE_LIMPEZA = 200;
+async function limpar(filtro, ctx) {
+  const velhas = `${TABELA}?${filtro}&coletado_em=lt.${encodeURIComponent(ctx.coletadoEm)}&select=id&limit=${LOTE_LIMPEZA}`;
+  for (;;) {
+    const ids = (await (await restFetch(velhas)).json()).map((l) => l.id);
+    if (!ids.length) return;
+    await restFetch(`${TABELA}?id=in.(${ids.map((id) => encodeURIComponent(`"${id}"`)).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+    if (ids.length < LOTE_LIMPEZA) return;
+  }
+}
 
 // Apaga data_ref < hoje um dia de cada vez (o mais antigo primeiro): cada DELETE é uma faixa curta do índice de data_ref.
 // comNulo: também as linhas sem UF (só um grupo da matriz, o da IRP, para não repetir).
@@ -704,5 +715,5 @@ if (require.main === module) (process.env.MODO_SECO === "1" ? modoSeco() : main(
 module.exports = {
   hojeBrasilia, normalizar, desfazerMojibake, nomeBusca, contratoInteressa, linhaContrato, linhaAta, linhaItemAta, linhaItemAtaPncp, somarAdesoes, linhaIrp, linhaPcaPncp, linhaPgc,
   semRepetir, obter, unidades, carregarEstado, estadoSerializavel, itensAtaPncp, consultarAdesoes,
-  filaEtapas, fecharEtapa, etapasAtrasadas, limparVencidos, resumoCobertura, esperaAposLimite, UFS_BRASIL, buscarPncp, lotesDaUf, etapaAta, banco,
+  filaEtapas, fecharEtapa, etapasAtrasadas, limpar, limparVencidos, resumoCobertura, esperaAposLimite, UFS_BRASIL, buscarPncp, lotesDaUf, etapaAta, banco,
 };
