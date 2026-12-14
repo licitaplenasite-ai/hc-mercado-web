@@ -10,7 +10,7 @@ const AdmZip = require("adm-zip");
 const T = require("./avisos_texto");
 const dou = require("./dou");
 const qd = require("./querido_diario");
-const { decidir } = require("../coletar_diarios_oficiais");
+const { decidir, paginas } = require("../coletar_diarios_oficiais");
 
 const FIX = path.join(__dirname, "..", "fixtures", "fontes");
 const xmlDou = fs.readFileSync(path.join(FIX, "dou", "inlabs_do3.xml"), "utf8");
@@ -264,4 +264,23 @@ test("robô: já no PNCP não entra, DOU ganha do diário municipal, resultado e
   // Resultado de 90020/UASG 160017 apaga a linha antiga; a de Mamborê sai porque chegou ao PNCP.
   assert.deepEqual(r.apagar.sort(), ["fonte:dou:velho", "fonte:qd:vira-pncp"]);
   assert.deepEqual(r.vistoPrimeiro, [{ chave: "fonte:qd:vira-pncp", fonte: "qd", vistoNoDiarioEm: "2026-11-22", numeroControlePNCP: "75368928000122-1-000319/2026", publicacaoPncp: "2026-11-24" }]);
+});
+
+test("página que estoura o statement timeout é pedida de novo pela metade", async () => {
+  const chaves = Array.from({ length: 1500 }, (_, i) => `k${String(i).padStart(4, "0")}`);
+  const limites = [];
+  const banco = {
+    restFetch: async (url) => {
+      const limite = Number(/limit=(\d+)/.exec(url)[1]);
+      const depois = /chave=gt\.([^&]+)/.exec(url)?.[1];
+      limites.push(limite);
+      if (limite > 500) throw new Error('Supabase REST x -> HTTP 500: {"code":"57014"}');
+      const resto = chaves.filter((k) => !depois || k > depois);
+      return { json: async () => resto.slice(0, limite).map((chave) => ({ chave })) };
+    },
+  };
+  const linhas = await paginas(banco, "oportunidades_abertas?select=chave");
+  assert.equal(linhas.length, 1500);
+  assert.deepEqual(limites, [1000, 500, 500, 500, 500]);
+  await assert.rejects(paginas({ restFetch: async () => { throw new Error("HTTP 401"); } }, "x?select=chave"), /401/);
 });

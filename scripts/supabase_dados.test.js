@@ -6,7 +6,7 @@ const test = require("node:test");
 const codigo = fs.readFileSync(path.join(__dirname, "supabase_dados.js"), "utf8");
 
 function carregar(fetch) {
-  const ambiente = vm.createContext({ fetch, console: { warn() {} }, AbortSignal: globalThis.AbortSignal, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "somente-teste" } }, module: { exports: {} } });
+  const ambiente = vm.createContext({ fetch, console: { warn() {} }, setTimeout, AbortSignal: globalThis.AbortSignal, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "somente-teste", ESPERA_TIMEOUT_LOTE_MS: "0" } }, module: { exports: {} } });
   vm.runInContext(codigo, ambiente);
   return ambiente.module.exports;
 }
@@ -45,6 +45,18 @@ test("statement timeout (57014) divide o lote ao meio em vez de derrubar o robô
   // Erro que não é timeout (ex.: 401) não é mascarado por reenvio.
   const negado = carregar(async () => ({ ok: false, status: 401, text: async () => "JWT expired" }));
   await assert.rejects(negado.upsertEmLotes("contratos", linhas, "chave", 300), /HTTP 401/);
+});
+
+test("timeout no lote mínimo espera e tenta de novo; persistindo, o erro sobe", async () => {
+  const timeout = { ok: false, status: 500, text: async () => '{"code":"57014","message":"canceling statement due to statement timeout"}' };
+  let chamadas = 0;
+  const passa = carregar(async () => (++chamadas <= 2 ? timeout : { ok: true }));
+  assert.equal(await passa.upsertEmLotes("contratos", [{ chave: "a" }], "chave"), 1);
+  assert.equal(chamadas, 3);
+  chamadas = 0;
+  const sempre = carregar(async () => { chamadas++; return timeout; });
+  await assert.rejects(sempre.upsertEmLotes("contratos", [{ chave: "a" }], "chave"), /57014/);
+  assert.equal(chamadas, 4);
 });
 
 test("REST usa prazo finito também para upsert", async () => {

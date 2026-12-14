@@ -56,7 +56,11 @@ const LOTE_MINIMO = 25;
 function ehTimeout(e) {
   return (e && e.name === "TimeoutError") || /57014|statement timeout/.test(String(e && e.message));
 }
-async function enviarLote(tabela, lote, chaveConflito) {
+// 11-14/12: com o banco sob carga, até lotes de 25 estouravam o timeout de vez em quando (pico de escrita
+// no índice GIN trigram) e derrubavam atualizar-dados, carga retroativa e fontes extras; o mesmo lote passava
+// segundos depois. No lote mínimo, espera e tenta de novo (base x 1, 3, 6) antes de deixar o erro subir.
+const MULTIPLICADORES_ESPERA = [1, 3, 6];
+async function enviarLote(tabela, lote, chaveConflito, tentativa = 0) {
   try {
     await restFetch(`${tabela}?on_conflict=${chaveConflito}`, {
       method: "POST",
@@ -65,7 +69,14 @@ async function enviarLote(tabela, lote, chaveConflito) {
     });
     return lote.length;
   } catch (e) {
-    if (lote.length <= LOTE_MINIMO || !ehTimeout(e)) throw e;
+    if (!ehTimeout(e)) throw e;
+    if (lote.length <= LOTE_MINIMO) {
+      if (tentativa >= MULTIPLICADORES_ESPERA.length) throw e;
+      const esperaMs = parseInt(process.env.ESPERA_TIMEOUT_LOTE_MS || "10000", 10) * MULTIPLICADORES_ESPERA[tentativa];
+      console.warn(`[supabase] ${tabela}: timeout no lote mínimo de ${lote.length}; nova tentativa em ${Math.round(esperaMs / 1000)} s.`);
+      await new Promise((r) => setTimeout(r, esperaMs));
+      return enviarLote(tabela, lote, chaveConflito, tentativa + 1);
+    }
     const meio = Math.ceil(lote.length / 2);
     console.warn(`[supabase] ${tabela}: timeout num lote de ${lote.length}; reenviando em 2 lotes de até ${meio}.`);
     return (await enviarLote(tabela, lote.slice(0, meio), chaveConflito)) + (await enviarLote(tabela, lote.slice(meio), chaveConflito));

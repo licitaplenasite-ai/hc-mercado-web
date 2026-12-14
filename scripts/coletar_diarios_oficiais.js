@@ -150,13 +150,24 @@ function decidir(fontes, pncp, anteriores, outrosDiarios = []) {
 // ---- Banco ----
 
 // Lê em páginas pela chave (offset sobre jsonb estoura o statement timeout; ver supabase_dados.js).
+// 11-14/12: página de 1000 com 8 campos do jsonb estourava o timeout (57014) e derrubava o robô;
+// página que estoura é pedida de novo pela metade, até 25 linhas, como em baixarTodasAsLinhas.
 async function paginas(banco, caminho) {
   const linhas = [];
+  let limite = TAMANHO_PAGINA;
   for (let ultima = null; ;) {
-    const resp = await banco.restFetch(`${caminho}&order=chave.asc&limit=${TAMANHO_PAGINA}${ultima ? `&chave=gt.${encodeURIComponent(ultima)}` : ""}`);
-    const pagina = await resp.json();
+    let pagina;
+    try {
+      const resp = await banco.restFetch(`${caminho}&order=chave.asc&limit=${limite}${ultima ? `&chave=gt.${encodeURIComponent(ultima)}` : ""}`);
+      pagina = await resp.json();
+    } catch (e) {
+      if (limite <= 25 || !/57014|statement timeout/.test(String(e && e.message))) throw e;
+      limite = Math.ceil(limite / 2);
+      console.warn(`[diarios] timeout lendo uma página; repetindo com ${limite} linhas.`);
+      continue;
+    }
     linhas.push(...pagina);
-    if (pagina.length < TAMANHO_PAGINA) return linhas;
+    if (pagina.length < limite) return linhas;
     ultima = pagina[pagina.length - 1].chave;
   }
 }
@@ -333,4 +344,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários oficiais:", e); process.exit(1); });
 }
 
-module.exports = { decidir, linhaDoItem, completarComIa, anteriorDoBanco };
+module.exports = { decidir, linhaDoItem, completarComIa, anteriorDoBanco, paginas };
