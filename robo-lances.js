@@ -117,27 +117,79 @@
     return d.status === 'candidata' ? { ok: true, valor: deQuatroCasas(d.price, casas) } : { ok: false, motivo: d.reason };
   }
 
+  // Arredondamento da configuração (0 a 4 casas): sempre PARA BAIXO (cobre um pouco mais), nunca abaixo do piso.
+  // `casas` é a unidade do valor (2 ou 4); arredondar 3 ou 4 casas exige unidade de 4 casas (casasDe).
+  function arredondarLance(valor, { arredondar = null, casas = 2, piso = null } = {}) {
+    const a = Number.isInteger(arredondar) ? Math.min(Math.max(arredondar, 0), 4) : casas;
+    const passo = a >= casas ? 1n : 10n ** BigInt(casas - a);
+    const v = valor - (valor % passo);
+    return typeof piso === 'bigint' && v < piso ? piso : v;
+  }
+  // Configuração do item → unidade do valor. Aceita a caixa antiga "4 casas" (casas4) de quem já tinha configurado.
+  function casasDe(cfg = {}) {
+    const n = Number(cfg.arredondar ?? (cfg.casas4 ? 4 : 2));
+    const arredondar = Number.isInteger(n) && n >= 0 && n <= 4 ? n : 2;
+    return { arredondar, casas: arredondar > 2 ? 4 : 2 };
+  }
+  // O que fazer quando cobrir o 1º passaria do piso (estratégias da configuração; uma exclui a outra).
+  const QUANDO_NAO_DA_1 = Object.freeze({ parar: 'Parar de sugerir', posicao: 'Disputar a melhor posição possível', limite: 'Lance no valor limite' });
+
+  // Próximo lance pelas opções da configuração. O cérebro (decidirCobrir) decide se dá para cobrir o melhor;
+  // aqui só entram a variação sorteada entre mínima e máxima, o arredondamento e a estratégia sem 1º lugar.
+  // sorteio ∈ [0, 1): a tela passa um número fixo por leitura (não muda a cada tecla); o simulador, o gerador dele.
+  function proximoLance({ meu, melhorOutro, piso, decremento: dec, variacaoMax = null, sorteio = 0, arredondar = null, casas = 2, diferencaMinima = null, quandoNaoDa1 = 'parar', lider = null }) {
+    if (lider ?? meu < melhorOutro) return { ok: false, motivo: 'ja_lider' };
+    const varia = typeof variacaoMax === 'bigint' && variacaoMax > dec ? dec + BigInt(Math.floor(Number(variacaoMax - dec + 1n) * Math.min(Math.max(sorteio, 0), 0.999999))) : dec;
+    const valida = (valor, tipo) => (valor < meu && aceitaLance({ valor, ultimoProprio: meu, melhor: melhorOutro, diferencaMinima }).ok
+      ? { ok: true, valor, tipo, variacao: varia } : null);
+    const d = decidirCobrir({ melhor: melhorOutro, meu, piso, decremento: varia, lider: false, casas });
+    if (d.ok) return valida(arredondarLance(d.valor, { arredondar, casas, piso }), 'cobrir') || { ok: false, motivo: 'diferenca_minima' };
+    if (d.motivo !== 'piso') return { ok: false, motivo: d.motivo };
+    if (quandoNaoDa1 === 'limite') return valida(piso, 'limite') || { ok: false, motivo: 'piso' };
+    if (quandoNaoDa1 === 'posicao') return valida(arredondarLance(meu - varia, { arredondar, casas, piso }), 'posicao') || { ok: false, motivo: 'piso' };
+    return { ok: false, motivo: 'piso' };
+  }
+
   // Sugestão para o item "Em disputa" com o que a pessoa leu no portal (melhor lance de outro e o seu). Só sugere; não envia.
-  function sugestaoAoVivo({ modo, estrategia = 'cobrir', meu, melhorOutro, piso, decremento: dec, diferencaMinima = null, casas = 2 }) {
+  function sugestaoAoVivo({ modo, estrategia = 'cobrir', meu, melhorOutro, piso, decremento: dec, diferencaMinima = null, casas = 2, variacaoMax = null, sorteio = 0, arredondar = null, quandoNaoDa1 = 'parar' }) {
     const selo = situacaoLance({ meu, melhorOutro });
     if (!selo) return { selo, valor: null, texto: 'Informe o melhor lance de outro fornecedor e o seu lance, como aparecem no portal.' };
     const fmt = (v) => reais(v, casas);
     if (modo === 'aberto_fechado' && estrategia === 'dentro10') {
       const melhor = meu < melhorOutro ? meu : melhorOutro;
       const a = alvoDentroDe10({ melhor, meu, piso, diferencaMinima });
-      if (a.ok) return { selo, valor: a.valor, texto: `Sugestão: lance de ${fmt(a.valor)} para ficar até 10% do 1º (limite ${fmt(a.corte)}). Guarde seu melhor preço para o lance fechado.` };
-      return { selo, valor: null, texto: a.motivo === 'ja_dentro'
+      const valor = a.ok ? arredondarLance(a.valor, { arredondar, casas, piso }) : null;
+      if (a.ok && aceitaLance({ valor, ultimoProprio: meu, melhor, diferencaMinima }).ok) return { selo, valor, texto: `Sugestão: lance de ${fmt(valor)} para ficar até 10% do 1º (limite ${fmt(a.corte)}). Guarde seu melhor preço para o lance fechado.` };
+      return { selo, valor: null, motivo: a.motivo, texto: a.motivo === 'ja_dentro'
         ? `Você está até 10% do 1º (limite ${fmt(a.corte)}): não precisa baixar agora. No fim, dê o lance fechado (até o piso ${fmt(piso)}).`
         : `Ficar até 10% do 1º passaria do seu piso (${fmt(piso)}). Se estiver entre os 3 melhores, ainda vai ao lance fechado.` };
     }
-    if (selo === 'ganhando') return { selo, valor: null, texto: 'Você está em 1º: não baixe o próprio preço.' };
-    const d = decidirCobrir({ melhor: melhorOutro, meu, piso, decremento: dec, lider: false, casas });
-    if (d.ok) {
-      const regra = aceitaLance({ valor: d.valor, ultimoProprio: meu, melhor: melhorOutro, diferencaMinima });
-      if (regra.ok) return { selo, valor: d.valor, texto: `Sugestão: lance de ${fmt(d.valor)} (melhor de outro ${fmt(melhorOutro)} menos ${fmt(dec)}). Quem envia é você, no portal.` };
-      return { selo, valor: null, texto: 'O portal recusaria: a redução fica abaixo da diferença mínima do edital.' };
+    if (selo === 'ganhando') return { selo, valor: null, motivo: 'ja_lider', texto: 'Você está em 1º: não baixe o próprio preço.' };
+    const p = proximoLance({ meu, melhorOutro, piso, decremento: dec, variacaoMax, sorteio, arredondar, casas, diferencaMinima, quandoNaoDa1 });
+    if (p.ok) {
+      const texto = p.tipo === 'limite' ? `O 1º lugar passaria do seu piso: lance no valor limite, ${fmt(p.valor)}, para ficar na melhor posição possível.`
+        : p.tipo === 'posicao' ? `O 1º lugar passaria do seu piso: lance de ${fmt(p.valor)} para subir de posição (baixa ${fmt(meu - p.valor)}; para no piso ${fmt(piso)}).`
+          : `Sugestão: lance de ${fmt(p.valor)} (melhor de outro ${fmt(melhorOutro)} menos ${fmt(melhorOutro - p.valor)}).`;
+      return { selo, valor: p.valor, tipo: p.tipo, texto: `${texto} Quem envia é você, no portal.` };
     }
-    return { selo, valor: null, texto: d.motivo === 'piso' ? `Cobrir o melhor lance passaria do seu piso (${fmt(piso)}): pare aqui.` : 'Sem lance possível abaixo do seu último lance.' };
+    const textos = { diferenca_minima: 'O portal recusaria: a redução fica abaixo da diferença mínima do edital.', piso: `Cobrir o melhor lance passaria do seu piso (${fmt(piso)}): pare aqui.` };
+    return { selo, valor: null, motivo: p.motivo, texto: textos[p.motivo] || 'Sem lance possível abaixo do seu último lance.' };
+  }
+
+  // Prévia "simular antes" do cartão: seus próximos lances se um concorrente cobrir o seu pela diferença mínima
+  // (ou 1 centavo) a cada rodada. Para no piso ou quando a configuração não deixa mais baixar.
+  function previaLances({ inicial, piso, decremento: dec, variacaoMax = null, arredondar = null, casas = 2, diferencaMinima = null, quandoNaoDa1 = 'parar', semente = 1, quantidade = 5 }) {
+    const r = aleatorio(semente), cobre = typeof diferencaMinima === 'bigint' && diferencaMinima > 0n ? diferencaMinima : 1n, lances = [];
+    let meu = inicial, fim = 'quantidade';
+    while (lances.length < quantidade) {
+      const melhorOutro = meu - cobre;
+      if (melhorOutro <= 0n) { fim = 'piso'; break; }
+      const p = proximoLance({ meu, melhorOutro, piso, decremento: dec, variacaoMax, sorteio: typeof variacaoMax === 'bigint' && variacaoMax > dec ? r() : 0, arredondar, casas, diferencaMinima, quandoNaoDa1 });
+      if (!p.ok) { fim = p.motivo; break; }
+      lances.push({ valor: p.valor, tipo: p.tipo });
+      meu = p.valor;
+    }
+    return { lances, fim };
   }
 
   // Gerador determinístico (mulberry32): mesma semente, mesma disputa — dá para repetir e comparar.
@@ -160,7 +212,7 @@
   // Simula a disputa de UM item em tempo acelerado (passo de 1 s). O usuário simulado aceita cada sugestão
   // depois de reacaoUsuarioMs: é o "clique" que no modo assistido real a pessoa dá no portal.
   function simular({ itemId = 'item', modo = 'aberto', piso, inicial, decremento: dec, intervalo = REGRAS.intervaloProprioMs, diferencaMinima = null,
-    concorrentes, semente = 1, reacaoUsuarioMs = 4000, casas = 2, aguardarFinal = false, estrategia = 'cobrir' }) {
+    concorrentes, semente = 1, reacaoUsuarioMs = 4000, casas = 2, aguardarFinal = false, estrategia = 'cobrir', variacaoMax = null, arredondar = null, quandoNaoDa1 = 'parar' }) {
     if (!MODOS[modo]) throw new TypeError('Modo de disputa inválido');
     if (!ESTRATEGIAS[estrategia]) throw new TypeError('Estratégia inválida');
     const fmt = (v) => reais(v, casas);
@@ -172,7 +224,6 @@
     for (const v of [piso, inicial, dec]) if (typeof v !== 'bigint' || v <= 0n) throw new TypeError('Piso, proposta e decremento precisam ser centavos positivos');
     if (piso > inicial) throw new TypeError('Piso acima da proposta inicial');
     const r = aleatorio(semente ^ 0x5bd1e995);
-    const BASE = 1793577600000; // relógio fictício e fixo: a simulação não depende da hora do computador
     const log = [];
     const anotar = (t, tipo, texto, valor = null) => { if (log.length < 600) log.push({ t, tipo, texto, valor }); };
     const participantes = [{ id: 'voce', nome: 'Você', inicial, piso, decremento: dec, reacaoMs: intervalo, robo: true },
@@ -198,14 +249,9 @@
     }
     atualizarMelhor();
 
-    const M = motorApi();
-    const motor = M.createMotor({ id: 'sim', version: 1, cnpj: SIM.cnpj, purchaseId: SIM.compra, itemId: /^[A-Za-z0-9_-]{1,80}$/.test(itemId) ? itemId : 'item',
-      criterion: 'menor_preco_unitario', mode: 'simulado', floor: quatroCasas(piso, casas), decrement: quatroCasas(dec, casas) }, { source: SIM.fonte, maxSnapshotAgeMs: 1000 });
-    motor.authorize({ id: 'sim-auth', policyKey: motor.policyKey, notBefore: BASE, expiresAt: BASE + TEMPOS.teto + 1000 }, BASE);
-
     let fim = modo === 'aberto_fechado' ? TEMPOS.abertoFechado : TEMPOS.aberto;
     const aleatorioMs = modo === 'aberto_fechado' ? Math.floor(r() * (TEMPOS.aleatorioMax / 1000)) * 1000 : 0;
-    let avisoAleatorio = false, prorrogacoes = 0, sugestoes = 0, pendente = null, ultimoMotivo = null, obs = 0;
+    let avisoAleatorio = false, prorrogacoes = 0, sugestoes = 0, pendente = null, ultimoMotivo = null;
     anotar(0, 'fase', `Etapa aberta (${MODOS[modo]}): ${fim / MIN} min${modo === 'aberto_fechado' ? ' + tempo aleatório de até 10 min' : ', prorroga 2 min a cada lance nos 2 minutos finais'}.`);
     const registrar = (p, valor, t) => {
       const ok = aceitaLance({ valor, ultimoProprio: p.ultimo, melhor, diferencaMinima });
@@ -234,7 +280,6 @@
       if (pendente && t >= pendente.t + reacaoUsuarioMs) {
         const valor = pendente.valor;
         const res = registrar(voce, valor, t);
-        if (pendente.decisionId) motor.resolve({ decisionId: pendente.decisionId, outcome: res.ok ? 'aplicado' : 'rejeitado', price: pendente.price }, BASE + t);
         anotar(t, res.ok ? 'aceito' : 'recusado', res.ok ? 'Você confirmou a sugestão no portal (simulado).' : `O portal recusaria: ${res.motivo === 'diferenca_minima' ? 'diferença mínima do edital' : 'outro lance chegou antes'}.`, valor);
         pendente = null;
         continue;
@@ -253,7 +298,7 @@
         const a = posicao <= 3 ? { ok: false, motivo: 'ja_dentro' } : alvoDentroDe10({ melhor, meu: voce.ultimo, piso, diferencaMinima });
         if (a.ok) {
           sugestoes++; ultimoMotivo = null;
-          pendente = { t, decisionId: null, valor: a.valor };
+          pendente = { t, valor: arredondarLance(a.valor, { arredondar, casas, piso }) };
           anotar(t, 'sugestao', `Robô sugere ${fmt(a.valor)} para ficar até 10% do 1º (melhor atual ${fmt(melhor)}); o melhor preço fica para o lance fechado.`, a.valor);
         } else if (a.motivo !== ultimoMotivo) {
           ultimoMotivo = a.motivo;
@@ -262,18 +307,18 @@
         }
         continue;
       }
-      obs++;
-      const d = motor.decide({ cnpj: SIM.cnpj, purchaseId: SIM.compra, itemId: /^[A-Za-z0-9_-]{1,80}$/.test(itemId) ? itemId : 'item', criterion: 'menor_preco_unitario', mode: 'simulado',
-        source: SIM.fonte, observedAt: BASE + t, observationId: `o${obs}`, session: 'ativa', itemState: 'aberto', leading: lider === 'voce',
-        bestPrice: quatroCasas(melhor, casas), ownPrice: quatroCasas(voce.ultimo, casas) }, BASE + t);
-      if (d.status === 'candidata') {
+      // Mesmo cálculo da tela (proximoLance → cérebro): variação sorteada, arredondamento e estratégia sem 1º lugar.
+      const d = proximoLance({ meu: voce.ultimo, melhorOutro: melhor, piso, decremento: dec, variacaoMax, sorteio: typeof variacaoMax === 'bigint' && variacaoMax > dec ? r() : 0,
+        arredondar, casas, diferencaMinima, quandoNaoDa1, lider: lider === 'voce' });
+      if (d.ok) {
         sugestoes++; ultimoMotivo = null;
-        pendente = { t, decisionId: d.decisionId, price: d.price, valor: deQuatroCasas(d.price, casas) };
-        anotar(t, 'sugestao', `Robô sugere lance de ${fmt(pendente.valor)} (melhor atual ${fmt(melhor)}).`, pendente.valor);
-      } else if (d.reason !== ultimoMotivo) {
-        ultimoMotivo = d.reason;
+        pendente = { t, valor: d.valor };
+        const porque = d.tipo === 'limite' ? 'lance no valor limite: o 1º lugar não dá mais' : d.tipo === 'posicao' ? 'para subir de posição: o 1º lugar não dá mais' : `melhor atual ${fmt(melhor)}`;
+        anotar(t, 'sugestao', `Robô sugere lance de ${fmt(d.valor)} (${porque}).`, d.valor);
+      } else if (d.motivo !== ultimoMotivo) {
+        ultimoMotivo = d.motivo;
         const textos = { ja_lider: 'Você lidera: o robô não baixa o próprio preço.', piso: `Cobrir o melhor lance passaria do seu piso (${fmt(piso)}): o robô para de sugerir.`, sem_melhoria: 'Sem lance possível abaixo do seu último lance.' };
-        anotar(t, 'bloqueado', textos[d.reason] || `Sem sugestão (${d.reason}).`);
+        anotar(t, 'bloqueado', textos[d.motivo] || `Sem sugestão (${d.motivo}).`);
       }
     }
     const fimMs = Math.min(fim, TEMPOS.teto);
@@ -309,7 +354,7 @@
   const relogio = (ms) => `${String(Math.floor(ms / MIN)).padStart(2, '0')}:${String(Math.floor((ms % MIN) / 1000)).padStart(2, '0')}`;
 
   const api = { REGRAS, TEMPOS, MODOS, ESTRATEGIAS, JANELA_FINAL_MS, unidade, valorDe, centavosDe, reais, decremento, intervaloMs, podeLancar, aceitaLance,
-    situacaoLance, alvoDentroDe10, sugestaoAoVivo, aleatorio, gerarConcorrentes, simular, relogio };
+    situacaoLance, alvoDentroDe10, sugestaoAoVivo, aleatorio, arredondarLance, casasDe, QUANDO_NAO_DA_1, proximoLance, previaLances, gerarConcorrentes, simular, relogio };
   global.LicitaRoboLances = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

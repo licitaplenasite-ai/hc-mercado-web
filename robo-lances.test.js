@@ -166,3 +166,78 @@ test('selo e sugestão ao vivo: ganhando não baixa, perdendo cobre até o piso,
   assert.equal(af.valor, 11000n);
   assert.match(R.sugestaoAoVivo({ ...base2, modo: 'aberto_fechado', estrategia: 'dentro10', meu: 10500n, melhorOutro: 10000n }).texto, /lance fechado/);
 });
+
+test('configuração: arredonda para baixo (0 a 4 casas) sem passar do piso e lê a caixa antiga de 4 casas', () => {
+  assert.equal(R.arredondarLance(9457n, { arredondar: 1, casas: 2 }), 9450n);
+  assert.equal(R.arredondarLance(9457n, { arredondar: 0, casas: 2 }), 9400n);
+  assert.equal(R.arredondarLance(94573n, { arredondar: 3, casas: 4 }), 94570n);
+  assert.equal(R.arredondarLance(8057n, { arredondar: 0, casas: 2, piso: 8050n }), 8050n);
+  assert.deepEqual(R.casasDe({ casas4: true }), { arredondar: 4, casas: 4 });
+  assert.deepEqual(R.casasDe({ arredondar: '3' }), { arredondar: 3, casas: 4 });
+  assert.deepEqual(R.casasDe({ arredondar: '0' }), { arredondar: 0, casas: 2 });
+  assert.deepEqual(R.casasDe({ arredondar: '9' }), { arredondar: 2, casas: 2 });
+});
+
+test('próximo lance: variação sorteada fica entre mínima e máxima, nunca abaixo da diferença mínima nem do piso', () => {
+  const b = { meu: 10000n, melhorOutro: 9900n, piso: 8000n, decremento: 50n, variacaoMax: 150n, diferencaMinima: 50n };
+  const valores = [0, 0.5, 0.999].map((sorteio) => R.proximoLance({ ...b, sorteio }).valor);
+  assert.deepEqual(valores, [9850n, 9800n, 9750n]);
+  // Sem máxima, a variação é a mínima (comportamento antigo).
+  assert.equal(R.proximoLance({ ...b, variacaoMax: null }).valor, 9850n);
+  assert.equal(R.proximoLance({ ...b, meu: 9800n }).motivo, 'ja_lider');
+  // Arredondar 0 casas: 9.850 → R$ 98,00.
+  assert.equal(R.proximoLance({ ...b, variacaoMax: null, arredondar: 0 }).valor, 9800n);
+});
+
+test('estratégias sem 1º lugar: parar, melhor posição (baixa aos poucos) e valor limite (vai direto ao piso)', () => {
+  const b = { meu: 8500n, melhorOutro: 8020n, piso: 8000n, decremento: 100n, diferencaMinima: 10n };
+  assert.equal(R.proximoLance(b).motivo, 'piso');
+  assert.deepEqual(R.proximoLance({ ...b, quandoNaoDa1: 'posicao' }), { ok: true, valor: 8400n, tipo: 'posicao', variacao: 100n });
+  assert.deepEqual(R.proximoLance({ ...b, quandoNaoDa1: 'limite' }), { ok: true, valor: 8000n, tipo: 'limite', variacao: 100n });
+  // No piso não há mais o que baixar, em nenhuma estratégia.
+  for (const quandoNaoDa1 of ['parar', 'posicao', 'limite']) assert.equal(R.proximoLance({ ...b, meu: 8000n, quandoNaoDa1 }).ok, false);
+  const ao = R.sugestaoAoVivo({ modo: 'aberto', meu: 8500n, melhorOutro: 8020n, piso: 8000n, decremento: 100n, quandoNaoDa1: 'limite' });
+  assert.equal(ao.valor, 8000n); assert.match(ao.texto, /valor limite/);
+});
+
+test('prévia: sequência de lances até o piso respeita a configuração e para no piso', () => {
+  const p = R.previaLances({ inicial: 10000n, piso: 9600n, decremento: 100n, diferencaMinima: 50n });
+  assert.deepEqual(p.lances.map((l) => l.valor), [9850n, 9700n]);
+  assert.equal(p.fim, 'piso');
+  const lim = R.previaLances({ inicial: 10000n, piso: 9600n, decremento: 100n, diferencaMinima: 50n, quandoNaoDa1: 'limite' });
+  assert.deepEqual(lim.lances.map((l) => [l.valor, l.tipo]), [[9850n, 'cobrir'], [9700n, 'cobrir'], [9600n, 'limite']]);
+  const cinco = R.previaLances({ inicial: 100000n, piso: 1000n, decremento: 100n, variacaoMax: 300n, semente: 3 });
+  assert.equal(cinco.lances.length, 5);
+  for (const l of cinco.lances) assert.ok(l.valor >= 1000n);
+  assert.deepEqual(cinco, R.previaLances({ inicial: 100000n, piso: 1000n, decremento: 100n, variacaoMax: 300n, semente: 3 }));
+});
+
+test('simulador aplica estratégia "valor limite" e nunca passa do piso com variação e arredondamento', () => {
+  const s = R.simular(base({ quandoNaoDa1: 'limite', variacaoMax: 200n, arredondar: 1 }));
+  for (const e of s.log.filter((x) => ['aceito', 'sugestao'].includes(x.tipo))) assert.ok(e.valor >= 8000n);
+  const forte = [{ nome: 'C1', inicial: 10500n, piso: 7000n, decremento: 50n, reacaoMs: 20000 }];
+  const lim = R.simular(base({ quandoNaoDa1: 'limite', decremento: 70n, concorrentes: forte }));
+  assert.ok(lim.log.some((e) => e.tipo === 'sugestao' && /valor limite/.test(e.texto) && e.valor === 8000n));
+  assert.ok(!R.simular(base({ decremento: 70n, concorrentes: forte })).log.some((e) => e.tipo === 'sugestao' && e.valor === 8000n && /valor limite/.test(e.texto)));
+});
+
+test('tela: estado do item com cor fixa e selo Personalizado só quando foge do padrão geral', () => {
+  const UI = require('./robo-lances-ui.js');
+  assert.equal(UI.estadoItem({ situacao: 'aguardando' }), 'aguardando');
+  assert.equal(UI.estadoItem({ situacao: 'disputa' }), 'aguardando'); // sem lances lidos
+  assert.equal(UI.estadoItem({ situacao: 'disputa', selo: 'ganhando' }), 'primeiro');
+  assert.equal(UI.estadoItem({ situacao: 'disputa', selo: 'perdendo', meu: 9000n, piso: 8000n }), 'superado');
+  assert.equal(UI.estadoItem({ situacao: 'disputa', selo: 'empate', meu: 8000n, piso: 8000n }), 'piso');
+  assert.equal(UI.estadoItem({ situacao: 'disputa', selo: 'perdendo', motivo: 'piso' }), 'piso');
+  assert.equal(UI.estadoItem({ situacao: 'encerrado', selo: 'ganhando' }), 'encerrado');
+  assert.deepEqual(UI.personalizados({ ligado: true, meu: '1,00' }), []);
+  assert.deepEqual(UI.personalizados({ valor: '0,50', intervalo: '20' }), ['valor']);
+  assert.deepEqual(UI.personalizados({ intervalo: '30' }, { ...UI.PADRAO, intervalo: '30' }), []);
+  assert.deepEqual(UI.personalizados({ casas4: true }), ['arredondar']);
+  // Variação máxima menor que a mínima é recusada; igual à mínima não sorteia.
+  const cfg = { tipo: 'reais', valor: '0,50', valorMax: '0,20', intervalo: '20' };
+  assert.match(UI.parametrosItem({ piso: 8000n, inicial: 10000n, cfg }).erro, /máxima/);
+  assert.equal(UI.parametrosItem({ piso: 8000n, inicial: 10000n, cfg: { ...cfg, valorMax: '0,50' } }).variacaoMax, null);
+  assert.equal(UI.parametrosItem({ piso: 8000n, inicial: 10000n, cfg: { ...cfg, valorMax: '1,00' } }).variacaoMax, 100n);
+  assert.equal(UI.parametrosItem({ piso: 8000n, inicial: 10000n, cfg: { ...cfg, valorMax: '', arredondar: '4' } }).casas, 4);
+});

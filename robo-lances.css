@@ -13,7 +13,7 @@
 .robo-grade input, .robo-grade select { width: 100%; min-width: 0; box-sizing: border-box; }
 .robo-itens { display: grid; gap: var(--space-12); }
 .robo-item { border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: var(--space-12) var(--space-16); display: grid; gap: var(--space-8); min-width: 0; background: var(--surface-default); }
-.robo-item[data-ligado="sim"] { border-color: var(--success-border); box-shadow: inset 3px 0 0 var(--success-text); }
+.robo-item[data-ligado="sim"] { border-color: var(--action-strong); }
 .robo-valores { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-24); margin: 0; }
 .robo-valores dt { font: var(--text-label); color: var(--text-secondary); }
 .robo-valores dd { margin: 0; font: var(--text-body-lg); font-weight: 600; }
@@ -52,3 +52,43 @@
 .robo-ao-vivo { display: grid; gap: var(--space-8); padding: var(--space-12); border-radius: var(--radius-control); background: var(--surface-sunken); }
 .robo-sugestao { font: var(--text-body); }
 .robo-sugestao[data-tem-valor="sim"] { color: var(--action-text); font-weight: 600; }
+/* Configuração geral recolhível (padrão de todos os itens) e configuração por item (selo Personalizado em ciano). */
+.robo-geral { border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: 0 var(--space-16) var(--space-12); display: grid; gap: var(--space-12); min-width: 0; background: var(--surface-default); }
+.robo-geral > summary, .robo-item-config > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); min-height: 44px; font: var(--text-body); font-weight: 600; color: var(--text-primary); }
+.robo-geral > summary { font: var(--text-body-lg); font-weight: 600; }
+.robo-geral > summary .itens-apoio { font-weight: 400; }
+.robo-geral[open] > summary { border-bottom: 1px solid var(--border-default); }
+.robo-config { display: grid; gap: var(--space-8); min-width: 0; }
+.robo-estrategias { border: 0; margin: 0; padding: 0; display: grid; gap: 0; min-width: 0; }
+.robo-estrategias legend { font: var(--text-label); font-weight: 600; color: var(--text-primary); padding: 0; margin-bottom: var(--space-4); }
+.robo-estrategias .robo-opcao:has(input:disabled) { color: var(--text-secondary); }
+.robo-item-config { border-top: 1px dashed var(--border-default); display: grid; gap: var(--space-8); min-width: 0; }
+.robo-item-config[open] { padding-bottom: var(--space-8); }
+.robo-personalizado { padding: 2px var(--space-8); border-radius: 999px; background: var(--destaque); color: var(--destaque-texto); font: var(--text-label); font-weight: 600; white-space: nowrap; }
+/* Estado do item: cor fixa e o nome sempre em texto. A lista do topo é a legenda e o resumo ao mesmo tempo. */
+.robo-estados { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.robo-estados:empty { display: none; }
+.robo-estados li, .robo-estado { display: inline-flex; align-items: center; gap: var(--space-4); padding: 2px var(--space-8); border-radius: 999px; border: 1px solid var(--border-default); font: var(--text-label); font-weight: 600; white-space: nowrap; color: var(--text-secondary); background: var(--surface-sunken); }
+.robo-estados li { padding: var(--space-4) var(--space-12); font: var(--text-body); }
+.robo-estados strong { font-variant-numeric: tabular-nums; }
+:is(.robo-estados li, .robo-estado)[data-estado="primeiro"] { border-color: var(--success-border); background: var(--success-bg); color: var(--success-text); }
+:is(.robo-estados li, .robo-estado)[data-estado="superado"] { border-color: var(--error-border); background: var(--error-bg); color: var(--error-text); }
+:is(.robo-estados li, .robo-estado)[data-estado="piso"] { border-color: var(--attention-border); background: var(--attention-bg); color: var(--attention-text); }
+:is(.robo-estados li, .robo-estado)[data-estado="encerrado"] { border-style: dashed; }
+.robo-item[data-estado="primeiro"] { box-shadow: inset 4px 0 0 var(--success-text); }
+.robo-item[data-estado="superado"] { box-shadow: inset 4px 0 0 var(--error-text); }
+.robo-item[data-estado="piso"] { box-shadow: inset 4px 0 0 var(--attention-text); }
+.robo-item[data-estado="encerrado"] { background: var(--surface-sunken); }
+/* Prévia dos próximos lances (simular antes). */
+.robo-previa { display: grid; gap: var(--space-4); }
+.robo-previa ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.robo-previa li { padding: 2px var(--space-8); border-radius: var(--radius-control); border: 1px solid var(--border-default); font: var(--text-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.robo-previa li { position: relative; }
+.robo-previa li + li { margin-left: 18px; }
+.robo-previa li + li::before { content: "→"; position: absolute; left: -16px; color: var(--text-secondary); font-weight: 400; }
+.robo-previa li[data-tipo="limite"], .robo-previa li[data-tipo="posicao"] { border-color: var(--attention-border); background: var(--attention-bg); color: var(--attention-text); }
+@media (max-width: 480px) {
+  .robo-geral { padding: 0 var(--space-12) var(--space-12); }
+  .robo-item { padding: var(--space-12); }
+  .robo-estados li { padding: var(--space-4) var(--space-8); }
+}
