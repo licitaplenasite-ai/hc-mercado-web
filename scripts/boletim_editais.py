@@ -141,7 +141,7 @@ def hoje_e_feriado_nacional():
     except ImportError:
         log("AVISO: biblioteca 'holidays' nao encontrada, pulando checagem de feriado.")
         return None
-    hoje = date.today()
+    hoje = hoje_brasilia()  # o runner roda em UTC: depois das 21h de Brasília date.today() já é o dia seguinte
     feriados_br = holidays.Brazil()
     if hoje in feriados_br:
         return feriados_br.get(hoje)
@@ -1413,11 +1413,65 @@ def enviar_whatsapp(telefone, apikey, mensagem):
         return resp.read().decode("utf-8", errors="ignore")
 
 
+# Boletim e de segunda a sexta (dono, 14/12/2026). O cron do GitHub chegou a atrasar 13-17 h (rodadas de sexta
+# caindo no sabado, 12/12), por isso a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql) e as
+# rodadas automaticas atrasadas ou repetidas sao puladas aqui.
+INTERVALO_MINIMO_RODADAS = timedelta(minutes=150)
+
+
+def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=True):
+    if agora.weekday() >= 5:
+        return "fim de semana (boletim e de segunda a sexta)"
+    if nome_feriado:
+        return "feriado nacional (" + nome_feriado + ")"
+    if not automatica:
+        return None
+    if agora.hour < 5:
+        return "madrugada: rodada atrasada da agenda; a das 6h cobre"
+    if ultima_rodada and agora - ultima_rodada < INTERVALO_MINIMO_RODADAS:
+        return "ja houve rodada as " + ultima_rodada.astimezone(FUSO_BRASILIA).strftime("%H:%M")
+    return None
+
+
+def ler_ultima_rodada():
+    try:
+        linhas = _get_json("dados_robo?chave=eq.boletim_ultima_rodada&select=dado")
+        em = (linhas[0].get("dado") or {}).get("em") if linhas else None
+        return datetime.fromisoformat(em) if em else None
+    except Exception as e:
+        log("AVISO: nao li a ultima rodada do boletim (" + str(e) + "); segue sem a trava de repeticao.")
+        return None
+
+
+def gravar_ultima_rodada(agora):
+    try:
+        chave = _chave_servico()
+        corpo = json.dumps([{"chave": "boletim_ultima_rodada", "dado": {"em": agora.isoformat()},
+                             "atualizado_em": datetime.utcnow().isoformat() + "Z"}]).encode("utf-8")
+        req = urllib.request.Request(SUPABASE_URL + "/rest/v1/dados_robo?on_conflict=chave", data=corpo, method="POST", headers={
+            "apikey": chave, "Authorization": "Bearer " + chave, "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal"})
+        urllib.request.urlopen(req, timeout=20).close()
+    except Exception as e:
+        log("AVISO: nao gravei a ultima rodada do boletim (" + str(e) + ").")
+
+
+def motivo_para_pular_rodada():
+    if somente_email():  # teste manual: sempre roda e nao grava nada
+        return None
+    agora = agora_brasilia()
+    automatica = os.environ.get("BOLETIM_ORIGEM") == "agenda"
+    motivo = motivo_para_pular(agora, hoje_e_feriado_nacional(), ler_ultima_rodada() if automatica else None, automatica)
+    if not motivo:
+        gravar_ultima_rodada(agora)
+    return motivo
+
+
 def main():
     log("=== Iniciando busca de editais ===")
-    nome_feriado = hoje_e_feriado_nacional()
-    if nome_feriado:
-        log("Hoje e feriado nacional (" + nome_feriado + "), boletim nao sera enviado.")
+    motivo = motivo_para_pular_rodada()
+    if motivo:
+        log("Boletim nao sera enviado nesta rodada: " + motivo + ".")
         return
     historico = carregar_historico()
 

@@ -2,7 +2,9 @@ name: Boletim diario de editais
 
 on:
   schedule:
-    # Roda 3x ao dia, no horario de Brasilia (UTC-4, sem horario de verao):
+    # Reserva: a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql), que dispara este workflow
+    # com origem=agenda as 06:20, 12:20 e 17:20 de Brasilia (UTC-3). Em 11-12/12 o cron do GitHub atrasou 13-17 h;
+    # o robo pula rodada automatica no fim de semana, de madrugada ou a menos de 2h30 da anterior.
     # 23/11: fora do minuto 00 (o GitHub descartou todas as rodadas das 10:00, 16:00 e 21:00 UTC de 21 a 23/11).
     - cron: "7 10 * * 1-5"  # 06:00 Brasilia (antecipado para chegar por volta das 7h-8h, ja compensando o atraso normal de fila do GitHub Actions)
     - cron: "13 16 * * 1-5"  # 12:00 Brasilia
@@ -11,6 +13,10 @@ on:
     inputs:
       somente_email:
         description: "Teste: manda o boletim so para este CODIGO de cliente (Identificacao do cliente; preferivel, o repositorio e publico) ou e-mail (precisa ser de uma conta aprovada). Nao marca editais como vistos, nao cria edicao nem numero, nao grava log. Vazio = rodada normal para todos os clientes."
+        required: false
+        default: ""
+      origem:
+        description: "Uso interno: 'agenda' quando quem dispara e o pg_cron do Supabase. Vazio = rodada manual."
         required: false
         default: ""
 
@@ -37,6 +43,7 @@ jobs:
           # So ZeptoMail (boletim@licitaplena.com.br). O Gmail abaixo so entra se a variavel do repositorio
           # BOLETIM_GMAIL_RESERVA for "1" (Settings > Secrets and variables > Actions > Variables); padrao: desligado.
           ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          BOLETIM_ORIGEM: ${{ github.event_name == 'schedule' && 'agenda' || inputs.origem }}
           BOLETIM_GMAIL_RESERVA: ${{ vars.BOLETIM_GMAIL_RESERVA }}
           BOLETIM_SOMENTE_EMAIL: ${{ inputs.somente_email }}
           EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}

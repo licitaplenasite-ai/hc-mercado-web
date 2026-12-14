@@ -562,6 +562,14 @@
   #boletim .bol-cal-celula .bol-cal-dia { height: auto; min-height: 24px; aspect-ratio: auto; width: 100%; justify-content: space-between; gap: 4px;
     padding: 0 4px; border: 0; font: 600 12px/20px var(--font-sans); }
   #boletim .bol-cal-celula .bol-cal-dia.hoje { color: var(--info-text); }
+  /* Dia selecionado que também é hoje: o azul do "hoje" sumia com o número no fundo azul (dono, 14/12). */
+  #boletim .bol-cal-celula .bol-cal-dia.selecionado { color: #fff; }
+  /* Vencendo nos próximos 7 dias: separado da lista do dia e em cor de alerta, para chamar atenção (dono, 14/12). */
+  #boletim .bol-vencendo { background: var(--error-bg); border: 1px solid var(--error-border); border-left: 6px solid var(--error-strong); color: var(--error-text); }
+  #boletim .bol-vencendo strong { font-size: 28px; color: var(--error-strong); }
+  #boletim .bol-vencendo small { color: var(--error-text); }
+  #boletim .bol-vencendo.selecionado { background: var(--error-strong); border-color: var(--error-strong); color: var(--error-on); }
+  #boletim .bol-vencendo.selecionado strong, #boletim .bol-vencendo.selecionado small { color: inherit; }
   #boletim .bol-cal-celula .bol-cal-dia-badge { position: static; }
   .bol-cal-dia-sem { display: none; }
   .bol-cal-edicao { display: block; width: 100%; min-width: 0; padding: 1px 6px; border: 1px solid; border-radius: 4px; font: 600 11px/18px var(--font-sans);

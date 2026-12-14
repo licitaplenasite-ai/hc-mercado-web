@@ -7698,15 +7698,28 @@
     return resultados.map((r) => bolChaveDia(r.publicacao)).filter(Boolean).sort().at(-1) || null;
   }
 
-  // Lista de uma visão. Edital sem data de publicação (algumas fontes extras) entra no dia mais recente: está no
-  // boletim de agora e não teria outro dia onde aparecer.
+  // Lista de uma visão. O dia mostra só o que foi publicado nele (dono, 14/12: "boletim diário é do que saiu no dia").
+  // Edital sem data de publicação (algumas fontes extras) que vence em até 7 dias fica só no bloco Vencendo; o resto
+  // entra no dia mais recente, que é o boletim de agora e o único lugar onde ele apareceria.
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
     if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
     const maisRecente = bolDiaMaisRecente(resultados);
     return resultados.filter((r) => {
       const dia = bolChaveDia(r.publicacao);
-      return dia ? dia === visao : visao === maisRecente;
+      if (dia) return dia === visao;
+      return visao === maisRecente && !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora);
     });
+  }
+
+  // Boletim é de segunda a sexta (dono, 14/12). Edição gravada no sábado/domingo (rodada de sexta que o GitHub
+  // atrasou) aparece na sexta anterior; nada é apagado do banco.
+  function bolDiaDaEdicao(iso) {
+    const [a, m, d] = String(iso).split("-").map(Number);
+    const data = new Date(a, m - 1, d);
+    const recuo = data.getDay() === 6 ? 1 : data.getDay() === 0 ? 2 : 0;
+    if (!recuo) return iso;
+    data.setDate(data.getDate() - recuo);
+    return bolChaveDia(`${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`);
   }
 
   // Cartão "Vencendo": só editais abertos do filtro (o boletim já tirou os encerrados), hoje / 3 / 7 dias.
@@ -7740,8 +7753,9 @@
     // como no ConLicitação: "Boletim 1744 · 12", verde com ✓ quando todas as licitações dela já foram lidas.
     const porDiaEdicoes = new Map();
     (window.__bolEdicoesLista || []).forEach((e) => {
-      if (!porDiaEdicoes.has(e.edicao)) porDiaEdicoes.set(e.edicao, []);
-      porDiaEdicoes.get(e.edicao).push(e);
+      const dia = bolDiaDaEdicao(e.edicao);
+      if (!porDiaEdicoes.has(dia)) porDiaEdicoes.set(dia, []);
+      porDiaEdicoes.get(dia).push(e);
     });
     const lidos = porDiaEdicoes.size && typeof lerConjunto === "function" ? lerConjunto("lidos") : new Set();
     let algumConteudo = false;

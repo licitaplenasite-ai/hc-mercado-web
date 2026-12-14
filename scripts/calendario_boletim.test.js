@@ -200,3 +200,30 @@ test("Vencendo usa a abertura/sessão quando não há fim de propostas (fontes e
   assert.deepEqual([...vm.runInContext("bolListaDaVisao(resultados, BOL_VENCENDO).map((r) => r.id)", contexto)], ["sesc"]);
   assert.match(vm.runInContext("montarCartaoVencendo(resultados, false)", contexto), /<strong>1<\/strong>/);
 });
+
+// Dono, 14/12: SENAC/AM sem data de publicação, vencendo em 3 dias, aparecia no boletim do dia ("Vence em 3 dias").
+test("edital sem data de publicação que vence em até 7 dias fica só no bloco Vencendo", () => {
+  const iso = (dias) => new Date(Date.now() + dias * 86400000).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
+  const novo = { id: "novo", publicacao: `${iso(0)}T09:00:00`, encerramento: `${iso(20)}T10:00:00` };
+  const semDataVence = { id: "senac", publicacao: null, encerramento: iso(3), fonte: "SENAC/AM" };
+  const { elementos, renderizacoes } = criarCalendario([novo, semDataVence]);
+  assert.deepEqual(renderizacoes.at(-1).lista.map((r) => r.id), ["novo"]);
+  elementos.get("bol-vencendo").click();
+  assert.deepEqual(renderizacoes.at(-1).lista.map((r) => r.id), ["senac"]);
+});
+
+// Dono, 14/12: boletim é de segunda a sexta; a rodada de sexta que o GitHub soltou no sábado (12/12) vai para a sexta.
+test("edição gravada no sábado ou domingo aparece na sexta anterior", () => {
+  const { contexto, calendario } = criarCalendario([]);
+  vm.runInContext(`escapeHtml = String; lerConjunto = () => new Set();
+    bolMesReferencia = new Date(2026, 11, 1);
+    window.__bolEdicoesLista = [
+      { id: "sab", edicao: "2026-12-12", numero: 1092, quantidade: 11, numeros: ["A"] },
+      { id: "dom", edicao: "2026-12-13", numero: 1093, quantidade: 1, numeros: ["B"] },
+      { id: "sex", edicao: "2026-12-11", numero: 1084, quantidade: 12, numeros: ["C"] }];
+    window.__bolRedesenharCalendario();`, contexto);
+  const celula = (dia) => calendario.html.split(`data-dia="${dia}"`)[1].split("bol-cal-celula")[0];
+  for (const n of ["1084", "1092", "1093"]) assert.match(celula("2026-12-11"), new RegExp(`Boletim ${n}`));
+  assert.doesNotMatch(celula("2026-12-12"), /Boletim/);
+  assert.doesNotMatch(celula("2026-12-13"), /Boletim/);
+});

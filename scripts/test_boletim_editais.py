@@ -28,6 +28,12 @@ def test_filtrar_por_palavra_chave_sem_palavras_retorna_todos():
 import boletim_editais as be
 
 
+@pytest.fixture(autouse=True)
+def _rodada_liberada(monkeypatch):
+    # main() nos testes não depende do dia da semana nem grava a trava de rodada no Supabase.
+    monkeypatch.setattr(be, "motivo_para_pular_rodada", lambda: None)
+
+
 def _edital(n, objeto, uf="AM", municipio="Manaus", **extra):
     hoje = be.datetime.now(be.timezone(be.timedelta(hours=-3))).isoformat()
     return {"numeroControlePNCP": "11222333000181-1-%06d/2026" % n, "objetoCompra": objeto, "dataPublicacaoPncp": hoje,
@@ -649,3 +655,25 @@ def test_conferir_achados_so_aceita_termo_no_texto_ou_no_nome_de_um_item():
 
     achados = {"evento": ["A", "B", "C", "D", "E", "FORA-DO-POOL"]}
     assert be.conferir_achados(achados, pool, ler_nomes=ler) == {"evento": ["A", "C"]}
+
+
+# ---- Agenda: boletim só de segunda a sexta, sem rodada atrasada nem repetida (dono, 14/12/2026) ----
+def _br(*a):
+    return be.datetime(*a, tzinfo=be.FUSO_BRASILIA)
+
+
+def test_sabado_e_domingo_nao_tem_boletim_nem_manual():
+    assert "fim de semana" in be.motivo_para_pular(_br(2026, 12, 12, 0, 12))  # sexta 17h que o GitHub soltou no sábado
+    assert "fim de semana" in be.motivo_para_pular(_br(2026, 12, 13, 10), automatica=False)
+
+
+def test_feriado_pula():
+    assert "Natal" in be.motivo_para_pular(_br(2026, 12, 25, 6), "Natal")
+
+
+def test_rodada_automatica_de_madrugada_ou_repetida_pula_e_manual_passa():
+    assert "madrugada" in be.motivo_para_pular(_br(2026, 12, 15, 0, 30))
+    assert "06:20" in be.motivo_para_pular(_br(2026, 12, 15, 8), ultima_rodada=_br(2026, 12, 15, 6, 20))
+    assert be.motivo_para_pular(_br(2026, 12, 15, 12, 20), ultima_rodada=_br(2026, 12, 15, 6, 20)) is None
+    assert be.motivo_para_pular(_br(2026, 12, 15, 0, 30), ultima_rodada=_br(2026, 12, 15, 0, 10), automatica=False) is None
+    assert be.motivo_para_pular(_br(2026, 12, 14, 6, 20)) is None
