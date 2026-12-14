@@ -1475,7 +1475,7 @@
 
 </style>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="painel-design.css?v=9">
+<link rel="stylesheet" href="painel-design.css?v=10">
 <link rel="stylesheet" href="busca-extra.css">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
 <script src="contatos-resumo.js?v=1" defer></script>
@@ -7744,29 +7744,45 @@
   function bolBaseDoCalendario() {
     return semDuplicadoEntreFontes(combinarResultadosDoBoletim(bolResultadosCompletos, bolHistorico.filter((r) => bolChaveDia(r.publicacao))));
   }
-  // Ao vivo, 14/12: o mesmo pregão de Itacoatiara saiu no PNCP e no Diário Oficial da União, em dois cartões. Fica o do
-  // PNCP (tem órgão, número e itens). O aviso de fonte sai quando o robô já o ligou à compra do PNCP ou quando o objeto é
-  // o mesmo texto (sem acento/pontuação, 30+ letras), na mesma UF e município, publicado com até 7 dias de diferença e
-  // sem número/ano diferente: objeto genérico curto ("material de expediente") de outro órgão nunca é juntado.
+  // Ao vivo, 14/12: o mesmo edital saía em dois cartões (PNCP × Diário Oficial; Diário Municipal × DOU com o texto
+  // continuado; Diário Municipal × BLL). Fica um só, o que tem mais dados (PNCP sempre; depois órgão, número, município,
+  // link). Dois cartões são o mesmo edital quando ao menos um é de fonte fora do PNCP e: o robô já ligou o aviso à compra
+  // do PNCP, ou o objeto é o mesmo texto (sem acento, pontuação, travessão) ou um começa com o outro (40+ letras), sem
+  // UF/município diferentes (vazio de um lado não impede), publicados até 7 dias um do outro e sem número/ano diferente.
+  // Objeto genérico curto ("material de expediente") e compras de números diferentes nunca são juntados.
   function semDuplicadoEntreFontes(lista) {
     const textoObjeto = (r) => normalizar(r.objeto).replace(/[^a-z0-9]+/g, " ").trim();
-    const pncp = lista.filter((r) => !r.fonte && r.numeroControlePNCP);
-    const controles = new Set(pncp.map((r) => r.numeroControlePNCP));
-    const porObjeto = new Map();
-    pncp.forEach((r) => {
-      const t = textoObjeto(r);
-      if (t.length >= 30) porObjeto.set(t, [...(porObjeto.get(t) || []), r]);
-    });
+    const controles = new Set(lista.filter((r) => !r.fonte && r.numeroControlePNCP).map((r) => r.numeroControlePNCP));
     const mesmo = (a, b) => !a || !b || normalizar(a).trim() === normalizar(b).trim();
-    const numero = (x) => `${parseInt(x.numeroCompra, 10)}/${x.anoCompra || ""}`;
+    const digitos = (v) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+    const numeroBate = (a, b) => !digitos(a.numeroCompra) || !digitos(b.numeroCompra)
+      || (digitos(a.numeroCompra) === digitos(b.numeroCompra) && (!a.anoCompra || !b.anoCompra || String(a.anoCompra) === String(b.anoCompra)));
     const perto = (a, b) => !a || !b || Math.abs(Date.parse(String(a).slice(0, 10)) - Date.parse(String(b).slice(0, 10))) <= 7 * 86400000;
-    return lista.filter((r) => {
-      if (!r.fonte) return true;
-      const ligado = controlePncpDe(r);
-      if (ligado && controles.has(ligado)) return false;
-      return !(porObjeto.get(textoObjeto(r)) || []).some((p) => mesmo(p.uf, r.uf) && mesmo(p.municipio, r.municipio)
-        && perto(p.publicacao, r.publicacao) && (!r.numeroCompra || !p.numeroCompra || numero(r) === numero(p)));
+    const dados = (r) => (r.fonte ? 0 : 100) + (r.orgao ? 8 : 0) + (r.numeroCompra ? 4 : 0) + (r.municipio ? 2 : 0) + (/^https:/i.test(r.link || "") ? 1 : 0);
+    const mesmoEdital = (a, b, ta, tb) => {
+      const [curto, longo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+      return curto.length >= 40 && (longo === curto || longo.startsWith(curto + " "))
+        && mesmo(a.uf, b.uf) && mesmo(a.municipio, b.municipio) && perto(a.publicacao, b.publicacao) && numeroBate(a, b);
+    };
+    // Quem casa tem as primeiras 40 letras iguais: compara só dentro desse grupo (lista grande não vira n²).
+    const grupos = new Map();
+    const fora = new Set();
+    lista.forEach((r) => {
+      if (r.fonte && controles.has(controlePncpDe(r))) { fora.add(r); return; }
+      const t = textoObjeto(r);
+      if (t.length < 40) return;
+      const chave = t.slice(0, 40);
+      grupos.set(chave, [...(grupos.get(chave) || []), { r, t }]);
     });
+    grupos.forEach((itens) => {
+      const ficam = [];
+      itens.sort((a, b) => dados(b.r) - dados(a.r)).forEach((item) => {
+        const repetido = ficam.find((f) => (f.r.fonte || item.r.fonte) && mesmoEdital(f.r, item.r, f.t, item.t));
+        if (repetido && item.r.fonte) fora.add(item.r);
+        else ficam.push(item);
+      });
+    });
+    return lista.filter((r) => !fora.has(r));
   }
   function bolAplicarDiaDoLink(base) {
     if (!bolDiaDoLink || !bolListaDaVisao(base, bolDiaDoLink).length) return;
@@ -8341,6 +8357,7 @@
     // Sem filtro salvo, o Boletim começa pela UF do cadastro (quando há uma só); filtro salvo sempre manda.
     definirUfsNoSelect(document.getElementById("bol-uf"), filtro ? (filtro.ufs || filtro.uf) : ufUnicaDoPerfil(window.__clienteAtual));
     document.getElementById("bol-palavras").value = (filtro && filtro.palavrasRaw) || "";
+    document.getElementById("bol-palavras").dispatchEvent(new Event("lp:termos-redesenhar")); // sugestões da empresa (termos-mercado-ui.js)
     // Filtro por empresa: diz de quem é e, se esta empresa ainda não tem, oferece copiar de outra.
     const nome = window.__filtroBoletimEmpresaNome, outras = filtro ? [] : (window.__filtrosBoletimOutras || []);
     document.getElementById("bol-filtro-empresa").textContent = nome ? `Filtro da empresa ${nome}. Cada empresa tem o seu e recebe o seu e-mail.` : "";

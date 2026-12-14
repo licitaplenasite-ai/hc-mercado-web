@@ -98,3 +98,30 @@ test("termo que dois temas têm aparece uma vez só nas sugestões", () => {
   assert.equal(termos.length, new Set(termos).size);
   assert.equal(termos.filter((t) => t === "manutenção preventiva e corretiva").length, 1);
 });
+
+// Ao vivo, 14/12: trocar o seletor para a RYMO (sem filtro) mostrava o formulário sem sugestão nenhuma; a caixa só
+// desenhava no foco do campo. O painel preenche o campo e avisa (lp:termos-redesenhar), a caixa desenha na hora.
+test("troca de empresa: o painel avisa o campo e as sugestões do ramo aparecem sem clicar", () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const ouvintes = {};
+  const caixa = { hidden: true, innerHTML: "", addEventListener() {}, querySelectorAll: () => [] };
+  const campo = { id: "bol-palavras", value: "", parentElement: { append(el) { Object.assign(el, caixa); } }, setAttribute() {},
+    getAttribute: () => null, addEventListener(ev, fn) { ouvintes[ev] = fn; } };
+  const janela = { TermosMercado: T, clearTimeout() {}, setTimeout() {}, __filtroBoletimEmpresaNome: "HCM LTDA" };
+  let criada;
+  const documento = { createElement: () => (criada = { addEventListener() {}, querySelectorAll: () => [] }),
+    getElementById: (id) => (id === "bol-palavras" ? campo : null) };
+  vm.runInNewContext(fs.readFileSync(require.resolve("./termos-mercado-ui.js"), "utf8"), { window: janela, document: documento });
+  ouvintes["lp:termos-redesenhar"]();
+  assert.equal(criada.hidden, false);
+  assert.match(criada.innerHTML, /Filtros prontos/, "empresa sem ramo no nome: filtros prontos");
+  janela.__filtroBoletimEmpresaNome = "RYMO IMAGEM E PRODUTOS GRAFICOS DA AMAZONIA LTDA";
+  ouvintes["lp:termos-redesenhar"]();
+  assert.equal(criada.hidden, false);
+  assert.match(criada.innerHTML, /Pelo ramo da sua empresa[\s\S]*Gráfica e impressos[\s\S]*serviços gráficos/);
+  const painel = fs.readFileSync(require.resolve("./painel.html"), "utf8");
+  const preencher = painel.match(/ {2}function preencherConfigBoletim\(\) \{[\s\S]*?\n {2}\}/)[0];
+  assert.match(preencher, /bol-palavras"\)\.dispatchEvent\(new Event\("lp:termos-redesenhar"\)\)/);
+  assert.match(painel, /function trocarFiltroBoletimDaEmpresa\(\) \{[\s\S]*?preencherConfigBoletim\(\);/);
+});

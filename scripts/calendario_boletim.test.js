@@ -367,3 +367,40 @@ test("mesmo edital no PNCP e no Diário Oficial aparece uma vez (o do PNCP) e o 
     [pncp.numeroControlePNCP, "fonte:dou:55", "fonte:dou:7", "x-1-000001/2026"].sort());
   assert.match(calendario.html, /bol-cal-dia-badge">4</);
 });
+
+// Ao vivo, 14/12 (HCM, depois do dfd6bd2): duplicados entre duas fontes fora do PNCP passavam.
+test("duplicado entre fontes fora do PNCP: texto continuado, travessão e lado sem município; números diferentes não juntam", () => {
+  const ab = { encerramento: ABERTO };
+  const amajariObjeto = "CONTRATAÇÃO DE EMPRESA ESPECIALIZADA EM OBRA DE ENGENHARIA PARA EXECUÇÃO DE UM LABORATÓRIO MUNICIPAL DE MALÁRIA NA VILA NOVA/TRAIRÃO, NO MUNICIPIO DE AMAJARI – RR";
+  const amajariMunicipal = { ...ab, numeroControlePNCP: "fonte:diario-mun-amr:0B9A6B7F", fonte: "Diário Municipal", publicacao: "2026-12-02",
+    objeto: amajariObjeto, orgao: "Prefeitura Municipal de Amajarí", municipio: "Amajarí", uf: "RR", link: "https://www.diariomunicipal.com.br/amr/materia/0B9A6B7F" };
+  const amajariDou = { ...ab, numeroControlePNCP: "fonte:dou:308", fonte: "Diário Oficial da União", publicacao: "2026-12-02", uf: "RR",
+    objeto: amajariObjeto.replace("AMAJARI – RR", "AMAJARI - RR, CONFORME PROJETOS, MEMORIAIS, PLANILHAS E DEMAIS ANEXOS"),
+    link: "https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp?data=02/12/2026&pagina=308" };
+  const moveisObjeto = "REGISTRO DE PREÇOS PARA CONTRATAÇÃO DE PESSOA JURÍDICA PARA FUTUROS E EVENTUAIS FORNECIMENTOS DE EQUIPAMENTOS E MATERIAIS PERMANENTES: MOBILIÁRIO EM GERAL; EQUIPAMENTOS MÉDICO-HOSPITALARES; ELETRODOMÉSTICOS";
+  const moveisMunicipal = { ...ab, numeroControlePNCP: "fonte:diario-mun-aam:8D1D02E8", fonte: "Diário Municipal", publicacao: "2026-12-09", uf: "AM",
+    objeto: moveisObjeto, orgao: "", link: "https://www.diariomunicipal.com.br/aam/materia/8D1D02E8" };
+  const moveisBll = { ...ab, numeroControlePNCP: "fonte:bll:90104", fonte: "BLL Compras", publicacao: "2026-12-08", uf: "AM", objeto: moveisObjeto,
+    orgao: "Prefeitura Municipal de Manacapuru", municipio: "Manacapuru", modalidadeNome: "Pregão Eletrônico", numeroCompra: "90.104", anoCompra: 2026 };
+  // Eirunepé, 03/12: Concorrência 016/2026 e 017/2026 são editais diferentes (objetos e números diferentes).
+  const eirunepe = (numero, objeto) => ({ ...ab, numeroControlePNCP: `fonte:diario-mun-aam:EIR${numero}`, fonte: "Diário Municipal", publicacao: "2026-12-03",
+    uf: "AM", municipio: "Eirunepé", orgao: "Prefeitura Municipal de Eirunepé", modalidadeNome: "Concorrência", numeroCompra: numero, anoCompra: 2026, objeto });
+  const c16 = eirunepe("016", "CONTRATAÇÃO DE EMPRESA DE ENGENHARIA PARA PAVIMENTAÇÃO EM BLOQUETES DE VIAS URBANAS DO MUNICÍPIO DE EIRUNEPÉ");
+  const c17 = eirunepe("017", "CONTRATAÇÃO DE EMPRESA DE ENGENHARIA PARA CONSTRUÇÃO DE ESCOLA MUNICIPAL COM SEIS SALAS NO MUNICÍPIO DE EIRUNEPÉ");
+  // Mesmo objeto, números diferentes: continuam dois editais.
+  const c18 = eirunepe("018", c17.objeto);
+  const { contexto } = criarCalendario([]);
+  const ficam = (lista) => [...vm.runInContext(`semDuplicadoEntreFontes(${JSON.stringify(lista)}).map((r) => r.numeroControlePNCP)`, contexto)].sort();
+  assert.deepEqual(ficam([amajariDou, amajariMunicipal]), [amajariMunicipal.numeroControlePNCP], "fica o que tem órgão e município");
+  assert.deepEqual(ficam([moveisMunicipal, moveisBll]), [moveisBll.numeroControlePNCP], "fica o que tem órgão e número");
+  assert.deepEqual(ficam([c16, c17, c18]), [c16, c17, c18].map((r) => r.numeroControlePNCP).sort());
+  // UF diferente impede; publicação a mais de 7 dias impede.
+  assert.equal(ficam([amajariMunicipal, { ...amajariDou, uf: "AM" }]).length, 2);
+  assert.equal(ficam([amajariMunicipal, { ...amajariDou, publicacao: "2026-12-20" }]).length, 2);
+});
+
+test("dia selecionado: rótulo da semana e badge legíveis sobre o fundo azul", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "painel-design.css"), "utf8");
+  assert.match(css, /\.bol-cal-dia\.selecionado \.bol-cal-dia-sem \{ color: rgba\(255, 255, 255, \.85\); \}/);
+  assert.match(css, /\.bol-cal-dia\.selecionado \.bol-cal-dia-badge \{ background: #fff; color: var\(--action-strong\); \}/);
+});

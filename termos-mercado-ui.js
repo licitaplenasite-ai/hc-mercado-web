@@ -47,6 +47,9 @@
     let espera = 0;
     campo.addEventListener("input", () => { window.clearTimeout(espera); espera = window.setTimeout(desenhar, 250); });
     campo.addEventListener("focus", desenhar);
+    // O painel avisa quando preenche o campo sozinho (troca de empresa, formulário "Monte seu boletim" aberto): as
+    // sugestões do ramo da empresa nova aparecem sem esperar o clique no campo (ao vivo, 14/12, a RYMO ficava sem nada).
+    campo.addEventListener("lp:termos-redesenhar", desenhar);
     // Marcar/desmarcar não redesenha: a lista fica parada enquanto a pessoa escolhe (o foco não pula).
     caixa.addEventListener("change", (ev) => {
       const c = ev.target;
