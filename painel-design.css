@@ -385,6 +385,8 @@
   .bol-cal-dia { border-radius: var(--radius-control); color: var(--text-secondary); }
   .bol-cal-dia.tem-dados { background: var(--info-bg); border-color: var(--info-border); color: var(--text-primary); }
   .bol-cal-dia[data-dia]:hover { background: var(--surface-sunken); color: var(--text-primary); }
+  /* Dia sem boletim (fim de semana, feriado nacional) ou que ainda não chegou: visível, mas apagado e sem clique. */
+  .bol-cal-dia:disabled { opacity: .45; cursor: default; }
   .bol-cal-dia.hoje { border-color: var(--text-primary); }
   .bol-cal-dia.selecionado, .bol-cal-dia.selecionado:hover { background: var(--action-strong); border-color: var(--action-strong); color: var(--action-on); }
   .bol-cal-dia-badge { background: var(--action-strong); color: var(--action-on); border-radius: var(--radius-control); }
