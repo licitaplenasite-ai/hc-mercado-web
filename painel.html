@@ -1883,6 +1883,7 @@
         <label for="bol-palavras">Palavras-chave (separadas por vírgula)</label>
         <input id="bol-palavras" placeholder="Ex.: gêneros alimentícios, merenda, material de limpeza" autocomplete="off" aria-describedby="bol-palavras-erro">
         <p id="bol-palavras-erro" class="erro-campo" hidden>Escreva pelo menos uma palavra do que você vende, por exemplo: limpeza.</p>
+        <p id="bol-palavras-aviso" class="erro-campo" role="status" hidden></p>
       </div>
       <p class="dica-clique" id="bol-filtro-empresa" style="flex-basis:100%;margin:0;"></p>
       <div class="campo" id="bol-copiar-campo" hidden>
@@ -1917,6 +1918,7 @@
         <label for="op-palavras">Palavras-chave (separadas por vírgula)</label>
         <input id="op-palavras" placeholder="Ex.: gêneros alimentícios, merenda, material de limpeza" autocomplete="off" aria-describedby="op-palavras-erro">
         <p id="op-palavras-erro" class="erro-campo" hidden>Para receber no Boletim, escreva pelo menos uma palavra do que você vende.</p>
+        <p id="op-palavras-aviso" class="erro-campo" role="status" hidden></p>
         <div id="op-sugestoes" class="op-sugestoes" aria-label="Sugestões de palavras" hidden></div>
       </div>
       <div class="campo">
@@ -7592,6 +7594,56 @@
       return true;
     });
   }
+  // Palavra cortada ("Engenhari", "eficiência energétic"): o último termo, com 4+ letras, é começo de outro termo da
+  // própria lista (duplicata: sai) ou do vocabulário de termos-mercado.js (vira sugestão "você quis dizer").
+  // shortcut: só acha corte de até 3 letras no fim e não acha acento faltando ("veiculo"); ampliar se aparecer em campo.
+  function sugerirCorrecaoPalavras(raw) {
+    const lista = palavrasDoFiltroBoletim(raw), norm = lista.map(normalizar);
+    const juntar = (mapa) => (t) => String(t).split(/\s+/).forEach((w) => { const n = normalizar(w); if (n && !mapa.has(n)) mapa.set(n, w); });
+    const base = new Map(); // termo sem acento -> grafia original, do vocabulário de termos-mercado.js
+    ((globalThis.TermosMercado && globalThis.TermosMercado.TEMAS) || []).forEach((t) => t.termos.concat(t.gatilhos || []).forEach(juntar(base)));
+    const palavras = [], removidas = [], sugestoes = [];
+    lista.forEach((p, i) => {
+      const vocab = new Map(base); // mais as outras palavras da lista (nunca a própria)
+      lista.forEach((q, j) => { if (j !== i) juntar(vocab)(q); });
+      const partes = norm[i].split(" "), ult = partes[partes.length - 1];
+      const corte = (t) => t.length > ult.length && t.length - ult.length <= 3 && t.startsWith(ult);
+      const inteira = ult.length < 4 ? -1 : norm.findIndex((q, j) => j !== i && q.length > norm[i].length && q.length - norm[i].length <= 3 && q.startsWith(norm[i]) && !q.slice(norm[i].length).includes(" "));
+      if (inteira >= 0) { removidas.push({ de: p, por: lista[inteira] }); return; }
+      palavras.push(p);
+      if (ult.length < 4 || vocab.has(ult)) return;
+      const alvo = [...vocab.keys()].filter(corte).sort((a, b) => a.length - b.length)[0];
+      if (alvo) sugestoes.push({ de: p, para: p.replace(/\S+$/, vocab.get(alvo)) });
+    });
+    return { palavras, removidas, sugestoes };
+  }
+  // Mostra o aviso ao lado do campo; devolve true se pode salvar agora. Nunca corrige sem o cliente ver.
+  function conferirPalavrasDoFiltro(campo, avisoEl, botao) {
+    const r = sugerirCorrecaoPalavras(campo.value);
+    if (r.removidas.length) campo.value = r.palavras.join(", ");
+    const sugestoes = campo.dataset.salvarAssim === campo.value ? [] : r.sugestoes;
+    avisoEl.textContent = "";
+    avisoEl.hidden = !(r.removidas.length || sugestoes.length);
+    if (avisoEl.hidden) return true;
+    const linha = (texto) => { const d = document.createElement("div"); d.textContent = texto; avisoEl.appendChild(d); return d; };
+    r.removidas.forEach((x) => linha(`Tirei “${x.de}”: já existe “${x.por}” na lista.`));
+    sugestoes.forEach((x) => {
+      const d = linha(`Você quis dizer “${x.para}”? `);
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = "Corrigir";
+      b.addEventListener("click", () => {
+        campo.value = palavrasDoFiltroBoletim(campo.value).map((p) => (p === x.de ? x.para : p)).join(", ");
+        conferirPalavrasDoFiltro(campo, avisoEl, botao);
+      });
+      d.appendChild(b);
+    });
+    if (!sugestoes.length) return true;
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = "Salvar assim mesmo";
+    b.addEventListener("click", () => { campo.dataset.salvarAssim = campo.value; botao.click(); });
+    avisoEl.appendChild(b);
+    return false;
+  }
   async function salvarFiltroBoletim(ufs, palavrasRaw) {
     await window.__clientePronto;
     if (!window.__clienteIdAtual) throw new Error("Entre novamente para salvar o filtro.");
@@ -8421,6 +8473,7 @@
 
   document.getElementById("bol-palavras").addEventListener("input", (ev) => {
     if (ev.target.value.trim()) mostrarErroCampo(ev.target, document.getElementById("bol-palavras-erro"), false);
+    document.getElementById("bol-palavras-aviso").hidden = true;
   });
 
   document.getElementById("bol-config-toggle").addEventListener("click", async () => {
@@ -8441,11 +8494,12 @@
       return;
     }
     const botao = document.getElementById("bol-salvar");
+    if (!conferirPalavrasDoFiltro(campoPalavras, document.getElementById("bol-palavras-aviso"), botao)) return;
     const status = document.getElementById("bol-filtro-status");
     botao.disabled = true;
     status.textContent = "Salvando na sua conta...";
     try {
-      await salvarFiltroBoletim(ufs, palavrasRaw);
+      await salvarFiltroBoletim(ufs, campoPalavras.value);
       status.textContent = "Filtro salvo na conta. Disponível nos outros navegadores.";
       document.getElementById("bol-config-painel").style.display = "none";
       gerarBoletim();
@@ -9164,12 +9218,13 @@
       return;
     }
     const botao = document.getElementById("op-receber-boletim");
+    if (!conferirPalavrasDoFiltro(campo, document.getElementById("op-palavras-aviso"), botao)) return;
     const status = document.getElementById("op-receber-boletim-status");
     botao.disabled = true;
     status.textContent = "Salvando no seu Boletim...";
     try {
       await window.__filtroBoletimPronto;
-      await salvarFiltroBoletim(ufsDoSelect(document.getElementById("op-uf")), palavrasRaw);
+      await salvarFiltroBoletim(ufsDoSelect(document.getElementById("op-uf")), campo.value);
       status.textContent = "Pronto: seu Boletim agora traz estas oportunidades todo dia.";
       void gerarBoletim();
     } catch (erro) {
