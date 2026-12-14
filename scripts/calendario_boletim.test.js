@@ -108,15 +108,20 @@ test("composição: dia só com os novos dele, Vencendo só com os que vencem em
   const { contexto, calendario, elementos, renderizacoes } = criarCalendario(todos);
   const ids = () => renderizacoes.at(-1).lista.map((r) => r.id).sort();
   // Abre no dia mais recente: só os publicados nele (e o sem data de publicação), nenhum antigo.
-  assert.deepEqual(ids(), ["novo", "novo-vence", "sem-pub"]);
+  // Dono, 14/12: mesmo publicado hoje, o que vence em até 7 dias fica só no Vencendo; e o dia não tem selo de prazo.
+  assert.deepEqual(ids(), ["novo", "sem-pub"]);
+  assert.equal(renderizacoes.at(-1).opcoes.semSeloPrazo, true);
   assert.match(calendario.html, /<strong>3<\/strong><span>Vencendo nos próximos 7 dias/);
   assert.match(calendario.html, /1 vence hoje · 2 até 3 dias/);
   elementos.get("bol-vencendo").click();
   assert.deepEqual(ids(), ["antigo-5", "antigo-hoje", "novo-vence"]);
+  assert.equal(renderizacoes.at(-1).opcoes.semSeloPrazo, false);
   assert.match(calendario.html, /bol-vencendo selecionado/);
   // Dia antigo: só o publicado nele, sem os de outros dias.
   const diaAntigo = vm.runInContext(`bolChaveDia(${JSON.stringify(antigoVenceHoje.publicacao)})`, contexto);
-  assert.deepEqual(vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(diaAntigo)}).map((r) => r.id)`, contexto), ["antigo-hoje"]);
+  const antigoLongeDia = vm.runInContext(`bolChaveDia(${JSON.stringify(antigoLonge.publicacao)})`, contexto);
+  assert.deepEqual(vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(diaAntigo)}).map((r) => r.id)`, contexto), []);
+  assert.deepEqual(vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(antigoLongeDia)}).map((r) => r.id)`, contexto), ["antigo-longe"]);
   for (const visao of [iso(0), diaAntigo]) {
     const lista = vm.runInContext(`bolListaDaVisao(resultados, ${JSON.stringify(visao)})`, contexto);
     assert.ok(lista.every((r) => !r.publicacao || vm.runInContext(`bolChaveDia(${JSON.stringify(r.publicacao)})`, contexto) === visao));

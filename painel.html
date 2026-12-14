@@ -6928,7 +6928,7 @@
   // o que decide se vale abrir (prazo, objeto, órgão/cidade, valor, modalidade); o resto
   // fica em "Ver detalhes do edital". Boletim e Encontrar Licitações usam este mesmo cartão.
   let contadorListasBoletim = 0;
-  function montarCardsBoletim(resultados) {
+  function montarCardsBoletim(resultados, opcoes = {}) {
     const lote = ++contadorListasBoletim; // ids únicos: as duas telas ficam no DOM ao mesmo tempo
     const favoritos = lerConjunto("favoritos");
     const lidos = lerConjunto("lidos");
@@ -6954,7 +6954,7 @@
         `<option value="${v}"${v === statusAtual ? " selected" : ""}>${escapeHtml(texto)}</option>`
       ).join("");
       const prazoTexto = textoPrazo(prazoEfetivo(r));
-      const prazoChip = prazoTexto
+      const prazoChip = opcoes.semSeloPrazo ? "" : prazoTexto
         ? `<span class="boletim-prazo prazo-${classePrazoKanban(prazoEfetivo(r))}"><svg class='icone-ph' aria-hidden="true"><use href='#ph-timer'></use></svg> ${escapeHtml(prazoTexto)}</span>`
         : `<span class="boletim-prazo prazo-sem">${r.fonte ? "Prazo a confirmar" : "Prazo não informado"}</span>`;
       html += `<div class="${classes.join(" ")}" data-id="${idAttr}" data-idx="${i}" data-encerramento="${escapeHtml(r.encerramento || "")}" data-portal="${escapeHtml(PortalOrigem.portalDe(r).nome || "")}">
@@ -7403,7 +7403,7 @@
       // individuais são brancos e a caixa externa que envolve tudo também é branca, então
       // sem esse fundo cinza por trás o espaço ENTRE os cards mostra branco sobre branco e a
       // lista inteira vira uma mancha única, mesmo já tendo gap técnico entre eles.
-      html += `<div class="caixa-interna caixa-interna-lista">` + montarCardsBoletim(resultados) + `</div>`;
+      html += `<div class="caixa-interna caixa-interna-lista">` + montarCardsBoletim(resultados, opcoes) + `</div>`;
       alvo.innerHTML = html;
 
       // IMPORTANTE: busca o container DENTRO de `alvo` (com querySelector), não por ID no
@@ -7704,10 +7704,11 @@
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
     if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
     const maisRecente = bolDiaMaisRecente(resultados);
+    // Dono, 14/12: o dia mostra só o publicado nele; quem vence em até 7 dias fica só no bloco Vencendo do topo.
     return resultados.filter((r) => {
+      if (venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora)) return false;
       const dia = bolChaveDia(r.publicacao);
-      if (dia) return dia === visao;
-      return visao === maisRecente && !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora);
+      return dia ? dia === visao : visao === maisRecente;
     });
   }
 
@@ -7742,7 +7743,8 @@
   }
 
   function montarCalendarioBoletim(resultados, mesRef, diaSelecionado) {
-    const porDia = bolAgruparPorDia(resultados);
+    // O número do dia conta o que aparece ao clicar nele (sem os do bloco Vencendo).
+    const porDia = bolAgruparPorDia(resultados.filter((r) => !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO)));
     const ano = mesRef.getFullYear();
     const mes = mesRef.getMonth();
     const primeiroDiaSemana = new Date(ano, mes, 1).getDay();
@@ -7879,7 +7881,8 @@
       const avisoComContagem = listaFiltrada.length === 0 && bolDiaSelecionado
         ? avisoHtml + `<div class="aviso">${vazio}</div>` : avisoHtml;
       // Os contadores do painel contam esta lista; o filtro "Vencem em 3 dias" sai (o cartão Vencendo faz esse papel).
-      renderizarPainelBoletim(alvoLista, listaFiltrada, avisoComContagem, { porPrazo: true, semVencendo: true });
+      // No dia não aparece selo "Vence em…" (dono, 14/12): prazo é assunto do bloco Vencendo.
+      renderizarPainelBoletim(alvoLista, listaFiltrada, avisoComContagem, { porPrazo: true, semVencendo: true, semSeloPrazo: bolDiaSelecionado !== BOL_VENCENDO });
     };
     window.__bolRedesenharTudo = desenhar;
     desenhar();
