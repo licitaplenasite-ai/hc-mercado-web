@@ -20,7 +20,7 @@
 //             (/api/pncp/v1/orgaos/{cnpj}/pca/{ano}/{seq}/itens). Ano atual e o próximo; só data a partir de hoje.
 //
 // Fonte que falhar no meio não apaga o que já estava gravado dela (a limpeza só roda para fonte completa).
-// Rodar duas vezes no dia é seguro: upsert pela chave natural e limpeza por coletado_em.
+// Rodar duas vezes no dia é seguro: upsert pela chave natural e limpeza por coletado_em (RENOVAR_DIAS antes da volta).
 //
 // Variáveis (todas opcionais, menos a chave):
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória para gravar (scripts/supabase_dados.js)
@@ -583,8 +583,14 @@ async function gravar(linhas, filtroLimpeza, ctx, rotulo) {
 // 10-14/12: DELETE único de todas as linhas velhas de um tipo/UF estourava o statement timeout (57014) e a etapa
 // nunca fechava (MG:ata parada desde 04/12, robô vermelho por 48 h). Apaga em pedaços de LOTE_LIMPEZA ids.
 const LOTE_LIMPEZA = 200;
+// 14/12: com supabase/escrita_sem_regravar.sql o banco não regrava linha igual (o orçamento de Disk IO acabava com
+// ~8 M updates em prospeccao_itens), então a linha que voltou sem mudar fica com o coletado_em antigo; ela só renova
+// a marca a cada RENOVAR_DIAS. Por isso a limpeza apaga só o que está RENOVAR_DIAS além do início da volta: o que
+// sumiu da fonte sai até RENOVAR_DIAS depois (a tela já filtra data_ref >= hoje). Tem de ser >= os 7 dias do SQL.
+const RENOVAR_DIAS = 7;
+const corteLimpeza = (coletadoEm) => new Date(Date.parse(coletadoEm) - RENOVAR_DIAS * 864e5).toISOString();
 async function limpar(filtro, ctx) {
-  const velhas = `${TABELA}?${filtro}&coletado_em=lt.${encodeURIComponent(ctx.coletadoEm)}&select=id&limit=${LOTE_LIMPEZA}`;
+  const velhas = `${TABELA}?${filtro}&coletado_em=lt.${encodeURIComponent(corteLimpeza(ctx.coletadoEm))}&select=id&limit=${LOTE_LIMPEZA}`;
   for (;;) {
     const ids = (await (await restFetch(velhas)).json()).map((l) => l.id);
     if (!ids.length) return;
@@ -715,5 +721,5 @@ if (require.main === module) (process.env.MODO_SECO === "1" ? modoSeco() : main(
 module.exports = {
   hojeBrasilia, normalizar, desfazerMojibake, nomeBusca, contratoInteressa, linhaContrato, linhaAta, linhaItemAta, linhaItemAtaPncp, somarAdesoes, linhaIrp, linhaPcaPncp, linhaPgc,
   semRepetir, obter, unidades, carregarEstado, estadoSerializavel, itensAtaPncp, consultarAdesoes,
-  filaEtapas, fecharEtapa, etapasAtrasadas, limpar, limparVencidos, resumoCobertura, esperaAposLimite, UFS_BRASIL, buscarPncp, lotesDaUf, etapaAta, banco,
+  filaEtapas, fecharEtapa, etapasAtrasadas, limpar, corteLimpeza, RENOVAR_DIAS, limparVencidos, resumoCobertura, esperaAposLimite, UFS_BRASIL, buscarPncp, lotesDaUf, etapaAta, banco,
 };

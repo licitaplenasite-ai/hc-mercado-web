@@ -3,11 +3,14 @@ name: Carga retroativa de contratos (12 meses)
 # Preenche o passado da tabela "contratos" em janelas semanais (scripts/carga_retroativa_contratos.js).
 # Retoma do checkpoint em dados_robo/contratos_carga_retroativa; com "concluida" o robô sai na hora
 # e este workflow pode ser apagado.
-# Horários (UTC) de 2 em 2 h no minuto 50, fora da janela do atualizar-dados (09:00 UTC, até ~12:00)
-# e fora do início da prospecção (minuto 20 a cada 3 h).
+# 14/12: 3 vezes por dia (eram 10). Junto com a prospecção, a escrita em massa esgotava o orçamento de Disk IO do
+# Supabase a cada 1-2 dias (disco a 6 MB/s e 57014 em todos os robôs). Horários (UTC) nas janelas sem outro robô pesado:
+#   00:50 (21:50 de Brasília), 13:10 (depois do atualizar-dados, 09:00-12:00) e 18:50 (entre os boletins de 16:13 e 21:17);
+#   nunca entre 03:20 e ~08:20, a rodada diária da prospecção.
 on:
   schedule:
-    - cron: "50 0,2,4,6,12,14,16,18,20,22 * * *"
+    - cron: "50 0,18 * * *"
+    - cron: "10 13 * * *"
   workflow_dispatch:
     inputs:
       limite_minutos:
@@ -39,6 +42,6 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           LIMITE_MINUTOS: ${{ inputs.limite_minutos || '40' }}
           TETO_DB_GB: "14"
-          # 1,5 s por chamada: divide o PNCP com a prospecção ("20 */3"), que roda quase o dia todo.
+          # 1,5 s por chamada: divide o PNCP com os outros robôs que leem a mesma API.
           INTERVALO_MS_CONTRATOS: "1500"
         run: node scripts/carga_retroativa_contratos.js

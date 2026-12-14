@@ -333,3 +333,13 @@ test("limpar: apaga as linhas velhas do tipo/UF em pedaços pelo id, nunca num D
   assert.deepEqual(deletes, [200, 200, 30]);
   assert.equal(linhas.length, 20);
 });
+
+test("limpar: corte fica RENOVAR_DIAS antes do início da volta (linha igual que o banco não regravou não é apagada)", async () => {
+  assert.equal(P.RENOVAR_DIAS, 7);
+  assert.equal(P.corteLimpeza("2026-12-14T00:00:00.000Z"), "2026-12-07T00:00:00.000Z");
+  const caminhos = [];
+  const original = P.banco.restFetch;
+  P.banco.restFetch = async (caminho) => { caminhos.push(caminho); return { ok: true, json: async () => [] }; };
+  try { await P.limpar("tipo=eq.pca&uf=eq.SP", { coletadoEm: "2026-12-14T00:00:00Z" }); } finally { P.banco.restFetch = original; }
+  assert.match(decodeURIComponent(caminhos[0]), /coletado_em=lt\.2026-12-07T00:00:00\.000Z&/);
+});

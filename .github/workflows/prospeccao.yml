@@ -6,12 +6,18 @@ name: Prospecção (PCA, IRP, atas para adesão, contratos vencendo)
 # pela metade ou a mais antiga e retoma de onde a anterior parou; etapa fechada há menos de 36 h fica de fora, então
 # com tudo em dia a rodada só confere e sai. A IRP (nacional) roda só no grupo 1.
 # Até 22/11 era só o AM, com progresso "do dia": o tempo acabava nas atas e o PCA nunca era coletado.
-# Rodadas de até 150 min a cada 3 h: o primeiro ciclo do Brasil todo leva alguns dias (ver
-# _historico/prospeccao-conserto-20261122.md); depois cada UF volta a cada ~36-48 h.
+# 14/12: UMA rodada por dia, de até 240 min, às 03:20 UTC (00:20 de Brasília). Antes eram rodadas de 150 min a cada 3 h
+# (na prática 2-3 por dia, a fila do GitHub atrasa e pula agendamentos) e cada volta regravava as 2,7 M linhas: junto com
+# o resto, o orçamento de Disk IO do Supabase acabava a cada 1-2 dias e todos os robôs morriam com 57014. Fica na janela
+# quieta do banco: termina por volta de 07:20 UTC (08:20 com atraso de fila), antes do atualizar-dados (09:00 UTC) e do
+# boletim (10:07 UTC = 06:20 de Brasília); a carga retroativa não roda nesse intervalo.
+# FRESCOR_HORAS 44: cada etapa volta a cada 2 dias (com 1 rodada/dia, 36 h viraria a mesma coisa só que com alarme cedo);
+# LIMITE_HORAS_SEM_COBERTURA 96: etapa que leva 2 rodadas para fechar não acende o robô vermelho à toa.
+# Ver também supabase/escrita_sem_regravar.sql (linha que voltou igual não é regravada).
 # Não escreve no repositório: só no Supabase. Precisa de supabase/prospeccao.sql (v3) aplicado antes.
 on:
   schedule:
-    - cron: "20 */3 * * *"
+    - cron: "20 3 * * *"
   workflow_dispatch:
     inputs:
       ufs:
@@ -25,7 +31,7 @@ permissions:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 260
     strategy:
       fail-fast: false
       matrix:
@@ -59,9 +65,9 @@ jobs:
           PROSPECCAO_IRP: ${{ matrix.irp }}
           DIAS_HORIZONTE: "400"
           PAUSA_MS: "300"
-          LIMITE_MINUTOS: "150"
-          FRESCOR_HORAS: "36"
-          LIMITE_HORAS_SEM_COBERTURA: "48"
+          LIMITE_MINUTOS: "240"
+          FRESCOR_HORAS: "44"
+          LIMITE_HORAS_SEM_COBERTURA: "96"
           ADESOES_POR_RODADA: "1500"
         run: node scripts/coletar_prospeccao.js
 
