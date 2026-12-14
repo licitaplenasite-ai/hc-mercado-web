@@ -81,3 +81,20 @@ test("contador de frases do script conta uma vez por objeto e ignora borda em pa
   assert.equal(mapa.get("aquisicao de generos alimenticios"), 2);
   assert.ok(!mapa.has("aquisicao de"));
 });
+
+// Ao vivo, 14/12: gráfica sem filtro via sugestões de obras e "manutenção preventiva e corretiva" em dois grupos.
+test("ramo pela razão social: gráfica recebe gráfica e impressos, construtora recebe obras", () => {
+  const grafica = T.sugerir("RYMO IMAGEM E PRODUTOS GRAFICOS DA AMAZONIA LTDA");
+  assert.equal(grafica[0].tema, "Gráfica e impressos");
+  assert.ok(grafica.every((t) => !/obra|reforma|manuten/i.test(t.tema)));
+  assert.ok(grafica[0].termos.includes("serviços gráficos") && grafica[0].termos.includes("comunicação visual"));
+  assert.equal(T.sugerir("CONSTRUTORA ALFA ENGENHARIA LTDA")[0].tema, "Obras e construção");
+  assert.deepEqual(T.sugerir("HCM LTDA"), [], "sem ramo no nome: nada sugerido (a tela mostra os filtros prontos)");
+});
+
+test("termo que dois temas têm aparece uma vez só nas sugestões", () => {
+  const temas = T.sugerir("manutenção preventiva e corretiva, manutenção de equipamentos, manutenção predial");
+  const termos = temas.flatMap((t) => t.termos).map((t) => t.toLowerCase());
+  assert.equal(termos.length, new Set(termos).size);
+  assert.equal(termos.filter((t) => t === "manutenção preventiva e corretiva").length, 1);
+});

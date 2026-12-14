@@ -6,10 +6,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 const html = fs.readFileSync(require.resolve("./painel.html"), "utf8");
-const inicio = html.indexOf("    async function abrirEdicao(");
+const inicio = html.indexOf("    async function carregarHistoricoDasEdicoes(");
 const fim = html.indexOf("    async function carregarEdicoes(", inicio);
 
-test("a edição do boletim busca as oportunidades pela chave primária", () => {
+test("o histórico das edições do boletim busca as oportunidades pela chave primária", () => {
   assert.ok(inicio > 0 && fim > inicio);
   const corpo = html.slice(inicio, fim);
   assert.match(corpo, /from\("oportunidades_abertas"\)\.select\("dado"\)\.in\("chave",/);
@@ -19,4 +19,11 @@ test("a edição do boletim busca as oportunidades pela chave primária", () => 
 test("a chave das oportunidades continua sendo o numeroControlePNCP", () => {
   const robo = fs.readFileSync(require.resolve("./scripts/atualizar_dados.js"), "utf8");
   assert.match(robo, /function chaveOportunidade\(r\) \{\n\s+return r\.numeroControlePNCP \|\|/);
+});
+
+// Dono, 14/12: a tela "Edições do boletim" (chips de datas, "Voltar ao boletim de hoje", lista com "Vence em") saiu.
+test("não existe mais a tela de edições: a navegação do boletim é só pelo calendário", () => {
+  assert.doesNotMatch(html, /id="bol-edicao-hoje"|>Voltar ao boletim de hoje</);
+  assert.doesNotMatch(html, /<h3[^>]*>Edições do boletim<\/h3>/);
+  assert.match(html, /function desenharEdicoes\(\) \{\s+alvoEdicoes\.hidden = true;\s+\}/);
 });

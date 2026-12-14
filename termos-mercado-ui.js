@@ -17,15 +17,21 @@
     campo.setAttribute("aria-controls", caixa.id);
 
     function desenhar() {
-      const temas = TM.sugerir(campo.value);
-      if (!campo.value.trim()) {
+      const vazio = !campo.value.trim();
+      // Campo vazio no Boletim: o ramo pela razão social da empresa do filtro (gráfica → serviços gráficos). Antes só os
+      // filtros prontos fixos, iguais para toda empresa. Sem tema no nome, ficam os filtros prontos (nada pré-marcado).
+      const doRamo = vazio && campo.id === "bol-palavras" ? TM.sugerir(window.__filtroBoletimEmpresaNome || "") : [];
+      const temas = vazio ? doRamo : TM.sugerir(campo.value);
+      if (vazio && !doRamo.length) {
         caixa.innerHTML = `<p class="tm-titulo">Não sabe por onde começar? Filtros prontos:</p><div class="tm-chips">${
           TM.EXEMPLOS.map((e, i) => `<button type="button" class="tm-exemplo" data-exemplo="${i}">${esc(e.rotulo)}<span class="tm-exemplo-termos">${esc(e.termos.join(", "))}</span></button>`).join("")}</div>`;
         caixa.hidden = false;
         return;
       }
       caixa.hidden = !temas.length;
-      caixa.innerHTML = temas.length ? `<p class="tm-titulo">Os órgãos costumam escrever assim. Marque para incluir na busca:</p>${temas.map((t) => `<fieldset class="tm-grupo"><legend>${esc(t.tema)}</legend><div class="tm-chips">${
+      const titulo = vazio ? "Pelo ramo da sua empresa, os órgãos costumam escrever assim. Marque para incluir na busca:"
+        : "Os órgãos costumam escrever assim. Marque para incluir na busca:";
+      caixa.innerHTML = temas.length ? `<p class="tm-titulo">${titulo}</p>${temas.map((t) => `<fieldset class="tm-grupo"><legend>${esc(t.tema)}</legend><div class="tm-chips">${
         t.termos.map((termo) => `<label class="tm-chip"><input type="checkbox" value="${esc(termo)}"${TM.temNoCampo(campo.value, termo) ? " checked" : ""}><span>${esc(termo)}</span></label>`).join("")}</div></fieldset>`).join("")}` : "";
     }
 

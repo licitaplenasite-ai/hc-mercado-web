@@ -207,3 +207,15 @@ test("CSV de reserva: BOM, separador ponto e vírgula e escape de ; aspas e queb
   assert.ok(csv.startsWith("﻿"), "BOM faz o Excel ler UTF-8");
   assert.equal(csv.slice(1), 'Objeto;Valor\r\n"a;b";10,5\r\n"diz ""sim""";3\r\n"linha 1\nlinha 2";x');
 });
+
+// Auditoria 14/12: SENAC/SESC e fontes extras só têm a data da sessão (dataSessao). O cartão dizia "Vence em 2 dias" e a
+// planilha "Prazo não informado"; na ordem por prazo o edital ia para o grupo "sem prazo".
+test("planilha e ordem por prazo usam o prazo efetivo (sessão) igual ao cartão", () => {
+  const contexto = carregar();
+  vm.runInContext(codigoPlanilha, contexto);
+  const [, linha] = contexto.linhasPlanilhaOportunidades([{ objeto: "SENAC", dataSessao: "2026-11-20T09:00:00", encerramento: null }], AGORA);
+  assert.equal(linha[0], "Vence em 2 dias");
+  assert.equal(linha[1], "20/11/2026 09:00 (horário de Brasília)");
+  const ordem = contexto.ordenarPorPrazo([{ id: "sem" }, { id: "longe", encerramento: "2026-11-30T10:00:00" }, { id: "sessao", dataSessao: "2026-11-20T09:00:00" }], AGORA);
+  assert.deepEqual([...ordem.map((r) => r.id)], ["sessao", "longe", "sem"]);
+});

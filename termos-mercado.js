@@ -157,7 +157,7 @@
       termos: ["mão de obra", "terceirização", "dedicação exclusiva de mão de obra", "regime de dedicação exclusiva", "postos de trabalho", "recepção", "apoio administrativo"] },
     { tema: "Publicidade e comunicação", gatilhos: ["publicidade", "propaganda", "marketing", "agência", "divulgação", "rádio", "jornal"],
       termos: ["publicidade", "serviços de publicidade", "agência de propaganda", "comunicação institucional", "publicidade legal", "publicações oficiais", "divulgação"] },
-    { tema: "Gráfica e impressos", gatilhos: ["gráfica", "grafica", "impresso", "panfleto", "banner", "folder", "cartaz", "adesivo"],
+    { tema: "Gráfica e impressos", gatilhos: ["gráfica", "grafica", "gráfico", "produtos gráficos", "impresso", "impressão gráfica", "panfleto", "banner", "folder", "cartaz", "adesivo", "comunicação visual"],
       termos: ["serviços gráficos", "material gráfico", "impressos", "confecção de impressos", "banners", "material de divulgação", "comunicação visual"] },
     { tema: "Sinalização", gatilhos: ["placa", "sinalização", "faixa de pedestre", "semáforo", "pintura de rua", "trânsito"],
       termos: ["sinalização viária", "sinalização horizontal", "sinalização vertical", "placas de sinalização", "sinalização semafórica", "comunicação visual"] },
@@ -400,7 +400,12 @@
       .filter((x) => x.p > 0).sort((a, b) => b.p - a.p || a.ordem - b.ordem);
     // Tema achado por frase inteira esconde os achados só por começo de palavra (evita "pa" -> 20 temas).
     const corte = pontos.length && pontos[0].p >= 2 ? 2 : 1;
-    return pontos.filter((x) => x.p >= corte).slice(0, maxTemas).map(({ t }) => ({ tema: t.tema, termos: t.termos }));
+    // Termo que dois temas têm ("manutenção preventiva e corretiva") aparece uma vez só, no tema mais forte.
+    const vistos = new Set();
+    return pontos.filter((x) => x.p >= corte).slice(0, maxTemas).map(({ t }) => ({
+      tema: t.tema,
+      termos: t.termos.filter((termo) => !vistos.has(igual(termo)) && vistos.add(igual(termo))),
+    })).filter((t) => t.termos.length);
   }
 
   // Marca/desmarca um termo no campo (separado por vírgula), sem duplicar e sem mexer no resto.

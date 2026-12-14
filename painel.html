@@ -1857,7 +1857,7 @@
         <p class="dica-clique" id="bol-meta" style="margin:0;">Configure seu filtro para gerar o boletim automaticamente a cada visita.</p>
       </div>
       <div class="bol-acoes-topo" id="bol-acoes-topo" hidden>
-        <button type="button" class="btn-imprimir bol-marcar-lidos" id="bol-marcar-lidos" title="Marca como lidas todas as licitações da lista abaixo"><svg class='icone-ph' aria-hidden="true"><use href='#ph-check-circle'></use></svg> Marcar boletins do filtro como lido <span class="bol-contador" id="bol-marcar-lidos-n" aria-label="não lidas">0</span></button>
+        <button type="button" class="btn-imprimir bol-marcar-lidos" id="bol-marcar-lidos" title="Marca como lidas as licitações da lista abaixo (o dia ou o bloco Vencendo escolhido)"><svg class='icone-ph' aria-hidden="true"><use href='#ph-check-circle'></use></svg> Marcar estes como lidos <span class="bol-contador" id="bol-marcar-lidos-n" aria-label="não lidas">0</span></button>
         <button class="btn-imprimir bol-icone" id="bol-atualizar" title="Atualizar boletim: buscar de novo agora" aria-label="Atualizar boletim"><svg class='icone-ph' aria-hidden="true"><use href='#ph-arrows-clockwise'></use></svg></button>
         <button class="btn-imprimir btn-config-boletim bol-icone" id="bol-config-toggle" aria-controls="bol-config-painel" title="Configurar filtro do boletim" aria-label="Configurar filtro do boletim"><svg class='icone-ph' aria-hidden="true"><use href='#ph-gear'></use></svg></button>
         <button type="button" class="btn-imprimir btn-baixar-planilha bol-icone" data-planilha-de="bol-resultado" data-planilha-nome="boletim" title="Baixar esta lista em planilha do Excel (.xlsx)" aria-label="Baixar planilha"><svg class='icone-ph' aria-hidden="true"><use href='#ph-download-simple'></use></svg></button>
@@ -5398,10 +5398,11 @@
   // Abertos primeiro (mais urgente no topo), depois sem prazo informado, encerrados por último.
   function ordenarPorPrazo(lista, agora = Date.now()) {
     const peso = (r) => {
-      const dias = diasParaPrazo(r && r.encerramento, agora);
+      const prazo = prazoEfetivo(r);
+      const dias = diasParaPrazo(prazo, agora);
       if (dias === null) return [1, 0];
-      if (dias < 0) return [2, -instantePrazo(r.encerramento)];
-      return [0, instantePrazo(r.encerramento)];
+      if (dias < 0) return [2, -instantePrazo(prazo)];
+      return [0, instantePrazo(prazo)];
     };
     return lista
       .map((r, i) => ({ r, i, p: peso(r) }))
@@ -6917,9 +6918,10 @@
     const cabecalho = ["Prazo", "Data do prazo", "Objeto", "Órgão", "Município/UF", "Modalidade e número", "Valor estimado (R$)", "Link do edital"];
     return [cabecalho, ...resultados.map((r) => {
       const valor = r.valorTotalEstimado === null || r.valorTotalEstimado === undefined || r.valorTotalEstimado === "" ? NaN : Number(r.valorTotalEstimado);
+      // Prazo efetivo, o mesmo do cartão (fontes extras e Sistema S têm só a data da sessão).
       return [
-        textoPrazo(r.encerramento, agora) || "Prazo não informado",
-        formatarPrazoPropostas(r.encerramento),
+        textoPrazo(prazoEfetivo(r), agora) || "Prazo não informado",
+        formatarPrazoPropostas(prazoEfetivo(r)),
         r.objeto,
         r.orgao,
         r.municipio ? r.municipio + (r.uf ? " / " + r.uf : "") : r.uf,
@@ -6957,8 +6959,9 @@
       r.cnpjOrgao ? campoBoletimMeta("CNPJ do órgão", r.cnpjOrgao) : "",
       r.valorTotalEstimado ? campoBoletimMeta("Valor estimado", formatarMoedaItem(r.valorTotalEstimado)) : "",
       controle ? `<div><dt>Nº controle PNCP</dt><dd>${link(linkPncp(controle) || "https://pncp.gov.br", controle)}</dd></div>` : "",
-      destino.url ? `<div><dt>Local da disputa</dt><dd>${link(destino.url, destino.nota || destino.url)}</dd></div>` : "",
-      /^https?:\/\//i.test(r.link || "") ? `<div><dt>Publicação original</dt><dd>${link(r.link, r.tituloPublicacao || "Abrir a publicação")}</dd></div>` : "",
+      // Ao vivo, 14/12: o local da disputa e a publicação repetiam aqui os links do cartão ("Acessar local da disputa" de
+      // PortalOrigem.htmlPortal, com a nota de onde procurar, e "Ver edital completo"). Só entra o que o cartão não mostra.
+      /^http:\/\//i.test(r.link || "") ? `<div><dt>Publicação original</dt><dd>${link(r.link, String(r.tituloPublicacao || "").trim() || "Ver no Diário Oficial")}</dd></div>` : "",
     ].join("");
   }
 
@@ -6999,7 +7002,8 @@
         `<option value="${v}"${v === statusAtual ? " selected" : ""}>${escapeHtml(texto)}</option>`
       ).join("");
       const prazoTexto = textoPrazo(prazoEfetivo(r));
-      const prazoChip = opcoes.semSeloPrazo ? "" : prazoTexto
+      // No dia (semSeloPrazo) não há "Vence em…"; edital de dia passado que já encerrou mostra "Encerrado".
+      const prazoChip = opcoes.semSeloPrazo && prazoTexto !== "Encerrado" ? "" : prazoTexto
         ? `<span class="boletim-prazo prazo-${classePrazoKanban(prazoEfetivo(r))}"><svg class='icone-ph' aria-hidden="true"><use href='#ph-timer'></use></svg> ${escapeHtml(prazoTexto)}</span>`
         : `<span class="boletim-prazo prazo-sem">${r.fonte ? "Prazo a confirmar" : "Prazo não informado"}</span>`;
       html += `<div class="${classes.join(" ")}" data-id="${idAttr}" data-idx="${i}" data-encerramento="${escapeHtml(r.encerramento || "")}" data-portal="${escapeHtml(PortalOrigem.portalDe(r).nome || "")}">
@@ -7609,11 +7613,13 @@
   // também fica no navegador para sobreviver a fechar/abrir o Chrome e a um novo login.
   // Consultar o PNCP é uma ação explícita de atualização, nunca uma condição para a tela
   // aparecer: assim o cliente vê a última edição no primeiro frame.
-  const BOL_CACHE_VERSAO = 2;
+  // v3: a chave leva o dono do filtro (conta:empresa). Duas empresas com o mesmo filtro dividiam a lista guardada e a
+  // troca de empresa não contava como outra carga (gerarBoletim compara esta chave).
+  const BOL_CACHE_VERSAO = 3;
   function chaveCacheBoletim(filtro) {
     const ufs = normalizarUfs(filtro && (filtro.ufs || filtro.uf)).sort().join(",");
     const palavras = String((filtro && filtro.palavrasRaw) || "").trim().toLowerCase();
-    return `hc_boletim_resultado_v${BOL_CACHE_VERSAO}:${ufs}:${palavras}`;
+    return `hc_boletim_resultado_v${BOL_CACHE_VERSAO}:${donoFiltroBoletim() || ""}:${ufs}:${palavras}`;
   }
   function corrigirDatasCacheBoletim(resultados) {
     return resultados.map((r) => r?.fonte === "SENAC/AM" && r.publicacao
@@ -7646,7 +7652,8 @@
   function resumoMetaBoletim(texto, filtro) {
     if (!/^Boletim · estados:/.test(texto) || !filtro) return null;
     const nUfs = normalizarUfs(filtro.ufs || filtro.uf).length;
-    const nPalavras = String(filtro.palavrasRaw || "").split(",").filter((p) => p.trim()).length;
+    // Mesmos separadores de palavrasDoFiltroBoletim (filtro antigo ou colado traz ";" ou quebra de linha).
+    const nPalavras = new Set(String(filtro.palavrasRaw || "").split(/[,;\n]/).map((p) => p.trim().toLowerCase()).filter(Boolean)).size;
     const data = texto.match(/(\d{2}\/\d{2})\/\d{4},? (\d{2}:\d{2})/);
     const aviso = /buscando editais novos/.test(texto) ? "buscando editais novos"
       : /Pode haver editais mais novos/.test(texto) ? "pode haver editais mais novos"
@@ -7727,6 +7734,55 @@
   // de um dia para o outro). Troca de empresa/filtro ou edições recarregadas voltam à automática (QA, 02/12).
   let bolDiaManual = false;
   let bolChaveDaVisao = null;
+  // Dono, 14/12: dia passado mostra tudo o que saiu nele, inclusive o que já encerrou. A base do boletim só traz o que
+  // ainda está aberto; os editais das edições já enviadas (boletim_edicoes → oportunidades_abertas) completam os dias.
+  let bolHistorico = [];
+  // Dia pedido pelo link do e-mail (?edicao=) ou pelo selo do calendário: vira o dia escolhido quando tiver editais.
+  let bolDiaDoLink = null;
+  // Entram também os editais do e-mail que a base do painel não acha (o e-mail soma os "achados nos itens" do PNCP).
+  // O registro da base atual vale primeiro; do histórico só entra quem tem dia de publicação.
+  function bolBaseDoCalendario() {
+    return semDuplicadoEntreFontes(combinarResultadosDoBoletim(bolResultadosCompletos, bolHistorico.filter((r) => bolChaveDia(r.publicacao))));
+  }
+  // Ao vivo, 14/12: o mesmo pregão de Itacoatiara saiu no PNCP e no Diário Oficial da União, em dois cartões. Fica o do
+  // PNCP (tem órgão, número e itens). O aviso de fonte sai quando o robô já o ligou à compra do PNCP ou quando o objeto é
+  // o mesmo texto (sem acento/pontuação, 30+ letras), na mesma UF e município, publicado com até 7 dias de diferença e
+  // sem número/ano diferente: objeto genérico curto ("material de expediente") de outro órgão nunca é juntado.
+  function semDuplicadoEntreFontes(lista) {
+    const textoObjeto = (r) => normalizar(r.objeto).replace(/[^a-z0-9]+/g, " ").trim();
+    const pncp = lista.filter((r) => !r.fonte && r.numeroControlePNCP);
+    const controles = new Set(pncp.map((r) => r.numeroControlePNCP));
+    const porObjeto = new Map();
+    pncp.forEach((r) => {
+      const t = textoObjeto(r);
+      if (t.length >= 30) porObjeto.set(t, [...(porObjeto.get(t) || []), r]);
+    });
+    const mesmo = (a, b) => !a || !b || normalizar(a).trim() === normalizar(b).trim();
+    const numero = (x) => `${parseInt(x.numeroCompra, 10)}/${x.anoCompra || ""}`;
+    const perto = (a, b) => !a || !b || Math.abs(Date.parse(String(a).slice(0, 10)) - Date.parse(String(b).slice(0, 10))) <= 7 * 86400000;
+    return lista.filter((r) => {
+      if (!r.fonte) return true;
+      const ligado = controlePncpDe(r);
+      if (ligado && controles.has(ligado)) return false;
+      return !(porObjeto.get(textoObjeto(r)) || []).some((p) => mesmo(p.uf, r.uf) && mesmo(p.municipio, r.municipio)
+        && perto(p.publicacao, r.publicacao) && (!r.numeroCompra || !p.numeroCompra || numero(r) === numero(p)));
+    });
+  }
+  function bolAplicarDiaDoLink(base) {
+    if (!bolDiaDoLink || !bolListaDaVisao(base, bolDiaDoLink).length) return;
+    bolDiaSelecionado = bolDiaDoLink;
+    bolDiaManual = true;
+    bolMesReferencia = new Date(Number(bolDiaDoLink.slice(0, 4)), Number(bolDiaDoLink.slice(5, 7)) - 1, 1);
+    bolDiaDoLink = null;
+  }
+  window.__bolPedirDia = (dia) => { bolDiaDoLink = dia || null; };
+  window.__bolDefinirHistorico = (registros) => {
+    bolHistorico = registros || [];
+    // Antes do primeiro desenho o boletim ainda vai escolher o dia (gerarBoletim): o pedido espera por ele.
+    if (window.__bolEdicaoAberta || !bolChaveDaVisao || typeof window.__bolRedesenharTudo !== "function") return;
+    bolAplicarDiaDoLink(bolBaseDoCalendario());
+    window.__bolRedesenharTudo();
+  };
   function bolVoltarAoDiaMaisRecente() {
     bolDiaSelecionado = null;
     bolDiaManual = false;
@@ -7740,31 +7796,68 @@
   const BOL_DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
   if (document.getElementById("bol-mes-titulo")) document.getElementById("bol-mes-titulo").textContent = `${BOL_MESES_NOME[bolMesReferencia.getMonth()]} de ${bolMesReferencia.getFullYear()}`;
 
+  // Dia do edital no fuso de Brasília, igual ao e-mail, em qualquer computador (antes valia o fuso do navegador).
+  // Data sem fuso (PNCP, coluna date) já é horário de Brasília: vale a data escrita. Com fuso (Z, +00:00): converte.
   function bolChaveDia(iso) {
     if (!iso) return null;
-    const d = new Date(iso);
+    const texto = String(iso).trim();
+    const d = new Date(texto);
     if (isNaN(d.getTime())) return null;
-    // Uma data civil sem horário não deve recuar um dia ao ser convertida de UTC.
-    if (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (/^\d{4}-\d{2}-\d{2}([T\s]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/.test(texto)) return texto.slice(0, 10);
+    return new Date(d.getTime() + FUSO_BRASILIA_MS).toISOString().slice(0, 10);
   }
 
-  // Dia mais recente com edital publicado (abre nele). Sem data de publicação nenhuma: null.
+  // Feriados nacionais iguais aos de holidays.Brazil() do robô do e-mail (scripts/boletim_editais.py#dias_da_edicao):
+  // fixos + Sexta-feira Santa; Carnaval e Corpus Christi não (são ponto facultativo). Consciência Negra desde 2024.
+  function bolFeriadoNacional(chave) {
+    const [a, m, d] = chave.split("-").map(Number);
+    const fixos = ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "12-25", ...(a >= 2024 ? ["11-20"] : [])];
+    if (fixos.includes(chave.slice(5))) return true;
+    // Páscoa (algoritmo de Meeus/Butcher); a Sexta-feira Santa é dois dias antes.
+    const c = Math.floor(a / 100), n = a % 19, k = Math.floor((c - 17) / 25);
+    let i = c - Math.floor(c / 4) - Math.floor((c - k) / 3) + 19 * n + 15;
+    i -= 30 * Math.floor(i / 30);
+    i -= Math.floor(i / 28) * (1 - Math.floor(i / 28) * Math.floor(29 / (i + 1)) * Math.floor((21 - n) / 11));
+    let j = a + Math.floor(a / 4) + i + 2 - c + Math.floor(c / 4);
+    j -= 7 * Math.floor(j / 7);
+    const l = i - j, mesPascoa = 3 + Math.floor((l + 40) / 44), diaPascoa = l + 28 - 31 * Math.floor(mesPascoa / 4);
+    return Date.UTC(a, m - 1, d) === Date.UTC(a, mesPascoa - 1, diaPascoa) - 2 * MS_DIA;
+  }
+  // Sábado, domingo e feriado nacional não têm boletim.
+  function bolSemBoletim(chave) {
+    const semana = new Date(`${chave}T12:00:00Z`).getUTCDay();
+    return semana === 0 || semana === 6 || bolFeriadoNacional(chave);
+  }
+  // Dia útil cuja edição traz o publicado em `chave`: o próprio dia ou o próximo com boletim (sábado e domingo vão para a
+  // segunda; véspera e feriado, para o dia seguinte). Mesma regra de dias_da_edicao do e-mail.
+  function bolDiaUtilDoBoletim(chave) {
+    let dia = chave;
+    for (let n = 0; n < 10 && bolSemBoletim(dia); n++) dia = new Date(Date.parse(`${dia}T12:00:00Z`) + MS_DIA).toISOString().slice(0, 10);
+    return dia;
+  }
+  function bolDiaDoEdital(r) {
+    const dia = bolChaveDia(r.publicacao);
+    return dia ? bolDiaUtilDoBoletim(dia) : null;
+  }
+
+  // Dia de boletim mais recente com edital publicado (abre nele). Sem data de publicação nenhuma: null.
   function bolDiaMaisRecente(resultados) {
-    return resultados.map((r) => bolChaveDia(r.publicacao)).filter(Boolean).sort().at(-1) || null;
+    return resultados.map(bolDiaDoEdital).filter(Boolean).sort().at(-1) || null;
   }
 
-  // Lista de uma visão. O dia mostra só o que foi publicado nele (dono, 14/12: "boletim diário é do que saiu no dia").
-  // Edital sem data de publicação (algumas fontes extras) que vence em até 7 dias fica só no bloco Vencendo; o resto
-  // entra no dia mais recente, que é o boletim de agora e o único lugar onde ele apareceria.
+  // Lista de uma visão, a mesma regra do e-mail (editais_do_dia / editais_vencendo em scripts/boletim_editais.py):
+  // o dia traz o publicado nele (e nos dias sem boletim logo antes), sem os já encerrados e sem os que vencem em até 7
+  // dias, que ficam só no bloco Vencendo. Sem data de publicação, o edital não entra em dia nenhum (só no Vencendo).
+  // Encerrado e "vence em até 7 dias" contam a partir do começo do dia da edição: o dia passado continua como saiu
+  // (o dia 24/11 mostrava 0 porque os editais dele encerraram depois) e o número do dia não muda com o tempo.
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
     if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
-    const maisRecente = bolDiaMaisRecente(resultados);
-    // Dono, 14/12: o dia mostra só o publicado nele; quem vence em até 7 dias fica só no bloco Vencendo do topo.
+    const referencia = Math.min(agora, Date.parse(`${visao}T00:00:00-03:00`));
     return resultados.filter((r) => {
-      if (venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora)) return false;
-      const dia = bolChaveDia(r.publicacao);
-      return dia ? dia === visao : visao === maisRecente;
+      if (bolDiaDoEdital(r) !== visao) return false;
+      const prazo = instantePrazo(prazoEfetivo(r));
+      if (prazo !== null && prazo < referencia) return false;
+      return !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, referencia);
     });
   }
 
@@ -7799,21 +7892,21 @@
   }
 
   function montarCalendarioBoletim(resultados, mesRef, diaSelecionado) {
-    // O número do dia conta o que aparece ao clicar nele (sem os do bloco Vencendo).
-    const porDia = bolAgruparPorDia(resultados.filter((r) => !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO)));
     const ano = mesRef.getFullYear();
     const mes = mesRef.getMonth();
     const primeiroDiaSemana = new Date(ano, mes, 1).getDay();
     const totalDias = new Date(ano, mes + 1, 0).getDate();
-    const hojeChave = bolChaveDia(new Date().toISOString());
+    // "Hoje" no fuso de Brasília, o mesmo do prazo e do robô do e-mail (Manaus às 23h já é o dia seguinte lá).
+    const hojeChave = new Date(Date.now() + FUSO_BRASILIA_MS).toISOString().slice(0, 10);
 
     // Edições já enviadas por e-mail (boletim_edicoes, carregadas no bloco das edições) viram etiquetas no dia,
     // como no ConLicitação: "Boletim 1744 · 12", verde com ✓ quando todas as licitações dela já foram lidas.
+    // Uma etiqueta por dia (dono, 14/12): a rodada de sexta atrasada para o sábado caía ao lado da de sexta. Fica a última.
     const porDiaEdicoes = new Map();
     (window.__bolEdicoesLista || []).forEach((e) => {
       const dia = bolDiaDaEdicao(e.edicao);
-      if (!porDiaEdicoes.has(dia)) porDiaEdicoes.set(dia, []);
-      porDiaEdicoes.get(dia).push(e);
+      const atual = porDiaEdicoes.get(dia)?.[0];
+      if (!atual || String(e.edicao) > String(atual.edicao) || (e.edicao === atual.edicao && (e.numero || 0) > (atual.numero || 0))) porDiaEdicoes.set(dia, [e]);
     });
     const lidos = porDiaEdicoes.size && typeof lerConjunto === "function" ? lerConjunto("lidos") : new Set();
     let algumConteudo = false;
@@ -7823,8 +7916,11 @@
     for (let i = 0; i < primeiroDiaSemana; i++) html += `<div class="bol-cal-dia vazio"></div>`;
     for (let dia = 1; dia <= totalDias; dia++) {
       const chave = `${ano}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-      const itens = porDia.get(chave) || [];
+      // O número do dia é o tamanho da lista que aparece ao clicar nele (mesma regra, sem os do bloco Vencendo).
+      const itens = bolListaDaVisao(resultados, chave);
       const edicoes = porDiaEdicoes.get(chave) || [];
+      const semBoletim = bolSemBoletim(chave);
+      const futuro = chave > hojeChave && !itens.length;
       const classes = ["bol-cal-dia"];
       if (itens.length > 0) classes.push("tem-dados");
       if (chave === hojeChave) classes.push("hoje");
@@ -7833,12 +7929,21 @@
       const etiquetas = edicoes.map((e) => {
         const lida = (e.numeros || []).length > 0 && e.numeros.every((n) => lidos.has(n));
         const nome = `Boletim${e.numero ? " " + e.numero : ""}`;
-        return `<button type="button" class="bol-cal-edicao ${lida ? "lida" : "nova"}" data-edicao-id="${escapeHtml(e.id)}"
+        // O número da etiqueta é o mesmo do dia (o e-mail contava também editais de outros dias): um número só na tela.
+        return `<button type="button" class="bol-cal-edicao ${lida ? "lida" : "nova"}" data-dia-edicao="${chave}"
           title="${escapeHtml(`${nome} · ${e.empresa || "Minha empresa"} · filtro: ${e.filtro_nome || "principal"}`)}"
-          aria-label="${escapeHtml(`${nome}, ${e.quantidade} editais, ${lida ? "lido" : "não lido"}`)}">${lida ? "✓ " : ""}${nome} · ${e.quantidade}</button>`;
+          aria-label="${escapeHtml(`${nome}, ${itens.length} editais publicados no dia, ${lida ? "lido" : "não lido"}`)}">${lida ? "✓ " : ""}${nome}${itens.length ? " · " + itens.length : ""}</button>`;
       }).join("");
+      const rotuloDia = chave.split("-").reverse().join("/");
+      // Dia que ainda não chegou: o boletim dele não saiu; não é botão clicável (antes dizia "Nenhum edital novo").
+      // Sábado, domingo e feriado nacional: sem boletim; o publicado neles entra no próximo dia útil.
+      const botaoDia = semBoletim
+        ? `<button type="button" class="${classes.join(" ")} sem-boletim" disabled aria-label="${rotuloDia}: sem boletim (fim de semana ou feriado nacional)" title="Sem boletim neste dia: o que foi publicado nele entra no próximo dia útil">`
+        : futuro
+        ? `<button type="button" class="${classes.join(" ")} futuro" disabled aria-label="${rotuloDia}: o boletim desse dia ainda não saiu" title="O boletim desse dia ainda não saiu">`
+        : `<button type="button" class="${classes.join(" ")}" data-dia="${chave}" aria-pressed="${chave === diaSelecionado}" aria-label="${rotuloDia}: ${itens.length} oportunidade(s)" title="${itens.length} oportunidade(s) publicada(s) nesse dia">`;
       html += `<div class="bol-cal-celula${itens.length || edicoes.length ? " tem-conteudo" : ""}${chave === hojeChave ? " hoje" : ""}">
-        <button type="button" class="${classes.join(" ")}" data-dia="${chave}" aria-pressed="${chave === diaSelecionado}" aria-label="${chave.split("-").reverse().join("/")}: ${itens.length} oportunidade(s)" title="${itens.length} oportunidade(s) publicada(s) nesse dia">
+        ${botaoDia}
         <span class="bol-cal-dia-sem" aria-hidden="true">${BOL_DIAS_SEMANA[new Date(ano, mes, dia).getDay()]}</span><span class="bol-cal-dia-numero">${dia}</span>
         ${itens.length > 0 ? `<span class="bol-cal-dia-badge">${itens.length}</span>` : ""}
       </button>${etiquetas}</div>`;
@@ -7870,15 +7975,15 @@
   function ligarCalendarioBoletim(alvoCalendario, aoMudar) {
     const alvoMeses = document.getElementById("bol-meses");
     if (alvoMeses) alvoMeses.querySelectorAll("[data-mes]").forEach((el) => el.addEventListener("click", () => {
-      // Numa edição antiga aberta, trocar de mês volta ao boletim de hoje (o calendário é o do boletim de hoje).
-      if (window.__bolEdicaoAberta) document.getElementById("bol-edicao-hoje")?.click();
       const [a, m] = el.dataset.mes.split("-").map(Number);
       bolMesReferencia = new Date(a, m, 1);
       aoMudar();
     }));
-    alvoCalendario.querySelectorAll(".bol-cal-edicao[data-edicao-id]").forEach((el) => el.addEventListener("click", () => {
-      const edicao = (window.__bolEdicoesLista || []).find((e) => e.id === el.dataset.edicaoId);
-      if (edicao && typeof window.__bolAbrirEdicao === "function") window.__bolAbrirEdicao(edicao);
+    // Dono, 14/12: o selo "Boletim NNNN" só escolhe o dia; a lista aparece abaixo do calendário (sem tela de edições).
+    alvoCalendario.querySelectorAll(".bol-cal-edicao[data-dia-edicao]").forEach((el) => el.addEventListener("click", () => {
+      bolDiaSelecionado = el.dataset.diaEdicao;
+      bolDiaManual = true;
+      aoMudar();
     }));
     const vencendo = document.getElementById("bol-vencendo");
     if (vencendo) vencendo.addEventListener("click", () => {
@@ -7901,7 +8006,9 @@
     // e o card mostrava "Encerrado" dentro do boletim (02/12).
     resultadosCompletos = filtrarResultadosDoBoletim(resultadosCompletos);
     bolResultadosCompletos = resultadosCompletos;
-    if (!bolDiaManual || (bolDiaSelecionado !== BOL_VENCENDO && !bolListaDaVisao(resultadosCompletos, bolDiaSelecionado).length)) {
+    const baseInicial = bolBaseDoCalendario();
+    bolAplicarDiaDoLink(baseInicial);
+    if (!bolDiaManual || (bolDiaSelecionado !== BOL_VENCENDO && !bolListaDaVisao(baseInicial, bolDiaSelecionado).length)) {
       bolVoltarAoDiaMaisRecente();
     }
           if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
@@ -7911,7 +8018,7 @@
     // Só o calendário e os meses (etiquetas de edição mudam ao ler licitações ou ao chegarem as edições).
     const desenharCalendario = () => {
       if (window.__bolEdicaoAberta) return; // edição antiga na tela: o calendário fica fechado, como antes
-      alvoCal.innerHTML = montarCalendarioBoletim(bolResultadosCompletos, bolMesReferencia, bolDiaSelecionado);
+      alvoCal.innerHTML = montarCalendarioBoletim(bolBaseDoCalendario(), bolMesReferencia, bolDiaSelecionado);
       const alvoMeses = document.getElementById("bol-meses");
       if (alvoMeses) {
         alvoMeses.innerHTML = montarMesesBoletim(bolMesReferencia);
@@ -7924,13 +8031,14 @@
     };
     window.__bolRedesenharCalendario = desenharCalendario;
     const desenhar = () => {
+      const base = bolBaseDoCalendario();
       if (!bolDiaSelecionado) {
-        bolDiaSelecionado = bolDiaMaisRecente(bolResultadosCompletos);
+        bolDiaSelecionado = bolDiaMaisRecente(base);
         // O mês do calendário acompanha o dia escolhido sozinho (senão ele fica marcado fora da tela).
         if (bolDiaSelecionado) bolMesReferencia = new Date(Number(bolDiaSelecionado.slice(0, 4)), Number(bolDiaSelecionado.slice(5, 7)) - 1, 1);
       }
       desenharCalendario();
-      const listaFiltrada = bolDiaSelecionado ? bolListaDaVisao(bolResultadosCompletos, bolDiaSelecionado) : [];
+      const listaFiltrada = bolDiaSelecionado ? bolListaDaVisao(base, bolDiaSelecionado) : [];
       const vazio = bolDiaSelecionado === BOL_VENCENDO
         ? `Nenhum edital do seu filtro vence nos próximos ${BOL_DIAS_VENCENDO} dias.`
         : "Nenhum edital novo publicado nesse dia.";
@@ -8075,6 +8183,7 @@
       });
       document.getElementById("bol-calendario").innerHTML = "";
             bolResultadosCompletos = [];
+            bolChaveDaVisao = null; // sem filtro não há calendário: o histórico que chegar depois não o redesenha
             if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
       return;
     }
@@ -8336,7 +8445,6 @@
     const edicaoDoLink = /^\d{4}-\d{2}-\d{2}$/.test(q.get("edicao") || "") ? q.get("edicao") : "";
     const filtroDoLink = (q.get("filtro") || "").slice(0, 60);
     if (edicaoDoLink && location.hash === "#boletim") window.__bolEdicaoAberta = true; // antes do boletim do dia começar
-    const dataBr = (iso) => String(iso).split("-").reverse().join("/");
     const alvoEdicoes = document.getElementById("bol-edicoes");
     let edicoesLista = [], edicoesTodas = [], empresaDoJornal = {}, edicaoPendente = null;
     const separarDaEmpresa = () => {
@@ -8352,73 +8460,53 @@
     window.__bolEdicoesDaEmpresaAtiva = () => {
       const pendente = edicaoPendente;
       edicaoPendente = null;
+      window.__bolPedirDia(null); // pedido de dia da empresa anterior não vale para esta
       window.__bolEdicaoAberta = false;
       separarDaEmpresa();
       window.__bolVoltarAoDiaMaisRecente();
-      if (pendente && edicoesLista.includes(pendente)) { abrirEdicao(pendente); return true; }
+      window.__bolDefinirHistorico([]);
+      void carregarHistoricoDasEdicoes();
+      if (pendente && edicoesLista.includes(pendente)) abrirEdicao(pendente);
       const u = new URL(location.href);
       if (u.searchParams.has("edicao") || u.searchParams.has("filtro")) {
         u.searchParams.delete("edicao"); u.searchParams.delete("filtro");
         history.replaceState(history.state, "", u.pathname + u.search + u.hash);
       }
-      desenharEdicoes(null);
+      desenharEdicoes();
       return false;
     };
 
-    function desenharEdicoes(ativaId) {
-      if (!edicoesLista.length) { alvoEdicoes.hidden = true; return; }
-      const grupos = new Map();
-      edicoesLista.forEach((e) => {
-        const nome = `${e.empresa || "Minha empresa"} · filtro: ${e.filtro_nome || "principal"}`;
-        if (!grupos.has(nome)) grupos.set(nome, []);
-        grupos.get(nome).push(e);
-      });
-      alvoEdicoes.hidden = false;
-      alvoEdicoes.innerHTML = `<h3 style="margin-top:0;">Edições do boletim</h3>` + (window.__bolEdicaoAberta
-        ? `<p><button type="button" class="btn-imprimir" id="bol-edicao-hoje">Voltar ao boletim de hoje</button></p>` : "")
-        + Array.from(grupos, ([nome, lista]) => `<div class="bol-edicoes-grupo"><strong>${escapeHtml(nome)}</strong><div class="boletim-filtros-rapidos" style="margin-top:6px;">`
-          + lista.map((e) => `<button type="button" class="btn-filtro-rapido${e.id === ativaId ? " ativo" : ""}" data-edicao="${escapeHtml(e.id)}">${dataBr(e.edicao)} (${e.quantidade})</button>`).join("")
-          + `</div></div>`).join("");
-      alvoEdicoes.querySelectorAll("[data-edicao]").forEach((b) => b.addEventListener("click", () => {
-        abrirEdicao(edicoesLista.find((e) => e.id === b.dataset.edicao));
-      }));
-      const hoje = document.getElementById("bol-edicao-hoje");
-      if (hoje) hoje.addEventListener("click", voltarAoBoletimDeHoje);
+    // Dono, 14/12: a tela "Edições do boletim" (chips de datas, "Voltar ao boletim de hoje") saiu; a navegação é só pelo
+    // calendário. As edições guardadas seguem por baixo: dão o selo "Boletim NNNN" do dia e os editais dos dias passados.
+    function desenharEdicoes() {
+      alvoEdicoes.hidden = true;
     }
 
-    function voltarAoBoletimDeHoje() {
-      window.__bolEdicaoAberta = false;
-      desenharEdicoes(null);
-      gerarBoletim();
-    }
-
-    async function abrirEdicao(edicao) {
+    // Edição pedida (link do e-mail, troca de empresa): escolhe o dia dela no calendário.
+    function abrirEdicao(edicao) {
       if (!edicao) return;
-      window.__bolEdicaoAberta = true;
-      desenharEdicoes(edicao.id);
-      const alvo = document.getElementById("bol-resultado");
-      document.getElementById("bol-calendario").innerHTML = "";
-      document.getElementById("bol-meta").textContent = `Edição de ${dataBr(edicao.edicao)} · ${edicao.empresa || "Minha empresa"} · filtro: ${edicao.filtro_nome || "principal"}`;
-      alvo.innerHTML = '<div class="carregando">Carregando a edição...</div>';
+      window.__bolPedirDia(bolDiaDaEdicao(edicao.edicao));
+    }
+
+    // Editais das edições já enviadas, pela chave primária (numeroControlePNCP; numero_controle_pncp não tem índice e a
+    // busca varria a tabela inteira, 23/11). Encerrados continuam na tabela por RETENCAO_DIAS_OPORTUNIDADES (120 dias).
+    let historicoSeq = 0;
+    async function carregarHistoricoDasEdicoes() {
+      const seq = ++historicoSeq;
+      const numeros = [...new Set(edicoesLista.flatMap((e) => e.numeros || []))];
+      const blocos = [];
+      for (let i = 0; i < numeros.length; i += 80) blocos.push(numeros.slice(i, i + 80));
       const registros = [];
       try {
-        const numeros = edicao.numeros || [];
-        for (let i = 0; i < numeros.length; i += 80) {
-          // Pela chave (primária = numeroControlePNCP, ver chaveOportunidade em atualizar_dados.js): numero_controle_pncp não tem
-          // índice e a busca varria a tabela inteira, travando em "Carregando a edição..." até o limite de tempo (23/11).
-          const { data, error } = await window.__sbClient.from("oportunidades_abertas").select("dado").in("chave", numeros.slice(i, i + 80));
+        const respostas = await Promise.all(blocos.map((bloco) => window.__sbClient.from("oportunidades_abertas").select("dado").in("chave", bloco)));
+        respostas.forEach(({ data, error }) => {
           if (error) throw error;
           (data || []).forEach((l) => registros.push({ ...l.dado, link: l.dado.link || linkPncp(l.dado.numeroControlePNCP) }));
-        }
+        });
       } catch (e) {
-        alvo.innerHTML = '<div class="aviso">Não foi possível carregar esta edição agora. Tente de novo em instantes.</div>';
-        return;
+        console.warn("[boletim] histórico das edições indisponível:", e?.message || e);
       }
-      if (!window.__bolEdicaoAberta) return; // saiu da edição enquanto carregava
-      const encerradas = (edicao.numeros || []).length - registros.length;
-      const aviso = encerradas > 0
-        ? `<div class="aviso">${encerradas} de ${(edicao.numeros || []).length} licitações desta edição já foram encerradas ou retiradas do portal e não aparecem abaixo.</div>` : "";
-      renderizarPainelBoletim(alvo, registros, aviso, { porPrazo: true });
+      if (seq === historicoSeq) window.__bolDefinirHistorico(registros);
     }
 
     async function carregarEdicoes() {
@@ -8436,12 +8524,19 @@
       }
       // Etiquetas "Boletim nº" no calendário (bloco do calendário) leem esta lista e abrem a edição por aqui.
       separarDaEmpresa();
-      window.__bolAbrirEdicao = abrirEdicao;
       window.__bolVoltarAoDiaMaisRecente();
-      desenharEdicoes(null);
+      desenharEdicoes();
+      const historico = carregarHistoricoDasEdicoes();
       if (!edicaoDoLink) return;
       const doLink = edicoesLista.find((e) => e.edicao === edicaoDoLink && (!filtroDoLink || e.filtro_id === filtroDoLink));
-      if (doLink) { abrirEdicao(doLink); return; }
+      if (doLink) {
+        // Link do e-mail: o boletim abre no calendário, no dia da edição, já com os editais dela.
+        abrirEdicao(doLink);
+        await historico;
+        window.__bolEdicaoAberta = false;
+        gerarBoletim();
+        return;
+      }
       // Edição de outra empresa do usuário (boletim empresa:<id> ou jornal dela): troca para a empresa e abre a edição.
       const deOutra = edicoesTodas.find((e) => e.edicao === edicaoDoLink && (!filtroDoLink || e.filtro_id === filtroDoLink));
       const f = String(deOutra?.filtro_id || "");
@@ -8459,7 +8554,7 @@
     }
 
     ["bol-atualizar", "bol-salvar"].forEach((id) => document.getElementById(id).addEventListener("click", () => {
-      if (window.__bolEdicaoAberta) { window.__bolEdicaoAberta = false; desenharEdicoes(null); }
+      window.__bolEdicaoAberta = false;
     }));
     window.__quandoAbrirSecao(["boletim"], () => carregarEdicoes().catch(() => { window.__bolEdicaoAberta = false; gerarBoletim(); }));
   }

@@ -178,7 +178,7 @@ test("boletim abre pela coleta do robô e só consulta PNCP por atualização ex
   const fs = require("node:fs");
   const path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "..", "painel.html"), "utf8");
-  const inicio = html.indexOf("const BOL_CACHE_VERSAO = 2;");
+  const inicio = html.indexOf("const BOL_CACHE_VERSAO = 3;");
   const fim = html.indexOf("// ---------- Oportunidades ----------", inicio);
   const bloco = html.slice(inicio, fim);
   assert.ok(inicio >= 0 && fim > inicio);

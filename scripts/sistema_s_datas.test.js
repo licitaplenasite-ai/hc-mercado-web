@@ -30,6 +30,7 @@ test("cache legado do boletim remove datas falsas do SENAC antes da primeira pin
   const armazenamento = new Map();
   const cacheContexto = vm.createContext({
     normalizarUfs: (ufs) => ufs,
+    donoFiltroBoletim: () => "u1:conta",
     localStorage: {
       getItem: (chave) => armazenamento.get(chave),
       setItem: (chave, valor) => armazenamento.set(chave, valor),
@@ -51,4 +52,17 @@ test("cache legado do boletim remove datas falsas do SENAC antes da primeira pin
   assert.equal(cache.resultados[2].publicacao, "2026-10-05");
   cacheContexto.salvarCacheResultadoBoletim(filtro, cache.resultados);
   assert.equal(JSON.parse(armazenamento.get(chave)).resultados[0].publicacao, null);
+});
+
+// Auditoria 14/12: duas empresas com o mesmo filtro dividiam a lista guardada no navegador (chave só por UF + palavras).
+test("lista guardada do boletim é por empresa: mesmo filtro, empresas diferentes, chaves diferentes", () => {
+  const inicioCache = html.indexOf("  const BOL_CACHE_VERSAO =");
+  const fimCache = html.indexOf("  function corrigirDatasCacheBoletim(", inicioCache);
+  let dono = "u1:empresaA";
+  const contextoChave = vm.createContext({ normalizarUfs: (ufs) => ufs, donoFiltroBoletim: () => dono });
+  vm.runInContext(html.slice(inicioCache, fimCache), contextoChave);
+  const filtro = { ufs: ["AM"], palavrasRaw: "evento" };
+  const chaveA = contextoChave.chaveCacheBoletim(filtro);
+  dono = "u1:empresaB";
+  assert.notEqual(contextoChave.chaveCacheBoletim(filtro), chaveA);
 });

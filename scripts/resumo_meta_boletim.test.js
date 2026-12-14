@@ -28,3 +28,9 @@ test("textos curtos (sem filtro, edição de outro dia) não são resumidos", ()
   assert.equal(resumo("Edição de 23/11/2026 · Empresa · filtro: principal", { ufs: ["AM"], palavrasRaw: "x" }), null);
   assert.equal(resumo("Boletim · estados: AM · x", null), null);
 });
+
+// Auditoria 14/12: filtro antigo/colado com ";" ou quebra de linha contava "1 palavra" no topo.
+test("conta palavras com os mesmos separadores do filtro (vírgula, ponto e vírgula, quebra de linha), sem repetir", () => {
+  const texto = "Boletim · estados: AM · x · publicações recentes";
+  assert.match(resumo(texto, { ufs: ["AM"], palavrasRaw: "merenda; limpeza\nexpediente, Merenda" }), /· 3 palavras$/);
+});
