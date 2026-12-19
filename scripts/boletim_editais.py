@@ -524,17 +524,45 @@ def buscar_todos_editais(uf):
     return editais
 
 
+FALHAS_SEGUIDAS_PNCP = 2  # cada UF sem resposta gasta ~3 min; 27 delas passariam dos 60 min do job e ninguem receberia
+
+
 def buscar_pool_por_uf(lista_ufs):
-    pool = {}
+    pool, falhas = {}, 0
     for uf in lista_ufs:
+        if falhas >= FALHAS_SEGUIDAS_PNCP:
+            pool[uf] = abertas_da_coleta(uf)
+            continue
         log("Buscando editais em " + uf + "...")
         try:
             pool[uf] = buscar_todos_editais(uf)
+            falhas = 0
         except Exception as e:
             log("ERRO ao buscar UF " + uf + ": " + str(e))
-            pool[uf] = []
+            falhas += 1
+            pool[uf] = abertas_da_coleta(uf)
         time.sleep(1.2)
     return somar_fontes_fora_pncp(pool, lista_ufs)
+
+
+# Reserva (18/12: PNCP sem responder por 6 min deixou AM e RR vazios na rodada das 13h): os editais abertos da UF que o
+# robo de coleta ja gravou em oportunidades_abertas. Pode faltar o publicado na ultima hora; a proxima rodada completa.
+def abertas_da_coleta(uf):
+    base = ("oportunidades_abertas?select=chave,dado&chave=not.like.fonte:*&uf=eq." + uf + "&encerramento=gte."
+            + date.today().isoformat() + "&order=chave.asc&limit=" + str(PAGINA_FONTES_FORA_PNCP))
+    editais, ultima = [], None
+    try:
+        while True:
+            pagina = _get_json(base + ("" if ultima is None else "&chave=gt." + urllib.parse.quote(ultima, safe="")))
+            if not pagina:
+                break
+            editais.extend(edital_fora_do_pncp(dict(linha.get("dado") or {}, fonte=None)) for linha in pagina
+                           if not re.match("revogad|anulad", str((linha.get("dado") or {}).get("situacaoCompraNome") or ""), re.I))
+            ultima = pagina[-1]["chave"]
+    except Exception as e:
+        log("AVISO: coleta gravada de " + uf + " lida so em parte (" + str(e) + ").")
+    log("UF " + uf + ": " + str(len(editais)) + " edital(is) aberto(s) da coleta gravada no lugar da consulta que falhou.")
+    return editais
 
 
 # Fontes fora do PNCP (portais de orgao como o da AADC): scripts/coletar_fontes_extras.js grava em
@@ -552,7 +580,8 @@ def edital_fora_do_pncp(dado):
         "numeroControlePNCP": dado.get("numeroControlePNCP"),
         "modalidadeNome": dado.get("modalidadeNome"),
         "srp": dado.get("srp"),
-        "orgaoEntidade": {"razaoSocial": dado.get("orgao") or ""},
+        "valorTotalEstimado": dado.get("valorTotalEstimado"),
+        "orgaoEntidade": {"razaoSocial": dado.get("orgao") or "", "esferaId": dado.get("esferaId")},
         "unidadeOrgao": {"ufSigla": (dado.get("uf") or "").upper(), "municipioNome": dado.get("municipio") or ""},
         "usuarioNome": dado.get("usuarioNome"),
         "linkSistemaOrigem": dado.get("linkSistemaOrigem"),
@@ -666,6 +695,11 @@ def _ler_busca_pncp(params):
                 return json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
             if espera is None or not (e.code == 429 or e.code >= 500):
+                raise
+            time.sleep(espera)
+        except (socket.timeout, urllib.error.URLError):
+            # Uma segunda chance so: com o PNCP fora do ar, mais que isso gastaria o teto de tempo da rodada.
+            if espera != ESPERAS_429[0]:
                 raise
             time.sleep(espera)
 

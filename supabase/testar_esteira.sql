@@ -31,13 +31,14 @@ insert into public.fila_dossies(numero_controle_pncp,origem) values ('1122233300
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','f7000000-0000-4000-8000-000000000001',true);
+-- Datas em 2037 (mesmo calendário de 2026): com a sessão no passado os prazos legais não nascem e o teste vencia.
 -- 21: PNCP, quinta 10/12; 22: margem manual; 23: arquivado; 24: sem ID do PNCP; 25: sem valor, segunda 14/12.
 insert into public.operacao_processos(id,organizacao_id,empresa_id,objeto,origem_externa_id,valor_estimado,data_sessao,margem_percentual,status,atualizado_em) values
- ('f7000000-0000-4000-8000-000000000021','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA novo','11222333000181-1-000001/2026',1000,'2026-12-10 10:00-03',null,'triagem','2020-01-01'),
+ ('f7000000-0000-4000-8000-000000000021','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA novo','11222333000181-1-000001/2026',1000,'2037-12-10 10:00-03',null,'triagem','2020-01-01'),
  ('f7000000-0000-4000-8000-000000000022','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA manual','11222333000181-1-000002/2026',1000,null,30,'triagem','2020-01-01'),
- ('f7000000-0000-4000-8000-000000000023','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA arquivado','11222333000181-1-000003/2026',1000,'2026-12-10 10:00-03',null,'arquivado','2020-01-01'),
- ('f7000000-0000-4000-8000-000000000024','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA manual sem PNCP','pedido-123',1000,'2026-12-10 10:00-03',null,'triagem','2020-01-01'),
- ('f7000000-0000-4000-8000-000000000025','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA sem valor','11222333000181-1-000005/2026',null,'2026-12-14 09:00-03',null,'preparacao','2020-01-01');
+ ('f7000000-0000-4000-8000-000000000023','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA arquivado','11222333000181-1-000003/2026',1000,'2037-12-10 10:00-03',null,'arquivado','2020-01-01'),
+ ('f7000000-0000-4000-8000-000000000024','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA manual sem PNCP','pedido-123',1000,'2037-12-10 10:00-03',null,'triagem','2020-01-01'),
+ ('f7000000-0000-4000-8000-000000000025','f7000000-0000-4000-8000-00000000000a','f7000000-0000-4000-8000-00000000001a','QA sem valor','11222333000181-1-000005/2026',null,'2037-12-14 09:00-03',null,'preparacao','2020-01-01');
 
 do $$
 declare p1 uuid:='f7000000-0000-4000-8000-000000000021'; s text; n int; r record;
@@ -48,9 +49,9 @@ begin
  if s is distinct from 'contrato/pendente,cruzamento/pendente,exigencias/pendente,historico/pendente,itens/pendente,resultado/pendente' or n<>6 then raise exception 'Tarefas do processo novo: % (%)',s,n;end if;
  select string_agg(categoria||'='||titulo||'@'||to_char(vencimento at time zone 'America/Sao_Paulo','YYYY-MM-DD HH24:MI'),',' order by categoria) into s
   from public.operacao_prazos_processo where processo_id=p1 and observacoes='calculado pela regra legal; confira o edital';
- if s is distinct from 'esclarecimento=Esclarecimento@2026-12-07 23:59,impugnacao=Impugnação@2026-12-07 23:59' then raise exception 'Prazos legais: %',s;end if;
+ if s is distinct from 'esclarecimento=Esclarecimento@2037-12-07 23:59,impugnacao=Impugnação@2037-12-07 23:59' then raise exception 'Prazos legais: %',s;end if;
  select string_agg(to_char(vencimento at time zone 'America/Sao_Paulo','YYYY-MM-DD'),',') into s from public.operacao_prazos_processo where processo_id='f7000000-0000-4000-8000-000000000025';
- if s is distinct from '2026-12-09,2026-12-09' then raise exception 'Sessão na segunda não pulou o fim de semana: %',s;end if;
+ if s is distinct from '2037-12-09,2037-12-09' then raise exception 'Sessão na segunda não pulou o fim de semana: %',s;end if;
 
  -- Premissas da regra (*,AM); frete vira valor; atualizado_em intacto.
  select * into r from public.operacao_processos where id=p1;

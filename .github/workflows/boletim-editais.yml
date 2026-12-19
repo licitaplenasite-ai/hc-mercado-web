@@ -21,6 +21,12 @@ on:
         required: false
         default: ""
 
+# Uma rodada por vez: pg_cron, cron do GitHub e o vigia do chat podem disparar juntos, e a marca "ja enviado" so e gravada
+# no fim. A segunda espera e o robo a pula (menos de 2h30). O teste de um cliente so tem fila propria.
+concurrency:
+  group: boletim-editais${{ inputs.somente_email && '-teste' || '' }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 

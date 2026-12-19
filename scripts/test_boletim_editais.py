@@ -582,6 +582,42 @@ def _sem_busca_pncp_ao_vivo(monkeypatch):
     monkeypatch.setattr(be, "buscar_achados_pncp", lambda termos, ufs: {})
 
 
+
+def test_uf_que_o_pncp_nao_respondeu_usa_a_coleta_gravada(monkeypatch):
+    linha = {"chave": "11222333000181-1-000012/2026", "dado": {"objeto": "Papel sulfite", "orgao": "ORGAO", "uf": "AM",
+             "publicacao": "2026-12-18T09:00:00", "encerramento": "2027-01-20T09:00:00", "numeroControlePNCP": "11222333000181-1-000012/2026"}}
+    pedidos = []
+    def get_json(caminho):
+        pedidos.append(caminho)
+        return [linha] if "not.like.fonte" in caminho and "chave=gt." not in caminho else []
+    def buscar(uf):
+        if uf == "AM":
+            raise be.urllib.error.URLError("timed out")
+        return [_edital(1, "Papel", uf="SP")]
+    monkeypatch.setattr(be, "_get_json", get_json)
+    monkeypatch.setattr(be, "buscar_todos_editais", buscar)
+    monkeypatch.setattr(be.time, "sleep", lambda s: None)
+    pool = be.buscar_pool_por_uf(["AM", "SP"])
+    assert [e["numeroControlePNCP"] for e in pool["AM"]] == ["11222333000181-1-000012/2026"] and len(pool["SP"]) == 1
+    assert be.filtrar_por_palavra_chave(be.filtrar_por_uf_exata(pool["AM"], ["AM"]), ["papel"]) == pool["AM"]
+    assert all("uf=eq.SP" not in p for p in pedidos)  # UF que respondeu nao usa a reserva
+    def sem_banco(caminho):
+        raise RuntimeError("fora do ar")
+    monkeypatch.setattr(be, "_get_json", sem_banco)
+    assert be.buscar_pool_por_uf(["AM"]) == {"AM": []}
+
+
+def test_busca_por_termo_tenta_de_novo_uma_vez_no_timeout(monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(be.time, "sleep", lambda s: None)
+    def urlopen(req, timeout=None):
+        chamadas.append(1)
+        raise be.urllib.error.URLError("timed out")
+    monkeypatch.setattr(be.urllib.request, "urlopen", urlopen)
+    assert _buscar_achados_de_verdade(["caldeira"], ["AM"]) == {"caldeira": []}
+    assert len(chamadas) == 2
+
+
 _buscar_achados_de_verdade = be.buscar_achados_pncp  # o ajuste automático abaixo troca pela versão sem rede
 
 
@@ -783,3 +819,35 @@ def test_primeiro_boletim_manda_resumo_mesmo_sem_edital_no_dia(monkeypatch):
     antigo = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-01T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
     edicoes, enviados = _rodar_main(monkeypatch, [antigo], {}, agora)
     assert enviados == [(0, 0, 1101, 0)]
+
+
+def test_todo_segmento_do_cadastro_gera_boletim():
+    # Segmento sem palavra de busca no cadastro = cliente aprovado que nunca recebe e-mail (era o caso de ESPECIALIZADOS).
+    import pathlib
+    import re
+    from boletim_editais import SEGMENTO_PARA_PALAVRAS_CHAVE
+    html = (pathlib.Path(__file__).parent.parent / "cadastro.html").read_text(encoding="utf-8")
+    segmentos = re.findall(r'"([^"]+)"', re.search(r"const SEGMENTOS_CADASTRO = \[(.*?)\];", html, re.S).group(1))
+    assert len(segmentos) > 30
+    assert [s for s in segmentos if not SEGMENTO_PARA_PALAVRAS_CHAVE.get(s)] == []
+    assert "estados_interesse.length === 0" in html
+
+
+def test_pncp_mudo_para_de_insistir_e_usa_a_coleta_nas_demais_ufs(monkeypatch):
+    # 27 UFs tentando ~3 min cada passariam dos 60 min do job: depois de 2 falhas seguidas vai direto à coleta gravada.
+    consultadas = []
+
+    def mudo(uf):
+        consultadas.append(uf)
+        raise be.urllib.error.URLError("timed out")
+
+    linha = {"chave": "1", "dado": {"numeroControlePNCP": "1", "objeto": "Papel", "valorTotalEstimado": 50000, "esferaId": "M"}}
+    revogado = {"chave": "2", "dado": {"numeroControlePNCP": "2", "objeto": "Papel", "situacaoCompraNome": "Revogada"}}
+    monkeypatch.setattr(be, "buscar_todos_editais", mudo)
+    monkeypatch.setattr(be, "_get_json", lambda caminho: [] if "chave=gt." in caminho else [linha, revogado])
+    monkeypatch.setattr(be, "somar_fontes_fora_pncp", lambda pool, ufs: pool)
+    monkeypatch.setattr(be.time, "sleep", lambda s: None)
+    pool = be.buscar_pool_por_uf(["AC", "AL", "AM", "AP"])
+    assert consultadas == ["AC", "AL"]
+    assert [[e["numeroControlePNCP"] for e in pool[uf]] for uf in pool] == [["1"]] * 4
+    assert pool["AP"][0]["valorTotalEstimado"] == 50000 and pool["AP"][0]["orgaoEntidade"]["esferaId"] == "M"

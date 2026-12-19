@@ -27,3 +27,12 @@ test("não existe mais a tela de edições: a navegação do boletim é só pelo
   assert.doesNotMatch(html, /<h3[^>]*>Edições do boletim<\/h3>/);
   assert.match(html, /function desenharEdicoes\(\) \{\s+alvoEdicoes\.hidden = true;\s+\}/);
 });
+
+// Regressão 19/12: conta nova recebe o 1º e-mail pelo segmento do cadastro, sem filtro salvo, e o link caía numa tela sem edital.
+test("sem filtro salvo, o boletim mostra as edições já enviadas antes de pedir o filtro", () => {
+  const corpo = html.slice(html.indexOf("async function gerarBoletim("));
+  const comEdicoes = corpo.indexOf("if (!palavras.length && !(window.__filtrosBoletimOutras || []).length && (window.__bolEdicoesLista || []).length)");
+  const vazio = corpo.indexOf("if (!palavras.length) {");
+  assert.ok(comEdicoes > 0 && comEdicoes < vazio);
+  assert.match(corpo.slice(comEdicoes, vazio), /renderizarBoletimComCalendario\(\[\], ""\);\s+return;/);
+});

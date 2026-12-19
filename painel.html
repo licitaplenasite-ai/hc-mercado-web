@@ -8242,6 +8242,15 @@
     const metaEl = document.getElementById("bol-meta");
 
     if (typeof window.__ajustarBoletimSemFiltro === "function") window.__ajustarBoletimSemFiltro(!palavras.length);
+    // Conta nova: o primeiro e-mail sai pelo segmento do cadastro, antes de existir filtro salvo. Os boletins já enviados
+    // aparecem no calendário (antes o link do e-mail caía numa tela sem nenhum edital); o formulário segue em cima.
+    // Com outra empresa já configurada, as edições podem ser dela: aí vale o aviso "sem filtro" abaixo.
+    if (!palavras.length && !(window.__filtrosBoletimOutras || []).length && (window.__bolEdicoesLista || []).length) {
+      metaEl.textContent = "Estes são os boletins já enviados para o seu e-mail. Para ajustar os próximos, escolha estados e palavras-chave.";
+      bolChaveDaVisao = "edicoes-enviadas";
+      renderizarBoletimComCalendario([], "");
+      return;
+    }
     if (!palavras.length) {
       metaEl.textContent = "Escolha estados e palavras-chave uma vez; o boletim passa a ser montado sozinho a cada visita.";
       // Empresa sem filtro próprio: estado vazio claro, nunca a lista da empresa anterior.
@@ -8600,7 +8609,11 @@
       window.__bolVoltarAoDiaMaisRecente();
       desenharEdicoes();
       const historico = carregarHistoricoDasEdicoes();
-      if (!edicaoDoLink) return;
+      if (!edicaoDoLink) {
+        // Sem filtro salvo, a tela já pode ter desenhado antes de as edições chegarem: desenha de novo com elas.
+        if (edicoesLista.length && !lerFiltroBoletim()?.palavrasRaw) { await historico; gerarBoletim(); }
+        return;
+      }
       const doLink = edicoesLista.find((e) => e.edicao === edicaoDoLink && (!filtroDoLink || e.filtro_id === filtroDoLink));
       if (doLink) {
         // Link do e-mail: o boletim abre no calendário, no dia da edição, já com os editais dela.

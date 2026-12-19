@@ -99,6 +99,25 @@ test("rodar: 1 leitura por link mesmo com 2 clientes, grava por processo e não 
   assert.ok(chamadas.some((x) => x.op.method === "PATCH" && /chat_lido_em/.test(x.op.body)));
 });
 
+test("rodar: PNCP fora do ar usa o link gravado pela coleta; sem ele, tenta de novo na próxima volta", async () => {
+  for (const gravado of [LINK, null, "erro"]) {
+    const lidos = [], patches = [];
+    const rest = async (caminho, op = {}) => {
+      if (op.method === "PATCH") patches.push(JSON.parse(op.body));
+      if (gravado === "erro" && caminho.startsWith("oportunidades_abertas?")) throw new Error("HTTP 500");
+      const corpo = caminho.startsWith("operacao_monitor_processos?select") ? [{ processo_id: "p1", organizacao_id: "o1", empresa_id: "e1", link_portal: null, numero_controle_pncp: "11222333000181-1-000012/2026" }]
+        : caminho.startsWith("operacao_processos?") ? [{ id: "p1", url_origem: null, operacao_empresas: { cnpj: null } }]
+          : caminho.startsWith("oportunidades_abertas?") ? [{ link: gravado }] : [];
+      return { json: async () => corpo };
+    };
+    const ler = async (u) => { if (u.includes("pncp.gov.br")) throw new Error("fetch failed"); lidos.push(u); return HTML; };
+    const c = await rodar({ rest, ler, agora: () => AGORA });
+    assert.equal(c.lidos, gravado === LINK ? 1 : 0);
+    assert.deepEqual(lidos, gravado === LINK ? [LINK] : []);
+    assert.equal(patches.some((p) => p.link_portal === ""), false, "falha do PNCP não pode virar 'sem link'");
+  }
+});
+
 test("rodar: página fora do ar marca erro e segue, sem gravar mudança", async () => {
   const chamadas = [];
   const rest = async (caminho, op = {}) => {

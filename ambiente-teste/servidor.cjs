@@ -41,7 +41,7 @@ function cabecalhosDe(caminho) {
     const t = linha.trim();
     if (t.startsWith('!')) { delete h[t.slice(1).trim().toLowerCase()]; continue; }
     const i = t.indexOf(':');
-    h[t.slice(0, i).trim().toLowerCase()] = t.slice(i + 1).trim().replaceAll(PROD, chaves.API_URL);
+    h[t.slice(0, i).trim().toLowerCase()] = t.slice(i + 1).trim().replaceAll(PROD, chaves.API_URL).replaceAll(PROD.replace('https:', 'wss:'), chaves.API_URL.replace('http:', 'ws:'));
   }
   delete h['strict-transport-security'];
   return h;

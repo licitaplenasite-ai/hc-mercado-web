@@ -247,6 +247,12 @@ async function selecionar(rest, inicio, vigia) {
   return { monitor, procs };
 }
 
+// Link do portal guardado pela coleta diária do PNCP (oportunidades_abertas); null se o edital não estiver lá.
+async function linkDaColeta(rest, numero) {
+  const linhas = await (await rest(`oportunidades_abertas?chave=eq.${encodeURIComponent(numero)}&select=link:dado->>linkSistemaOrigem`)).json();
+  return linhas[0]?.link || null;
+}
+
 // Rodada: processos selecionados -> 1 leitura por link (vários clientes no mesmo pregão = 1 acesso).
 async function rodar({ rest = require("./supabase_dados").restFetch, ler = criarLeitor(), agora = Date.now, vigia = false } = {}) {
   const inicio = agora();
@@ -267,7 +273,12 @@ async function rodar({ rest = require("./supabase_dados").restFetch, ler = criar
     const p = /^(\d{14})-\d-(\d{6})\/(\d{4})$/.exec(l.numero_controle_pncp || "");
     let link = null;
     if (p) {
-      try { link = JSON.parse(await ler(`https://pncp.gov.br/api/consulta/v1/orgaos/${p[1]}/compras/${p[3]}/${Number(p[2])}`)).linkSistemaOrigem || null; } catch { continue; }
+      try { link = JSON.parse(await ler(`https://pncp.gov.br/api/consulta/v1/orgaos/${p[1]}/compras/${p[3]}/${Number(p[2])}`)).linkSistemaOrigem || null; } catch {
+        // PNCP fora do ar (19/12: 117 voltas seguidas sem resposta ao GitHub): usa o link que o robô de coleta já gravou.
+        // Sem .catch um erro do banco derrubava a volta inteira e punha o número do edital no log público.
+        link = await linkDaColeta(rest, l.numero_controle_pncp).catch(() => null);
+        if (!link) continue;
+      }
     }
     l.link_portal = linkLegivel(link) || "";
     await marcar(rest, [l], { link_portal: l.link_portal });
@@ -418,11 +429,19 @@ if (require.main === module) {
   if (arg === "--vigia") {
     const minutos = Math.min(350, Math.max(1, Number(valor) || 350)); // job do GitHub tem 6 h; sobra para o aviso final
     const ler = criarLeitor();
+    // Sem derrubar nada: boletim e chat não dependem um do outro (roda também quando o portal do chat está fora).
+    const boletimEmDia = () => require("./boletim_pontual").garantirBoletim().catch((e) => console.error(`[boletim-pontual] ${String(e?.message || e).slice(0, 150)}`));
     tarefa = (async () => {
+      await boletimEmDia();
       let robots = null;
       try { await conferirRobots(ler); } catch (erro) { robots = erro.message; }
       if (robots) return avisarQueParou(robots, await usuariosVigiados(require("./supabase_dados").restFetch).catch(() => []));
-      return vigiar({ minutos, parar: avisarQueParou, rodada: async () => { const c = await rodar({ ler, vigia: true }); executarAvisos(); return c; } });
+      return vigiar({ minutos, parar: avisarQueParou, rodada: async () => {
+        await boletimEmDia();
+        const c = await rodar({ ler, vigia: true });
+        executarAvisos();
+        return c;
+      } });
     })();
   } else if (arg === "--parei") {
     tarefa = (async () => avisarQueParou(String(valor || "o vigia parou sem dizer o motivo").slice(0, 300),

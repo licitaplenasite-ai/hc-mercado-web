@@ -115,9 +115,12 @@ async function main() {
         await p.setViewportSize({ width: largura, height: largura === 375 ? 812 : 900 });
         for (const pagina of ['sistema', 'painel.html']) {
           await p.goto(`${SITE}/${pagina}`);
-          const sel = '#celular-btn';
+          // Tela pequena: o botão fica no menu da conta (menu-lateral.js) ou, no painel, no menu do avatar (painel-design.css).
+          const noAvatar = largura === 375 && pagina === 'painel.html';
+          if (noAvatar) await p.click('#header-user-btn');
+          else if (largura === 375) await p.click('#topo-conta-btn');
+          const sel = noAvatar ? '.menu-conta-item[data-acao=celular]' : '#celular-btn';
           await p.waitForSelector(sel, { state: 'visible', timeout: 30000 });
-          await p.waitForTimeout(1500);
           await p.screenshot({ path: path.join(PRINTS, `pwa-${largura}-3-${pagina.replace('.html', '')}-botao.png`) });
           await p.click(sel);
           await p.waitForFunction(() => !/Carregando/.test(document.querySelector('#celular-corpo')?.innerText || 'Carregando'), null, { timeout: 20000 })
@@ -133,6 +136,7 @@ async function main() {
     }
 
     await passo('desligar avisos apaga a inscrição', null, async () => {
+      await p.setViewportSize({ width: 1280, height: 900 });
       await p.click('#celular-btn');
       await p.click('#celular-corpo [role=switch]');
       await p.waitForSelector('#celular-corpo [role=switch][aria-checked=false]', { timeout: 20000 });

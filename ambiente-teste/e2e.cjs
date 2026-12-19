@@ -55,8 +55,10 @@ async function novaPagina(navegador, quem) {
   const p = await contexto.newPage();
   p.erros = [];
   p.on('pageerror', e => p.erros.push('pageerror: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') p.erros.push('console: ' + m.text().slice(0, 200)); });
-  p.on('response', r => { if (r.status() >= 400) p.erros.push(`${r.status()} ${r.request().method()} ${r.url().replace(SITE, '').slice(0, 160)}`); });
+  // Só do ambiente local: o Supabase de teste não sobe o realtime, e conta sem foto responde 400 (o site usa as iniciais).
+  const ruidoLocal = (t) => /127\.0\.0\.1:54321\/(realtime\/|storage\/v1\/object\/authenticated\/avatares\/)/.test(t);
+  p.on('console', m => { if (m.type() === 'error' && !ruidoLocal(m.text() + ' ' + m.location().url)) p.erros.push('console: ' + m.text().slice(0, 200)); });
+  p.on('response', r => { if (r.status() >= 400 && !ruidoLocal(r.url())) p.erros.push(`${r.status()} ${r.request().method()} ${r.url().replace(SITE, '').slice(0, 160)}`); });
   if (quem) await entrar(p, quem);
   return p;
 }

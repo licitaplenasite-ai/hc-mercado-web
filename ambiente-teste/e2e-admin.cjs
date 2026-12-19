@@ -204,12 +204,12 @@ async function main() {
       exigir(a.vence_em === iso(-1) && c[0].carencia_dias === 3, 'mudou sem confirmar: ' + JSON.stringify([a, c]));
       return perguntas.map(q => q.slice(0, 50)).join(' | ');
     });
-    await passo('Hoje -> "Ver robôs" e "Ver falhas"; Saúde mostra os 10 robôs e a cobertura dos estados; Boletim responde "o cliente recebeu?"', null, async () => {
+    await passo('Hoje -> "Ver robôs" e "Ver falhas"; Saúde mostra todos os robôs e a cobertura dos estados; Boletim responde "o cliente recebeu?"', null, async () => {
       await pD.click('.tabs button[data-status="visao"]');
       await pD.waitForSelector('#lista-avisos [data-ir-aba="saude"]', { timeout: 20000 });
       await pD.click('#lista-avisos [data-ir-aba="saude"]');
       await pD.waitForSelector('#conteudo-saude .robo', { timeout: 20000 });
-      exigir(await pD.locator('#conteudo-saude .robo').count() === 10, 'robôs: ' + await pD.locator('#conteudo-saude .robo').count());
+      exigir(await pD.locator('#conteudo-saude .robo').count() === require('../admin-painel.js').ROBOS.length, 'robôs: ' + await pD.locator('#conteudo-saude .robo').count());
       exigir(await pD.getAttribute('[data-robo="lembretes"]', 'data-nivel') === 'parado' && await pD.getAttribute('[data-robo="cobranca"]', 'data-nivel') === 'ok', 'níveis dos robôs');
       exigir(/estados/i.test(await pD.innerText('#saude-cobertura')), 'cobertura dos estados');
       const saude = await pD.innerText('#conteudo-saude');

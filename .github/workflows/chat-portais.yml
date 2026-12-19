@@ -46,6 +46,10 @@ jobs:
     if: inputs.compra == ''
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    # actions: write: o vigia também dispara o boletim quando a agenda do GitHub falha (scripts/boletim_pontual.js).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-node@v4

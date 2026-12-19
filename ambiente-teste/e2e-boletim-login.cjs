@@ -17,7 +17,12 @@ async function servico(metodo, caminho, corpo, extra = {}) {
   return t ? JSON.parse(t) : null;
 }
 const errosJs = (p) => p.erros.filter((e) => e.startsWith('pageerror') || e.startsWith('console'));
-const dia = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+// Dia útil de Brasília, d dias úteis atrás: o boletim é de segunda a sexta e o calendário não mostra sábado nem domingo.
+const dia = (d) => {
+  const x = new Date(Date.now() - 3 * 3600000);
+  for (let falta = d; ; x.setUTCDate(x.getUTCDate() - 1)) if (![0, 6].includes(x.getUTCDay()) && falta-- === 0) return x.toISOString().slice(0, 10);
+};
+const futuro = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
 
 async function entrarPeloFormulario(p, u) {
   await p.fill('#email', u.email); await p.fill('#senha', u.senha);
@@ -27,17 +32,17 @@ async function entrarPeloFormulario(p, u) {
 async function main() {
   const u = seed.usuarios.gestor;
   const navegador = await chromium.launch({ channel: process.env.NAVEGADOR === 'chrome' ? 'chrome' : 'msedge', headless: process.env.VER !== '1' });
-  const numeros = ['99999999000199-1-000901/2026', '99999999000199-1-000902/2026'];
+  const numeros = ['99999999000199-1-000901/2026', '99999999000199-1-000902/2026', '99999999000199-1-000903/2026'];
   try {
     await servico('POST', '/rest/v1/oportunidades_abertas?on_conflict=chave', numeros.map((n, i) => ({
       chave: n, numero_controle_pncp: n, objeto: `Aquisição fictícia de material de limpeza ${i + 1} (teste do boletim)`, uf: 'AM',
-      publicacao: dia(0), encerramento: dia(-20),
+      publicacao: dia(i < 2 ? 0 : 1), encerramento: futuro,
       dado: { numeroControlePNCP: n, objeto: `Aquisição fictícia de material de limpeza ${i + 1} (teste do boletim)`, orgao: 'Órgão Fictício de Teste', uf: 'AM',
-        municipio: 'Manaus', publicacao: dia(0), encerramento: dia(-20), modalidade: 'Pregão Eletrônico', valorEstimado: 1000 * (i + 1) },
+        municipio: 'Manaus', publicacao: dia(i < 2 ? 0 : 1), encerramento: futuro, modalidade: 'Pregão Eletrônico', valorEstimado: 1000 * (i + 1) },
     })), { Prefer: 'resolution=merge-duplicates,return=minimal' });
     await servico('POST', '/rest/v1/boletim_edicoes?on_conflict=cliente_id,edicao,filtro_id', [
-      { cliente_id: u.id, edicao: dia(0), filtro_id: 'principal', filtro_nome: 'limpeza, higiene', empresa: 'Empresa Fictícia de Teste', quantidade: 2, numeros },
-      { cliente_id: u.id, edicao: dia(1), filtro_id: 'principal', filtro_nome: 'limpeza, higiene', empresa: 'Empresa Fictícia de Teste', quantidade: 1, numeros: [numeros[0]] },
+      { cliente_id: u.id, edicao: dia(0), filtro_id: 'principal', filtro_nome: 'limpeza, higiene', empresa: 'Empresa Fictícia de Teste', quantidade: 2, numeros: numeros.slice(0, 2) },
+      { cliente_id: u.id, edicao: dia(1), filtro_id: 'principal', filtro_nome: 'limpeza, higiene', empresa: 'Empresa Fictícia de Teste', quantidade: 1, numeros: [numeros[2]] },
     ], { Prefer: 'resolution=merge-duplicates,return=minimal' });
 
     const p = await novaPagina(navegador);
@@ -57,7 +62,6 @@ async function main() {
       await entrarPeloFormulario(p, u);
       await p.waitForURL(/painel\.html/, { timeout: 30000 });
       await p.waitForSelector('#boletim.ativa', { timeout: 20000 });
-      await p.waitForFunction(() => /Edição de/.test(document.getElementById('bol-meta')?.innerText || ''), null, { timeout: 20000 });
       await p.waitForSelector('#bol-resultado .boletim-card', { timeout: 20000 });
       const cards = await p.locator('#bol-resultado .boletim-card').count();
       const meta = await p.innerText('#bol-meta');
@@ -68,20 +72,12 @@ async function main() {
     });
     await p.screenshot({ path: path.join(PRINTS, 'boletim-edicao-do-dia.png'), fullPage: true });
 
-    await passo('edições dos dias anteriores por empresa e filtro; abrir a de ontem', p, async () => {
-      const grupo = (await p.innerText('#bol-edicoes')).replace(/\s+/g, ' ');
-      exigir(/Empresa Fictícia de Teste · filtro: limpeza, higiene/.test(grupo), 'grupo empresa/filtro ausente: ' + grupo);
-      await p.click(`#bol-edicoes [data-edicao]:has-text("${dia(1).split('-').reverse().join('/')}")`);
+    await passo('calendário: clicar no dia útil anterior abre a edição daquele dia', p, async () => {
+      await p.click(`[data-dia-edicao="${dia(1)}"]`);
       await p.waitForFunction(() => document.querySelectorAll('#bol-resultado .boletim-card').length === 1, null, { timeout: 15000 });
-      return grupo.slice(0, 160);
+      return dia(1);
     });
     await p.screenshot({ path: path.join(PRINTS, 'boletim-edicao-anterior.png'), fullPage: true });
-
-    await passo('"Voltar ao boletim de hoje" sai do modo edição', p, async () => {
-      await p.click('#bol-edicao-hoje');
-      await p.waitForFunction(() => !/Edição de/.test(document.getElementById('bol-meta')?.innerText || ''), null, { timeout: 20000 });
-      return (await p.innerText('#bol-meta')).slice(0, 120);
-    });
 
     await passo('?volta=//evil.com não redireciona para fora (e demais destinos ruins)', null, async () => {
       const p2 = await novaPagina(navegador);

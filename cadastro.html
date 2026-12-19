@@ -480,11 +480,13 @@
     });
   })();
 
+  // Só segmentos que geram boletim (SEGMENTO_PARA_PALAVRAS_CHAVE, scripts/boletim_editais.py): "ESPECIALIZADOS" não tem
+  // palavra de busca e quem marcava só ele nunca recebia e-mail. Continua no admin para cadastros antigos.
   const SEGMENTOS_CADASTRO = [
     "AGROPECUÁRIO", "ALIMENTAÇÃO", "ARMAZENAGEM", "ASSESSORIAS", "CARTÕES", "COMBUSTÍVEIS",
     "COMUNICAÇÃO/IDENTIFICAÇÃO VISUAL", "CONCESSÕES/EXPLORAÇÃO/IMÓVEL", "CONFECÇÕES/DECORAÇÃO",
     "DIDÁTICO", "ELETRO ELETRÔNICOS/ÓTICA", "EMBALAGENS E LACRES", "ENGENHARIA - Materiais",
-    "ENGENHARIA - Serviços", "EQUIPAMENTOS/FERRAMENTAS", "ESCRITÓRIO E GRÁFICA", "ESPECIALIZADOS",
+    "ENGENHARIA - Serviços", "EQUIPAMENTOS/FERRAMENTAS", "ESCRITÓRIO E GRÁFICA",
     "ESPORTIVOS/MUSICAIS", "EVENTOS", "FERROVIÁRIOS", "FUNERÁRIA", "HOSPEDAGEM",
     "INFANTIL/PLAYGROUND", "INFORMÁTICA", "INSTALAÇÕES", "LEILÕES", "MOBILIÁRIOS", "PASSAGENS",
     "PETROBRAS", "PRESTAÇÃO DE SERVIÇOS - Mão de Obra", "PRODUTOS DE LIMPEZA", "PUBLICIDADE",
@@ -605,6 +607,14 @@
 
     if (segmento.length === 0) {
       mostrarAviso("Selecione o segmento de atuação da sua empresa em \"Atividades de interesse\".", "erro");
+      btn.disabled = false;
+      btn.textContent = "Criar cadastro";
+      return;
+    }
+
+    // Sem estado o boletim não tem onde buscar e o robô pula a conta: o cliente nunca recebia e-mail.
+    if (estados_interesse.length === 0) {
+      mostrarAviso("Selecione pelo menos um estado de interesse para receber o boletim.", "erro");
       btn.disabled = false;
       btn.textContent = "Criar cadastro";
       return;
