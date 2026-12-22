@@ -2731,8 +2731,11 @@
   // DOMContentLoaded: aviso-chat.js (defer) já carregou, e a tela marca como lida junto com a faixa do topo.
   document.addEventListener("DOMContentLoaded", () => {
     if (!window.LicitaChatCentral || !window.__sbClient) return;
-    let chatCentral = null;
+    let chatCentral = null, ultimaContagem = 0;
     const contarChat = async () => {
+      // 1ª abertura do Dashboard dispara a carga preguiçosa e o clique no mesmo instante: conta uma vez só.
+      if (Date.now() - ultimaContagem < 2000) return;
+      ultimaContagem = Date.now();
       const n = await LicitaChatCentral.contar(window.__sbClient).catch(() => null);
       const card = document.getElementById("dash-card-chat");
       document.getElementById("dash-num-chat").textContent = n == null ? "\u2013" : String(n);
@@ -2747,6 +2750,11 @@
       chatCentral?.vigiar(b.dataset.alvo === "chat-pregoeiro");
       if (b.dataset.alvo === "dashboard") void contarChat();
     }));
+    // Troca de empresa no topo: o chat e o cartão passam a mostrar só a empresa nova.
+    window.addEventListener("lp:empresa-ativa", () => {
+      void chatCentral?.recarregar();
+      if (document.getElementById("dashboard").classList.contains("ativa")) { ultimaContagem = 0; void contarChat(); }
+    });
   });
 
   // "Ver detalhes do edital" fica fechado na tela; na impressão/PDF os detalhes saem completos.

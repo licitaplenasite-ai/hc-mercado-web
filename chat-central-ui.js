@@ -12,9 +12,11 @@
   'use strict';
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const SEM_ITEM = 'Mensagens gerais';
+  const JANELA_MS = 12 * 60 * 60 * 1000; // mesma janela da faixa do topo (aviso-chat.js JANELA_MS; teste confere)
   const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const textoDoResumo = (r) => { const m = /:\s"([\s\S]*)"$/.exec(r || ''); return m ? m[1] : String(r || ''); };
   const ms = (v) => Date.parse(v || '') || 0;
+  const semBanco = (e) => Boolean(e) && ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(e.code);
 
   // ---------- regras (puras, testadas em chat-central-ui.test.js) ----------
 
@@ -74,10 +76,14 @@
 
   // Não lida = mensagem que avisa (alerta), ainda não marcada pela faixa nem por aqui. lidas: Set de ids/chaves da faixa;
   // lidoAte: "Marcar todas como lidas" da faixa (ISO); cortes: { processoId: ISO } do "Marcar como lidas" desta tela.
-  function naoLida(m, { lidas = new Set(), lidoAte = '', cortes = {} } = {}) {
+  // Com agora (ms): só conta o que chegou na janela da faixa (12 h) ou depois de ligar o vigia (desde: { processoId: ISO
+  // de chat_vigiar_desde }). Histórico antigo aparece na tela, mas não infla o contador.
+  function naoLida(m, { lidas = new Set(), lidoAte = '', cortes = {}, agora = null, desde = {} } = {}) {
     if (!m.alerta || lidas.has(m.id) || lidas.has(m.chave)) return false;
+    const det = ms(m.detectado);
+    if (agora != null && det < agora - JANELA_MS && !(ms(desde[m.processoId]) && det >= ms(desde[m.processoId]))) return false;
     const corte = Math.max(ms(lidoAte), ms(cortes[m.processoId]));
-    return !corte || ms(m.detectado) > corte;
+    return !corte || det > corte;
   }
   function contarNaoLidas(lista, estado) {
     const porPregao = {};
@@ -127,7 +133,29 @@
 
   const nomeDoPregao = (p) => [p.orgao, p.numero].filter(Boolean).join(' / ') || String(p.objeto || '').slice(0, 80) || 'Pregão acompanhado';
 
-  const api = { grupoDe, paraMensagem, mensagens, agrupar, naoLida, contarNaoLidas, marcarPregao, pedacosComCnpj, linkSeguro, linkDaSala, cobertura, nomeDoPregao, SEM_ITEM };
+  // Tudo o que a tela e o cartão precisam. { erro } quando o banco ainda não tem o vigia (SQL de 03/12 não rodado).
+  // Sem empresa ativa válida não lê nada: misturar pregões de CNPJs diferentes confunde quem responde por qual empresa.
+  async function carregar(sb, ativa) {
+    if (!UUID.test(ativa || '')) return { semEmpresa: true };
+    const pr = await sb.from('operacao_processos').select('id,empresa_id,numero,orgao,objeto,sistema,url_origem,data_sessao,chat_vigiar,chat_vigiar_desde')
+      .eq('chat_vigiar', true).eq('empresa_id', ativa).order('data_sessao', { ascending: false, nullsFirst: false }).limit(100);
+    if (pr.error) return { erro: semBanco(pr.error) ? 'O vigia do chat ainda não foi ligado no banco desta conta. Fale com o suporte.' : 'Não foi possível ler os pregões vigiados agora.' };
+    const processos = pr.data || [];
+    const ids = processos.map((p) => p.id);
+    if (!ids.length) return { processos, monitores: {}, lista: [], empresa: null };
+    const [mu, mo, em] = await Promise.all([
+      sb.from('operacao_monitor_mudancas').select('id,processo_id,empresa_id,tipo,alerta,resumo,detalhe,ocorrido_em,detectado_em')
+        .in('processo_id', ids).eq('tipo', 'chat').order('detectado_em', { ascending: false }).limit(1000),
+      sb.from('operacao_monitor_processos').select('processo_id,id_compra,link_portal,encerramento_propostas').in('processo_id', ids),
+      sb.from('operacao_empresas').select('cnpj,razao_social').eq('id', ativa).maybeSingle(),
+    ]);
+    if (mu.error) return { erro: semBanco(mu.error) ? 'O monitor do chat ainda não foi ligado no banco desta conta.' : 'Não foi possível ler as mensagens agora.' };
+    const monitores = {};
+    for (const m of mo.error ? [] : mo.data || []) monitores[m.processo_id] = m;
+    return { processos, monitores, lista: mensagens(mu.data), empresa: em.error ? null : em.data };
+  }
+
+  const api = { carregar, JANELA_MS, grupoDe, paraMensagem, mensagens, agrupar, naoLida, contarNaoLidas, marcarPregao, pedacosComCnpj, linkSeguro, linkDaSala, cobertura, nomeDoPregao, SEM_ITEM };
   raiz.LicitaChatCentral = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.head) return;
@@ -138,43 +166,21 @@
   const guardado = (k) => { if (memoria.has(k)) return memoria.get(k); try { return localStorage.getItem(k); } catch { return null; } };
   const guardar = (k, v) => { try { localStorage.setItem(k, v); memoria.delete(k); } catch { memoria.set(k, v); } };
   const json = (k, padrao) => { try { return JSON.parse(guardado(k) || 'null') ?? padrao; } catch { return padrao; } };
-  const semBanco = (e) => Boolean(e) && ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(e.code);
 
   async function usuarioId(sb) {
     try { return (await sb.auth.getSession())?.data?.session?.user?.id || ''; } catch { return ''; }
   }
-  function estadoLeitura(uid) {
-    return { lidas: new Set(json(`lp-aviso-chat-lidas:${uid}`, [])), lidoAte: guardado(`lp-aviso-chat-lidas:${uid}:ate`) || '', cortes: json(`lp-chat-central-lido-ate:${uid}`, {}) };
+  function estadoLeitura(uid, processos = []) {
+    return { lidas: new Set(json(`lp-aviso-chat-lidas:${uid}`, [])), lidoAte: guardado(`lp-aviso-chat-lidas:${uid}:ate`) || '', cortes: json(`lp-chat-central-lido-ate:${uid}`, {}),
+      agora: Date.now(), desde: Object.fromEntries(processos.map((p) => [p.id, p.chat_vigiar_desde])) };
   }
-
-  // Tudo o que a tela e o cartão precisam. { erro } quando o banco ainda não tem o vigia (SQL de 03/12 não rodado).
-  async function carregar(sb) {
-    let ativa = '';
-    try { ativa = localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { /* sem armazenamento */ }
-    let q = sb.from('operacao_processos').select('id,empresa_id,numero,orgao,objeto,sistema,url_origem,data_sessao,chat_vigiar').eq('chat_vigiar', true);
-    if (UUID.test(ativa)) q = q.eq('empresa_id', ativa);
-    const pr = await q.order('data_sessao', { ascending: false, nullsFirst: false }).limit(100);
-    if (pr.error) return { erro: semBanco(pr.error) ? 'O vigia do chat ainda não foi ligado no banco desta conta. Fale com o suporte.' : 'Não foi possível ler os pregões vigiados agora.' };
-    const processos = pr.data || [];
-    const ids = processos.map((p) => p.id);
-    if (!ids.length) return { processos, monitores: {}, lista: [], empresa: null };
-    const [mu, mo, em] = await Promise.all([
-      sb.from('operacao_monitor_mudancas').select('id,processo_id,empresa_id,tipo,alerta,resumo,detalhe,ocorrido_em,detectado_em')
-        .in('processo_id', ids).eq('tipo', 'chat').order('detectado_em', { ascending: false }).limit(1000),
-      sb.from('operacao_monitor_processos').select('processo_id,id_compra,link_portal,encerramento_propostas').in('processo_id', ids),
-      UUID.test(ativa) ? sb.from('operacao_empresas').select('cnpj,razao_social').eq('id', ativa).maybeSingle() : Promise.resolve({ data: null }),
-    ]);
-    if (mu.error) return { erro: semBanco(mu.error) ? 'O monitor do chat ainda não foi ligado no banco desta conta.' : 'Não foi possível ler as mensagens agora.' };
-    const monitores = {};
-    for (const m of mo.error ? [] : mo.data || []) monitores[m.processo_id] = m;
-    return { processos, monitores, lista: mensagens(mu.data), empresa: em.error ? null : em.data };
-  }
+  const empresaAtiva = () => { try { return localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { return ''; } };
 
   // C2: número do cartão "Novas mensagens do chat" do Dashboard. null = não deu para ler.
   async function contar(sb) {
     const uid = await usuarioId(sb);
-    const d = await carregar(sb).catch(() => ({ erro: true }));
-    return d.erro || !uid ? null : contarNaoLidas(d.lista, estadoLeitura(uid)).total;
+    const d = await carregar(sb, empresaAtiva()).catch(() => ({ erro: true }));
+    return d.erro || d.semEmpresa || !uid ? null : contarNaoLidas(d.lista, estadoLeitura(uid, d.processos)).total;
   }
 
   // ---------- tela ----------
@@ -240,7 +246,9 @@ button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
       guardar(`lp-chat-central-lido-ate:${uid}`, JSON.stringify(marcarPregao(json(`lp-chat-central-lido-ate:${uid}`, {}), escolhido, lista, Date.now())));
       // As mesmas mensagens saem da faixa do topo (aviso-chat.js), nesta aba e nas outras.
       const A = raiz.LicitaAvisoChat;
-      if (A?.marcarLidas) guardar(`lp-aviso-chat-lidas:${uid}`, JSON.stringify(A.marcarLidas([...estadoLeitura(uid).lidas], lista.filter((m) => m.alerta))));
+      // Na lista da faixa (máx. 400) só o que ela ainda mostra (janela de 12 h); o resto fica no corte por pregão acima.
+      const naJanela = lista.filter((m) => m.alerta && ms(m.detectado) >= Date.now() - JANELA_MS);
+      if (A?.marcarLidas && naJanela.length) guardar(`lp-aviso-chat-lidas:${uid}`, JSON.stringify(A.marcarLidas([...estadoLeitura(uid).lidas], naJanela)));
       A?.relerLidas?.();
       desenhar();
       raiz.dispatchEvent?.(new raiz.CustomEvent('lp-chat-central-lidas'));
@@ -287,12 +295,13 @@ button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
     // Tudo por textContent: o texto vem do portal do órgão.
     function desenhar() {
       if (!dados) { alvo.replaceChildren(criar('p', { className: 'lpcc-vazio', textContent: 'Carregando os pregões vigiados…' })); return; }
+      if (dados.semEmpresa) { alvo.replaceChildren(criar('div', { className: 'lpcc-conversa lpcc-vazio', role: 'status', textContent: 'Escolha a empresa no topo do painel para ver o chat dos pregões dela.' })); return; }
       if (dados.erro) { alvo.replaceChildren(criar('div', { className: 'lpcc-conversa lpcc-vazio', role: 'status', textContent: dados.erro })); return; }
       if (!dados.processos.length) {
         alvo.replaceChildren(criar('div', { className: 'lpcc-conversa' }, [criar('p', { className: 'lpcc-vazio', textContent: 'Nenhum pregão vigiado nesta empresa. No Boletim, no Encontrar Licitações ou no processo, clique em "🔔 Vigiar chat" e as mensagens do pregoeiro passam a aparecer aqui.' })]));
         return;
       }
-      const estado = estadoLeitura(uid);
+      const estado = estadoLeitura(uid, dados.processos);
       const { porPregao } = contarNaoLidas(dados.lista, estado);
       // Abre no pregão com mais não lidas (ou o primeiro) e mantém a escolha nas releituras.
       if (!dados.processos.some((p) => p.id === escolhido)) {
@@ -316,20 +325,22 @@ button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
 
     async function recarregar() {
       uid = uid || await usuarioId(sb);
-      try { dados = await carregar(sb); } catch { dados = dados && !dados.erro ? dados : { erro: 'Sem conexão agora. Tente de novo em instantes.' }; }
+      try { dados = await carregar(sb, empresaAtiva()); } catch { dados = { erro: 'Sem conexão agora. Tente de novo em instantes.' }; } // nunca sobra a lista de outra empresa
       desenhar();
     }
     // Releitura a cada 60 s só com a seção aberta e a aba visível (a faixa do topo já avisa na hora pelo Realtime).
+    // Ao voltar para a tela relê na hora; chamado de novo com a tela já aberta, não repete a leitura.
     function vigiar(ativa) {
+      if (ativa && relogio) return;
       clearInterval(relogio); relogio = null;
-      if (ativa) relogio = setInterval(() => { if (document.visibilityState !== 'hidden') void recarregar(); }, 60000);
+      if (!ativa) return;
+      void recarregar();
+      relogio = setInterval(() => { if (document.visibilityState !== 'hidden') void recarregar(); }, 60000);
     }
     desenhar();
-    void recarregar();
     return { recarregar, vigiar };
   }
 
-  api.carregar = carregar;
   api.contar = contar;
   api.montar = montar;
 })(typeof window !== 'undefined' ? window : globalThis);

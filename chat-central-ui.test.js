@@ -90,3 +90,40 @@ test('cobertura: mesma regra do dossiê (nuvem ou precisa da extensão)', () => 
   assert.equal(ext.rotulo, 'Precisa da extensão');
   assert.match(ext.dica, /^bllcompras\.com: .*extensão/);
 });
+
+test('contador só conta a janela da faixa (12 h) ou o que chegou depois de ligar o vigia; a tela lista o histórico', () => {
+  const agora = Date.parse('2026-12-22T20:00:00Z');
+  const lista = C.mensagens([
+    linha('velha', { resumo: 'x: "velha"', detectado_em: '2026-12-01T10:00:00Z', ocorrido_em: '2026-12-01T10:00:00Z' }),
+    linha('depois', { resumo: 'x: "depois do vigia"', detectado_em: '2026-12-20T10:00:00Z', ocorrido_em: '2026-12-20T10:00:00Z' }),
+    linha('recente', { resumo: 'x: "recente"', detectado_em: '2026-12-22T19:00:00Z', ocorrido_em: '2026-12-22T19:00:00Z' }),
+  ]);
+  assert.equal(lista.length, 3, 'a tela mostra tudo');
+  assert.equal(C.contarNaoLidas(lista, { agora }).total, 1, 'sem vigia: só a janela');
+  assert.equal(C.contarNaoLidas(lista, { agora, desde: { [P1]: '2026-12-15T00:00:00Z' } }).total, 2, 'depois de ligar o vigia conta');
+  assert.equal(C.contarNaoLidas(lista, { agora, desde: { [P1]: null } }).total, 1);
+  assert.equal(C.JANELA_MS, require('./aviso-chat.js').JANELA_MS, 'mesma janela da faixa');
+});
+
+test('carregar: sem empresa ativa válida não lê nada (não mistura CNPJs); com empresa filtra por ela', async () => {
+  const semLer = { from: () => { throw new Error('não devia ler'); } };
+  assert.deepEqual(await C.carregar(semLer, ''), { semEmpresa: true });
+  assert.deepEqual(await C.carregar(semLer, null), { semEmpresa: true });
+  assert.deepEqual(await C.carregar(semLer, 'todas'), { semEmpresa: true });
+  const filtros = [];
+  const q = (dados) => { const o = { select: () => o, in: () => o, order: () => o, eq: (c, v) => { filtros.push([c, v]); return o; },
+    limit: async () => ({ data: dados }), maybeSingle: async () => ({ data: null }), then: (f) => Promise.resolve({ data: [] }).then(f) }; return o; };
+  const sb = { from: (t) => q(t === 'operacao_processos' ? [{ id: P2, empresa_id: P1, chat_vigiar: true }] : [linha('m', { processo_id: P2 })]) };
+  const d = await C.carregar(sb, P1);
+  assert.ok(filtros.some(([c, v]) => c === 'empresa_id' && v === P1), 'filtra pela empresa ativa');
+  assert.equal(d.processos.length, 1);
+  assert.equal(d.lista.length, 1);
+});
+
+test('linkSeguro: recusa esquemas perigosos e disfarçados, aceita http(s) em qualquer caixa', () => {
+  for (const v of ['JavaScript:alert(1)', ' javascript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,<b>x</b>', 'vbscript:msgbox(1)', '//host.com/x', '', null]) {
+    assert.equal(C.linkSeguro(v), '', String(v));
+  }
+  assert.equal(C.linkSeguro('HTTPS://Compras.gov.br/sala'), 'https://compras.gov.br/sala');
+  assert.equal(C.linkSeguro('  https://x.gov.br  '), 'https://x.gov.br/');
+});

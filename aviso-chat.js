@@ -94,7 +94,7 @@
     return new Date(Math.max(agoraMs, ...avisos.map((a) => Date.parse(a.detectado) || 0))).toISOString();
   }
 
-  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS };
+  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS, JANELA_MS };
   if (typeof module === "object" && module.exports) module.exports = api;
   global.LicitaAvisoChat = api;
   if (typeof document === "undefined" || !document.head) return;
