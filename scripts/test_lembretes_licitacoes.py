@@ -174,6 +174,14 @@ def test_vigia_parou_avisa_quem_cadastrou_e_a_equipe():
     assert all("Parei de vigiar" in e[1] and "acabou o tempo" in e[2] and "NÃO chegam" in e[2] for e in enviados)
 
 
+def test_alerta_da_auditoria_vai_so_ao_dono():
+    enviados = []
+    with patch.object(lic, "enviar_mensagem", lambda email, nome, assunto, texto, h: enviados.append((email, assunto, texto, h))):
+        lic.avisar_auditoria_robos("Busca de editais: falhando <b>", agora=AGORA)
+    assert [e[0] for e in enviados] == [lic.RESPONDER_PARA]
+    assert "Robô vermelho" in enviados[0][1] and "falhando" in enviados[0][2] and "<b>" not in enviados[0][3]
+
+
 def test_email_do_chat_usa_o_escolhido_e_cai_no_da_conta():
     with patch.object(lic, "_requisicao_supabase", lambda caminho: [{"email_aviso_chat": " alertas@empresa.com "}]):
         assert lic.email_do_chat("U1", {"email": "conta@x.com"}) == "alertas@empresa.com"

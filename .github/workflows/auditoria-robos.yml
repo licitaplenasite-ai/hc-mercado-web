@@ -1,0 +1,45 @@
+name: Auditoria dos robôs
+
+# Auditor automático (scripts/auditar_robos.js): a cada 30 min confere todos os workflows agendados e o frescor dos
+# dados no Supabase; robô falhando ou atrasado ganha UMA nova rodada (workflow_dispatch). Se a busca de editais ou o
+# boletim seguir vermelho na auditoria seguinte, manda e-mail só ao dono. Resultado em dados_robo.auditoria_robos.
+# Arquivo separado de propósito: não cai junto com nenhum robô que ele vigia.
+# Repositório público: o log só tem nomes de workflow, contagens e status HTTP.
+concurrency:
+  group: auditoria-robos
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch: {}
+
+# actions: write para o GITHUB_TOKEN listar as rodadas e disparar o workflow_dispatch dos robôs.
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  auditar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # O e-mail ao dono sai pelo scripts/lembretes_licitacoes.py (só biblioteca padrão).
+      - name: Configurar Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      # Sem npm ci: o auditor só usa módulos do Node.
+      - name: Auditar robôs
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/auditar_robos.js

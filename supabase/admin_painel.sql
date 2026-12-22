@@ -106,7 +106,7 @@ grant execute on function public.robo_registrar_sucesso(text) to service_role;
 -- 'interesse') sem dossiê há mais de 1 h. fila_dossies não tem policy (só service_role): o admin vê só a contagem.
 create or replace function public.admin_saude_robos() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare v_meta jsonb; v jsonb; v_alarme jsonb; v_fila jsonb; v_pre jsonb; v_extras jsonb;
+declare v_meta jsonb; v jsonb; v_alarme jsonb; v_fila jsonb; v_pre jsonb; v_extras jsonb; v_aud jsonb;
 begin
   if not public.admin_planos_autorizado() then raise exception 'Saúde do sistema exige o proprietário com 2 fatores' using errcode = '42501'; end if;
   select dado into v_meta from public.dados_robo where chave = 'oportunidades_meta';
@@ -115,6 +115,8 @@ begin
   select dado into v_pre from public.dados_robo where chave = 'pre_consulta_status';
   -- Fontes fora do PNCP (scripts/coletar_fontes_extras.js): situação de cada portal na última rodada.
   select dado into v_extras from public.dados_robo where chave = 'fontes_extras_status';
+  -- 22/12: auditoria automática dos workflows (scripts/auditar_robos.js, a cada 30 min).
+  select dado into v_aud from public.dados_robo where chave = 'auditoria_robos';
   -- execute: a função continua valendo num banco em que fila_dossies.sql ainda não foi aplicado.
   if to_regclass('public.fila_dossies') is not null then
     execute $q$select jsonb_build_object('esperando', count(*), 'mais_antigo', min(pedido_em))
@@ -143,7 +145,8 @@ begin
     'coleta_alarme', v_alarme,
     'dossies_interesse_atrasados', v_fila,
     'pre_consulta', v_pre,
-    'fontes_extras', v_extras);
+    'fontes_extras', v_extras,
+    'auditoria', v_aud);
 end $$;
 revoke all on function public.admin_saude_robos() from public, anon;
 grant execute on function public.admin_saude_robos() to authenticated;

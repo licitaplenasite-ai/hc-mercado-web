@@ -8,6 +8,7 @@
 # um e-mail por processo para quem cadastrou o processo, com a mesma reserva antes de enviar.
 # Modo vigia: LEMBRETES_SO_MUDANCAS=1 so manda o e-mail das mudancas/chat; VIGIA_PAREI_MOTIVO (+ VIGIA_PAREI_USUARIOS,
 # uuids separados por virgula) so avisa que o vigia do chat parou (scripts/chat_portais.js).
+# Modo auditoria: AUDITORIA_ROBOS_ALERTA so manda ao dono (RESPONDER_PARA) o alerta de robo vermelho (scripts/auditar_robos.js).
 # Local/teste: LEMBRETES_SO_REGISTRAR=1 nao envia nem marca nada, so registra no log;
 # SUPABASE_URL aponta para o banco de teste (o padrao e producao).
 import os
@@ -523,7 +524,26 @@ def avisar_vigia_parou(motivo, usuarios, agora=None):
     return enviados
 
 
+def avisar_auditoria_robos(alerta, agora=None):
+    # Só o dono (RESPONDER_PARA): robô de editais ou boletim vermelho em 2 auditorias seguidas.
+    agora = agora or datetime.now(timezone.utc)
+    quando = agora.astimezone(BRASILIA).strftime("%d/%m/%Y às %H:%M")
+    texto = ("Auditoria dos robôs em " + quando + " (Brasília).\n" + alerta + "\n\n"
+             "O auditor já tentou rodar de novo e o problema continua. Veja em GitHub > Actions.\n")
+    corpo = (email_paragrafo("Auditoria dos robôs em <strong>" + quando + "</strong> (Brasília).")
+             + email_destaque(html.escape(alerta))
+             + email_paragrafo("O auditor já tentou rodar de novo e o problema continua. Veja em GitHub &gt; Actions."))
+    html_corpo = moldura_email("Auditoria dos robôs", "Robô vermelho", corpo,
+                               "Você recebe este aviso porque é o dono do LicitaPlena.")
+    enviar_mensagem(RESPONDER_PARA, "Dono LicitaPlena", "\u26A0\uFE0F Robô vermelho no LicitaPlena", texto, html_corpo)
+    log("Alerta da auditoria dos robôs enviado ao dono.")
+
+
 def main():
+    alerta_auditoria = os.environ.get("AUDITORIA_ROBOS_ALERTA")
+    if alerta_auditoria:
+        avisar_auditoria_robos(alerta_auditoria[:600])
+        return
     motivo_parada = os.environ.get("VIGIA_PAREI_MOTIVO")
     if motivo_parada:
         usuarios = [u for u in os.environ.get("VIGIA_PAREI_USUARIOS", "").split(",") if re.fullmatch(r"[0-9a-fA-F-]{36}", u)]

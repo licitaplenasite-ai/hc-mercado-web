@@ -85,3 +85,12 @@ test('resumoFontesExtras: portais que responderam, editais abertos e quem falhou
   assert.equal(resumoFontesExtras({ em: '2026-11-25T10:00:00Z', fontes: { aadc: { ok: true, abertas: 3 }, bll: { ok: false, erro: 'x' } } }, agora),
     'Editais fora do PNCP: última rodada há 2 horas, 1 de 2 portais responderam, 3 edital(is) aberto(s). Sem resposta: bll.');
 });
+
+test('resumoAuditoria: robôs em dia e os com problema', () => {
+  const { resumoAuditoria } = require('./admin-painel');
+  const agora = Date.parse('2026-12-22T15:00:00Z');
+  assert.match(resumoAuditoria(null, agora), /ainda sem registro/);
+  const t = resumoAuditoria({ em: '2026-12-22T14:40:00Z', workflows: [{ arquivo: 'a.yml', estado: 'ok' }, { arquivo: 'b.yml', estado: 'falhando', redisparo: 'disparado' }] }, agora);
+  assert.match(t, /1 de 2 robôs em dia/);
+  assert.match(t, /b\.yml \(falhando, rodando de novo\)/);
+});

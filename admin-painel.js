@@ -112,7 +112,16 @@
       + (falhas.length ? ` Sem resposta: ${falhas.join(', ')}.` : '');
   }
 
-  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras };
+  // Auditoria automática (dados_robo.auditoria_robos, gravado por scripts/auditar_robos.js a cada 30 min).
+  function resumoAuditoria(s, agora) {
+    const ws = s && Array.isArray(s.workflows) ? s.workflows : [];
+    if (!s || !s.em || !ws.length) return 'Auditoria automática: ainda sem registro.';
+    const ruins = ws.filter((w) => w && w.estado !== 'ok');
+    return `Auditoria automática ${haQuanto(s.em, agora)}: ${ws.length - ruins.length} de ${ws.length} robôs em dia.`
+      + (ruins.length ? ` Com problema: ${ruins.map((w) => `${w.arquivo} (${w.estado}${w.redisparo === 'disparado' ? ', rodando de novo' : ''})`).join(', ')}.` : '');
+  }
+
+  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, resumoAuditoria };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AdminPainel = api;
 })();

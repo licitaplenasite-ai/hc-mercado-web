@@ -490,6 +490,7 @@
         <p id="saude-cobertura"></p>
         <p id="saude-precos"></p>
         <p id="saude-fontes-extras"></p>
+        <p id="saude-auditoria"></p>
         <div class="robos" id="conteudo-saude"><div class="carregando">Carregando...</div></div>
       </div>
       <div class="cartao-lista" style="padding:20px 24px;margin-top:20px;">
@@ -1560,6 +1561,7 @@
     // 25/11: status do robô da Pesquisa de Preços (última rodada, cobertura, 429, próxima).
     document.getElementById("saude-precos").textContent = AdminPainel.resumoPreConsulta(data.pre_consulta, agora);
     document.getElementById("saude-fontes-extras").textContent = AdminPainel.resumoFontesExtras(data.fontes_extras, agora);
+    document.getElementById("saude-auditoria").textContent = AdminPainel.resumoAuditoria(data.auditoria, agora);
     document.getElementById("saude-alarmes").innerHTML = AdminPainel.alarmesSaude(data, agora)
       .map((t) => `<p class="alarme-saude">${escapeHtml(t)}</p>`).join("");
     alvo.innerHTML = AdminPainel.ROBOS.map((r) => {
