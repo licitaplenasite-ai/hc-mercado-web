@@ -52,6 +52,7 @@
 <script src="portal-origem.js"></script>
 <script src="busca-extra.js"></script>
 <script src="vigiar-chat-ui.js"></script>
+<script src="chat-central-ui.js"></script>
 <script src="baixa-concorrencia.js"></script>
 <script src="mercado-pesquisa.js"></script>
 <script src="busca-extra-ui.js" defer></script>
@@ -1457,6 +1458,9 @@
   .dash-card-ico { font-size: 20px; margin-bottom: 6px; }
   .dash-card-num { font-size: 26px; font-weight: 700; color: var(--texto); line-height: 1.2; }
   .dash-card-label { font-size: 12px; color: var(--texto-fraco); margin-top: 4px; }
+  .dash-card-chat { display: block; text-decoration: none; color: inherit; transition: border-color .15s ease; }
+  .dash-card-chat:hover, .dash-card-chat:focus-visible { border-color: #22D3EE; outline: none; }
+  .dash-card-chat.tem-novas .dash-card-num { color: #22D3EE; }
   .dash-painel { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 18px; box-shadow: var(--sombra); }
   .dash-painel-titulo { font-size: 15px; font-weight: 700; color: var(--texto); margin-bottom: 14px; }
   .dash-grafico-linha { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 18px; box-shadow: var(--sombra); margin-bottom: 20px; }
@@ -1661,6 +1665,7 @@
   <button class="ativo" data-alvo="dashboard" title="Dashboard"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-squares-four'></use></svg></span><span class="nav-label">Dashboard</span></button>
   <button data-alvo="boletim" title="Boletim"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg></span><span class="nav-label">Boletim</span></button>
   <button data-alvo="oportunidades" title="Encontrar Licitações"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg></span><span class="nav-label">Encontrar Licitações</span></button>
+  <button data-alvo="chat-pregoeiro" title="Chat do pregoeiro"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-chat-circle'></use></svg></span><span class="nav-label">Chat do pregoeiro</span></button>
   <button data-alvo="diagnostico" title="Inteligência de Mercado"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-chart-bar'></use></svg></span><span class="nav-label">Inteligência de Mercado</span></button>
   <a href="prospeccao.html" title="Prospecção"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-target'></use></svg></span><span class="nav-label">Prospecção</span></a>
   <button data-alvo="empresa" title="Analisar concorrente"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-buildings'></use></svg></span><span class="nav-label">Analisar concorrente</span></button>
@@ -1787,6 +1792,12 @@
         <div class="dash-card-num" id="dash-num-kanban">&ndash;</div>
         <div class="dash-card-label">Licita&ccedil;&otilde;es no seu Funil</div>
       </div>
+      <!-- C2: atalho para o Chat do pregoeiro (contagem em chat-central-ui.js, mesma regra de "lida" da faixa do topo) -->
+      <a class="dash-card dash-card-chat" href="#chat-pregoeiro" id="dash-card-chat">
+        <div class="dash-card-ico"><svg class='icone-ph'><use href='#ph-chat-circle'></use></svg></div>
+        <div class="dash-card-num" id="dash-num-chat">&ndash;</div>
+        <div class="dash-card-label">Novas mensagens do chat &middot; <span style="color:#22D3EE;">Abrir chat</span></div>
+      </a>
     </div>
 
     <!-- CRM fase 2: previsão de faturamento e "Por que eu perco?" (crm-relatorios-ui.js, supabase/funil_previsao.sql) -->
@@ -2131,6 +2142,13 @@
     <div class="dg-topo-acoes"><span></span><div class="dg-topo-botoes"><button type="button" class="btn-imprimir btn-baixar-planilha" data-planilha-de="op-resultado" data-planilha-nome="licitacoes" title="Baixar esta lista em planilha do Excel (.xlsx)"><svg class='icone-ph' aria-hidden="true"><use href='#ph-download-simple'></use></svg> Baixar planilha</button><button class="btn-imprimir btn-imprimir-generico" title="Gerar PDF/impressão desta tela"><svg class='icone-ph'><use href='#ph-printer'></use></svg> Imprimir / Gerar PDF</button></div></div>
     <div id="op-resultado"></div>
     </div>
+  </section>
+
+  <!-- C1 (estudo 21/12): pregões vigiados e mensagens do pregoeiro num lugar só (chat-central-ui.js). Só leitura. -->
+  <section id="chat-pregoeiro">
+    <h2 style="margin-top:0;margin-bottom:4px;">Chat do pregoeiro</h2>
+    <p style="margin:0 0 16px;color:var(--texto-fraco);font-size:14px;">Mensagens do pregoeiro nos pregões que voc&ecirc; vigia, separadas por item ou lote. O LicitaPlena s&oacute; l&ecirc; o chat: a resposta ao pregoeiro &eacute; sempre feita por voc&ecirc;, no portal.</p>
+    <div id="chat-central"></div>
   </section>
 
   <section id="diagnostico" data-recurso="mercado">
@@ -2708,6 +2726,28 @@
   // "Ver resumo completo" da Plena (chat-ia-ui.js, carregado com defer) abre o mesmo modal do Resumo do edital.
   document.addEventListener("DOMContentLoaded", () => { if (window.LicitaPlenaChatIa) window.LicitaPlenaChatIa.abrirResumo = abrirModalIA; });
   window.addEventListener("hashchange", abrirSecaoDoHash);
+
+  // C1 e C2 (estudo 21/12): tela "Chat do pregoeiro" e cartão "Novas mensagens do chat" (chat-central-ui.js).
+  // DOMContentLoaded: aviso-chat.js (defer) já carregou, e a tela marca como lida junto com a faixa do topo.
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!window.LicitaChatCentral || !window.__sbClient) return;
+    let chatCentral = null;
+    const contarChat = async () => {
+      const n = await LicitaChatCentral.contar(window.__sbClient).catch(() => null);
+      const card = document.getElementById("dash-card-chat");
+      document.getElementById("dash-num-chat").textContent = n == null ? "\u2013" : String(n);
+      card.classList.toggle("tem-novas", n > 0);
+    };
+    window.__quandoAbrirSecao(["chat-pregoeiro"], () => {
+      chatCentral = LicitaChatCentral.montar({ sb: window.__sbClient, alvo: document.getElementById("chat-central") });
+      chatCentral.vigiar(document.getElementById("chat-pregoeiro").classList.contains("ativa"));
+    });
+    window.__quandoAbrirSecao(["dashboard"], () => void contarChat());
+    botoesNav.forEach((b) => b.addEventListener("click", () => {
+      chatCentral?.vigiar(b.dataset.alvo === "chat-pregoeiro");
+      if (b.dataset.alvo === "dashboard") void contarChat();
+    }));
+  });
 
   // "Ver detalhes do edital" fica fechado na tela; na impressão/PDF os detalhes saem completos.
   window.addEventListener("beforeprint", () => {

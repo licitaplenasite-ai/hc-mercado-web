@@ -291,6 +291,8 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     ]);
   }
   api.blocoPreferencias = blocoPreferencias;
+  // A tela "Chat do pregoeiro" (chat-central-ui.js) marcou como lidas nesta mesma aba: a faixa acompanha.
+  api.relerLidas = () => { if (!chaveLidas) return; naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); };
 
   async function iniciar() {
     if (!global.supabase && !window.__sbClient) return;
