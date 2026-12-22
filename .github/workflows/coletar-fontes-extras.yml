@@ -42,7 +42,8 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           FONTES: ${{ github.event.inputs.fontes }}
           # CAIXA e Correios bloqueiam IP de fora do Brasil (30/11); rodam só de runner no Brasil (ver scripts/fontes/README.md).
-          FONTES_PULAR: "caixa_imoveis,correios"
+          # SEST SENAT: desde 19/12 responde HTTP 500 a toda rodada do GitHub e responde normal de um IP no Brasil (21/12).
+          FONTES_PULAR: "caixa_imoveis,correios,sest_senat"
           LIMITE_MINUTOS: "22"
           LIMITE_POR_FONTE_MINUTOS: "3"
           INTERVALO_MS: "1000"

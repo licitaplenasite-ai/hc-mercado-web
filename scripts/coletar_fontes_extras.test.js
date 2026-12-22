@@ -131,3 +131,12 @@ test("fonte com cota: lê no máximo MAX_DETALHES do adaptador e para no aviso d
   assert.equal(r.pdfsLidos, 2);
   assert.equal(r.linhas.length, 4, "sem detalhe fica com os dados da listagem");
 });
+
+test("queda pontual de um portal só reprova a rodada na 3ª falha seguida", () => {
+  const { contarFalha } = require("./coletar_fontes_extras");
+  assert.deepEqual(contarFalha(null, "sebrae"), { seguidas: 1, alerta: false });
+  assert.deepEqual(contarFalha({ fontes: { sebrae: { falhasSeguidas: 1 } } }, "sebrae"), { seguidas: 2, alerta: false });
+  assert.deepEqual(contarFalha({ fontes: { sebrae: { falhasSeguidas: 2 } } }, "sebrae"), { seguidas: 3, alerta: true });
+  // Rodada boa zera: a fonte que voltou não carrega falha antiga.
+  assert.deepEqual(contarFalha({ fontes: { sebrae: { falhasSeguidas: 0, ok: true } } }, "sebrae"), { seguidas: 1, alerta: false });
+});
