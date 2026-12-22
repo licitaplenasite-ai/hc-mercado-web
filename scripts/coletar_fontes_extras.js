@@ -173,11 +173,7 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
 
 // Portal que cai numa rodada (500, 403, rede) volta na seguinte: só reprova a rodada quando a MESMA fonte falha
 // FALHAS_SEGUIDAS_ALERTA rodadas seguidas (3 = cerca de um dia). Antes, uma queda pontual deixava o robô vermelho todo dia.
-const FALHAS_SEGUIDAS_ALERTA = Number(process.env.FALHAS_SEGUIDAS_ALERTA) || 3;
-function contarFalha(statusAnterior, id) {
-  const seguidas = (Number(statusAnterior?.fontes?.[id]?.falhasSeguidas) || 0) + 1;
-  return { seguidas, alerta: seguidas >= FALHAS_SEGUIDAS_ALERTA };
-}
+const { contarFalha } = require("./tolerancia_fontes");
 
 function imprimir(linhas) {
   for (const { dado } of linhas.sort((a, b) => String(b.dado.publicacao).localeCompare(String(a.dado.publicacao)))) {
@@ -207,13 +203,13 @@ async function main() {
       if (r.linhas) imprimir(r.linhas);
       // Portal que respondeu mas não trouxe nenhuma publicação na janela é sinal de estrutura mudada.
       if (r.publicadas === 0) {
-        const f = contarFalha(anterior, id);
+        const f = contarFalha(anterior?.fontes?.[id]);
         if (f.alerta) falhas += 1;
         console.log(`[${id}] AVISO: nenhuma publicação na janela (${f.seguidas}ª rodada seguida); conferir se o portal mudou.`);
         status.fontes[id] = { ok: false, abertas: r.abertas, publicadas: 0, falhasSeguidas: f.seguidas };
       } else status.fontes[id] = { ok: true, abertas: r.abertas, publicadas: r.publicadas, falhasSeguidas: 0 };
     } catch (e) {
-      const f = contarFalha(anterior, id);
+      const f = contarFalha(anterior?.fontes?.[id]);
       if (f.alerta) falhas += 1;
       console.error(`[${id}] ERRO (${f.seguidas}ª rodada seguida${f.alerta ? "" : "; ainda não reprova"}): ${e.message}`);
       status.fontes[id] = { ok: false, erro: String(e.message).slice(0, 300), falhasSeguidas: f.seguidas };
@@ -228,4 +224,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô de fontes fora do PNCP:", e); process.exit(1); });
 }
 
-module.exports = { contarFalha, coletarFonte, familia, chaveComparacao };
+module.exports = { coletarFonte, familia, chaveComparacao };

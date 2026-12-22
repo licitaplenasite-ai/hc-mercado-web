@@ -57,3 +57,13 @@ test("o vigia só cria novidade: não toca nas regras do Auditor nem grava em ou
   assert.match(fonte, /resolution=ignore-duplicates/); // nunca sobrescreve a decisão já tomada pelo dono
   assert.deepEqual([...new Set([...fonte.matchAll(/salvarBlob\("dados_robo", ([A-Z_]+)/g)].map((m) => m[1]))], ["CHAVE_ESTADO"]);
 });
+
+test("esperaRetryAfter: segundos ou data do 429, 30 s sem cabeçalho, teto de 2 min", () => {
+  assert.equal(V.esperaRetryAfter("12"), 12000);
+  assert.equal(V.esperaRetryAfter(null), 30000);
+  assert.equal(V.esperaRetryAfter("lixo"), 30000);
+  assert.equal(V.esperaRetryAfter("3600"), 120000);
+  const agora = Date.parse("2026-12-22T10:00:00Z");
+  assert.equal(V.esperaRetryAfter("Tue, 22 Dec 2026 10:00:45 GMT", agora), 45000);
+  assert.equal(V.esperaRetryAfter("Tue, 22 Dec 2026 09:00:00 GMT", agora), 1000, "data no passado espera o mínimo");
+});

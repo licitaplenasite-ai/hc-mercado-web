@@ -5,7 +5,8 @@ name: Estudo de obras (quem ganha e quem perde)
 # vencedor, quantas mais baratas caíram antes dele e situação das propostas, por UF, tipo de obra e faixa de valor.
 # Segunda às 13:00 UTC (10h de Brasília). Só baixa de novo quando algum arquivo mudou. Sem CNPJ nem nome no banco.
 # Também coleta os motivos de recusa do chat, se o dono ligou a coleta (desligada por padrão).
-# Falha de fonte ou formato: o job falha (e-mail do GitHub) e o motivo fica em dados_robo "estudo_obras_estado".
+# Falha de fonte ou formato: o motivo fica em dados_robo "estudo_obras_estado"; o job só falha (e-mail do GitHub) na
+# 3ª semana seguida com falha (scripts/tolerancia_fontes.js). O erro diz a URL e a causa (ECONNRESET, tempo esgotado...).
 # Precisa de supabase/orcamento_estudo.sql aplicado antes.
 # Carga inicial (uma vez, na nuvem, sem a máquina do dono): Actions > este workflow > Run workflow com semente=1.
 # Carrega scripts/sementes/amostra-obras-20261122.csv (amostra do estudo de 22/11, com disputas de 2023 em diante,

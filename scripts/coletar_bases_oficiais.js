@@ -13,11 +13,14 @@
 //   EMOP (RJ), SETOP/SEINFRA-MG: sem página oficial de download localizada (EMOP pode ser por assinatura). Sem robô,
 //                 não forçado: preço digitado com a fonte, como na fase 1.
 // Ninguém é coletado contra o robots.txt (scripts/bases_preco.js). Falha de acesso ou de formato: estado em dados_robo
-// "bases_preco_saude" e saída com erro no fim (o GitHub Actions avisa). Base atrasada só fica marcada (sem erro).
+// "bases_preco_saude" (com falhasSeguidas por base). Saída com erro só quando a MESMA base falha
+// FALHAS_SEGUIDAS_ALERTA rodadas seguidas ou quando todas falham (scripts/tolerancia_fontes.js); queda de uma semana
+// só fica no log. Base atrasada só fica marcada (sem erro).
 //
 // Variáveis:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória
 //   BASES                      todas — lista separada por vírgula (ex.: "SICRO,ORSE")
+//   BASES_PULAR                vazio — bases que a agenda pula (site que não responde a este ambiente); ignorada com BASES
 //   SICRO_UFS                  todas as 27
 //   SICRO_BAIXAR               "1" — baixa e lê o .7z da versão nova ("0" = só catálogo)
 //   LIMITE_MINUTOS             40 — orçamento da execução; UF que não couber fica para a próxima semana
@@ -40,6 +43,8 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const bp = require("./bases_preco");
 const { lerXlsx } = require("./xlsx_simples");
+const { buscarBlob } = require("./supabase_dados");
+const { contarFalha, deveReprovar } = require("./tolerancia_fontes");
 
 const inicio = Date.now();
 const num = (v, padrao) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : padrao);
@@ -257,28 +262,43 @@ function arquivoReserva(caminho, { tag = "", bases = "", ufs = "" } = {}) {
 
 const COLETORES = { SICRO: coletarSicro, "SEINFRA-CE": coletarSeinfraCe, ORSE: coletarOrse };
 
+// BASES_PULAR vale só para a agenda: quem pede BASES ou usa a rota reserva escolheu a base de propósito.
+function basesPedidas(env) {
+  const lista = (v) => String(v || "").split(",").map((b) => b.trim().toUpperCase()).filter(Boolean);
+  const pedidas = lista(env.BASES).length ? lista(env.BASES) : Object.keys(COLETORES);
+  const pular = lista(env.BASES).length ? [] : lista(env.BASES_PULAR);
+  return { pedidas: pedidas.filter((b) => !pular.includes(b)), puladas: pedidas.filter((b) => pular.includes(b)) };
+}
+
 async function main() {
   const reserva = process.env.BASES_ARQUIVO ? arquivoReserva(process.env.BASES_ARQUIVO, { tag: process.env.BASES_RELEASE, bases: process.env.BASES, ufs: process.env.SICRO_UFS }) : null;
-  const pedidas = reserva ? [reserva.base] : String(process.env.BASES || Object.keys(COLETORES).join(",")).split(",").map((b) => b.trim().toUpperCase()).filter(Boolean);
+  const { pedidas, puladas } = reserva ? { pedidas: [reserva.base], puladas: [] } : basesPedidas(process.env);
+  if (puladas.length) console.log(`Puladas neste ambiente (BASES_PULAR): ${puladas.join(", ")}.`);
+  // Falhas seguidas por base ficam no mesmo blob da saúde; base que caiu numa semana só reprova na 3ª seguida.
+  const saudeAnterior = (await buscarBlob("dados_robo", bp.CHAVE_SAUDE).catch(() => null)) || {};
   const falhas = [];
+  let alertas = 0;
   for (const base of pedidas) {
     if (!COLETORES[base]) throw new Error(`Base sem robô: ${base}. Use ${Object.keys(COLETORES).join(", ")}.`);
     try {
       const r = await COLETORES[base](await bp.versoesGravadas(base), reserva);
       const saudeFonte = atrasada(base, r.ultimaDataBase) ? "atrasada" : "ok";
-      await bp.registrarSaude(base, { saudeFonte, ultimoSucessoEm: new Date().toISOString(), ultimaDataBase: r.ultimaDataBase, ultimoErro: null });
+      await bp.registrarSaude(base, { saudeFonte, ultimoSucessoEm: new Date().toISOString(), ultimaDataBase: r.ultimaDataBase, ultimoErro: null, falhasSeguidas: 0 });
       console.log(`${base}: ${r.feitas.length ? r.feitas.join("; ") : "nada novo"} (mais nova: ${r.ultimaDataBase || "?"}${saudeFonte === "atrasada" ? ", ATRASADA" : ""}).`);
     } catch (e) {
       const saudeFonte = e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel";
-      await bp.registrarSaude(base, { saudeFonte, ultimoErro: String(e.message).slice(0, 500) }).catch(() => {});
-      console.error(`${base}: ${saudeFonte}: ${e.message}`);
+      const f = contarFalha(saudeAnterior[base]);
+      if (f.alerta) alertas += 1;
+      // Só o estado muda: versões e preços já gravados ficam como estão.
+      await bp.registrarSaude(base, { saudeFonte, ultimoErro: String(e.message).slice(0, 500), falhasSeguidas: f.seguidas }).catch(() => {});
+      console.error(`${base}: ${saudeFonte} (${f.seguidas}ª rodada seguida${f.alerta ? "" : "; ainda não reprova"}): ${e.message}`);
       falhas.push(base);
     }
   }
   console.log(`Histórico: data-base desde ${await bp.aplicarRetencao()} (BASES_RETENCAO_MESES).`);
-  if (falhas.length) throw new Error(`Falharam: ${falhas.join(", ")}. Veja o log acima e dados_robo "bases_preco_saude".`);
+  if (deveReprovar({ alertas, falhas: falhas.length, total: pedidas.length })) throw new Error(`Falharam: ${falhas.join(", ")}. Veja o log acima e dados_robo "bases_preco_saude".`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { main, arquivoReserva, sicroMesesDaRegiao, sicroArquivo, lerTabelaPorCabecalho, partesSicro, versaoSicro, seinfraVersoes, orseUltimoMes, atrasada, SICRO_RAIZ };
+module.exports = { main, basesPedidas, arquivoReserva, sicroMesesDaRegiao, sicroArquivo, lerTabelaPorCabecalho, partesSicro, versaoSicro, seinfraVersoes, orseUltimoMes, atrasada, SICRO_RAIZ };

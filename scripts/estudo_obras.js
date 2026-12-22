@@ -17,7 +17,9 @@
 // Grava SEM CNPJ e SEM nome (orcamento_estudo_disputas) e as estatísticas por UF, região, tipo de obra e faixa de valor
 // (orcamento_estudo_estatisticas). Só baixa de novo quando algum arquivo mudou (Last-Modified guardado em dados_robo).
 // Também coleta os motivos de recusa do chat, se o dono ligou e quem gravou aceitou (ver supabase/orcamento_estudo.sql).
-// Alarme: estado em dados_robo "estudo_obras_estado" (saudeFonte, ultimoErro, ultimoSucessoEm) e saída com erro.
+// Alarme: estado em dados_robo "estudo_obras_estado" (saudeFonte, ultimoErro, ultimoSucessoEm, falhasSeguidas). Saída
+// com erro só na FALHAS_SEGUIDAS_ALERTA-ésima rodada seguida com falha (scripts/tolerancia_fontes.js): o repositório
+// fora do ar numa segunda não reprova; três semanas seguidas, sim.
 //
 // Variáveis:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória
@@ -27,6 +29,7 @@ const fs = require("node:fs");
 const AdmZip = require("adm-zip");
 const { restFetch, upsertEmLotes, baixarTodasAsLinhas, buscarBlob, salvarBlob } = require("./supabase_dados");
 const bp = require("./bases_preco");
+const { buscar, contarFalha } = require("./tolerancia_fontes");
 
 const num = (v, padrao) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : padrao);
 const REPO = "https://repositorio.dados.gov.br/seges/comprasgov";
@@ -239,14 +242,14 @@ const urlCompras = (mes) => `${REPO}/pncp/${mes.slice(0, 4)}/${mes.slice(5)}/com
 
 async function assinatura(url) {
   await bp.conferirRobots(url);
-  const r = await fetch(url, { method: "HEAD", headers: { "user-agent": bp.UA }, signal: globalThis.AbortSignal.timeout(30000) });
+  const r = await buscar(url, { method: "HEAD", headers: { "user-agent": bp.UA }, timeoutMs: 30000 });
   if (r.status === 404) return null; // mês sem arquivo ainda
   if (!r.ok) throw new Error(`HTTP ${r.status} em ${url}`);
   return `${r.headers.get("last-modified") || ""}|${r.headers.get("content-length") || ""}`;
 }
 async function baixarCsv(url) {
   await bp.conferirRobots(url);
-  const r = await fetch(url, { headers: { "user-agent": bp.UA }, signal: globalThis.AbortSignal.timeout(300000) });
+  const r = await buscar(url, { headers: { "user-agent": bp.UA }, timeoutMs: 300000 });
   if (!r.ok) throw new Error(`HTTP ${r.status} em ${url}`);
   const entrada = new AdmZip(Buffer.from(await r.arrayBuffer())).getEntries().find((e) => /\.csv$/i.test(e.entryName));
   if (!entrada) throw Object.assign(new Error(`${url}: ZIP sem CSV. O formato do repositório mudou?`), { formato: true });
@@ -307,11 +310,14 @@ async function main() {
     if (disputas) await upsertEmLotes("orcamento_estudo_disputas", disputas, "id_compra", 500);
     const r = disputas ? await recalcular() : { nadaNovo: true };
     const motivos = await coletarMotivos();
-    await salvarBlob("dados_robo", CHAVE_ESTADO, { arquivos, saudeFonte: "ok", ultimoSucessoEm: new Date().toISOString(), ultimoErro: null, disputasNestaColeta: disputas ? disputas.length : 0, motivos });
+    await salvarBlob("dados_robo", CHAVE_ESTADO, { arquivos, saudeFonte: "ok", ultimoSucessoEm: new Date().toISOString(), ultimoErro: null, falhasSeguidas: 0, disputasNestaColeta: disputas ? disputas.length : 0, motivos });
     console.log(`Estudo de obras: ${disputas ? `${disputas.length} disputas coletadas; ${JSON.stringify(r)}` : "nenhum arquivo mudou"}; ${motivos} motivo(s) de recusa.`);
   } catch (e) {
-    await salvarBlob("dados_robo", CHAVE_ESTADO, { ...estado, saudeFonte: e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel", ultimoErro: String(e.message).slice(0, 500) }).catch(() => {});
-    throw e;
+    // Disputas e estatísticas já gravadas ficam; só o estado registra a falha e quantas semanas seguidas ela dura.
+    const f = contarFalha(estado);
+    await salvarBlob("dados_robo", CHAVE_ESTADO, { ...estado, saudeFonte: e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel", ultimoErro: String(e.message).slice(0, 500), falhasSeguidas: f.seguidas }).catch(() => {});
+    if (f.alerta) throw e;
+    console.error(`Estudo de obras: falhou (${f.seguidas}ª rodada seguida; ainda não reprova): ${e.message}`);
   }
 }
 

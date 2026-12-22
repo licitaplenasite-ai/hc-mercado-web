@@ -4,7 +4,8 @@ name: Bases oficiais de obra (SICRO, SEINFRA-CE, ORSE)
 # nova de cada base na página oficial, grava no catálogo bases_preco_versoes e, no SICRO, baixa o .7z da UF e grava
 # os preços por data-base. SICRO sai a cada trimestre (jan/abr/jul/out); ORSE todo mês; SEINFRA-CE sem calendário.
 # Roda toda segunda às 11:00 UTC (8h de Brasília): basta para pegar cada publicação na mesma semana.
-# Falha de acesso ou formato: o job falha (e-mail do GitHub) e o motivo fica em dados_robo "bases_preco_saude".
+# Falha de acesso ou formato: o motivo fica em dados_robo "bases_preco_saude"; o job só falha (e-mail do GitHub)
+# quando a mesma base falha 3 semanas seguidas ou todas falham (scripts/tolerancia_fontes.js).
 # Não escreve no repositório. Precisa de supabase/bases_preco.sql aplicado antes.
 #
 # ROTA RESERVA (os sites barram ou derrubam a conexão dos servidores do GitHub, nos EUA, como em 23/11/2026:
@@ -92,6 +93,12 @@ jobs:
           SICRO_BAIXAR: "1"
           LIMITE_MINUTOS: "45"
           BASES_RETENCAO_MESES: "24"
+          # SEINFRA-CE: ce.gov.br responde 403 a IP de fora do Brasil (check-host.net 22/12/2026: 403 nos EUA, Singapura,
+          # Rússia; 200 de um PC no Brasil) e derruba a conexão do runner ("fetch failed" em toda rodada desde 30/11).
+          # Pulada na agenda até existir runner no Brasil (scripts/fontes/README.md, "Rodar do Brasil"); a rota reserva
+          # (arquivo_release=seinfra-ce-AAAA-MM) e o input "bases" continuam funcionando. ORSE segue na lista: está fora
+          # do ar para todo mundo (22/12, inclusive do Brasil) e só reprova a rodada na 3ª semana seguida sem resposta.
+          BASES_PULAR: "SEINFRA-CE"
         run: node scripts/coletar_bases_oficiais.js
 
       - name: Registrar sucesso na Saúde do sistema (admin)

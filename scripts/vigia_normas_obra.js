@@ -7,22 +7,26 @@
 // Fontes (todas públicas, sem login, robots.txt conferido):
 //   TCU   API de dados abertos (dados-abertos.apps.tcu.gov.br/api/acordao/recupera-acordaos): acórdãos mais novos
 //         primeiro; separa os que falam de BDI, sobrepreço, inexequibilidade, SINAPI, SICRO, encargos, planilha.
-//         A API limita a taxa (HTTP 429): uma página a cada VIGIA_PAUSA_MS e uma nova tentativa depois de 30 s.
+//         A API limita a taxa (HTTP 429): uma página a cada VIGIA_PAUSA_MS e uma nova tentativa depois do Retry-After
+//         (30 s sem o cabeçalho, no máximo 2 min).
 //   CAIXA página do SINAPI: PDFs de notas, metodologia e encargos (Notas_SINAPI.pdf etc.). Novidade quando aparece
 //         link novo ou quando o PDF muda (Last-Modified/tamanho), ex.: nota de mudança de encargos ou de desoneração.
 //   SEGES gov.br/compras: instruções normativas e decretos vigentes (Lei 14.133). Novidade = item novo na lista.
 // Na primeira execução (sem estado) só entra o que tiver até VIGIA_DIAS_INICIAIS dias; o resto vira "já visto".
 // Alarme no padrão dos robôs: estado em dados_robo "vigia_normas_estado" (saudeFonte por fonte, ultimoErro,
-// ultimoSucessoEm) e saída com erro quando uma fonte falha ou muda de formato.
+// ultimoSucessoEm, falhasSeguidas). Saída com erro só quando a MESMA fonte falha FALHAS_SEGUIDAS_ALERTA rodadas
+// seguidas ou quando todas falham (scripts/tolerancia_fontes.js). Novidade já gravada nunca é apagada.
 //
 // Variáveis:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória
 //   VIGIA_DIAS_INICIAIS        90
 //   VIGIA_TCU_PAGINAS          20 (50 acórdãos por página; o TCU julga ~150 por sessão do Plenário)
 //   VIGIA_PAUSA_MS             2000
+//   VIGIA_PULAR                vazio — fontes que este ambiente pula (ex.: "CAIXA-SINAPI" no GitHub, que a CAIXA barra)
 const { restFetch, buscarBlob, salvarBlob } = require("./supabase_dados");
 const bp = require("./bases_preco");
 const { pedir } = require("./coletar_sinapi");
+const { buscar, contarFalha, deveReprovar } = require("./tolerancia_fontes");
 
 const num = (v, padrao) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : padrao);
 const DIAS_INICIAIS = num(process.env.VIGIA_DIAS_INICIAIS, 90);
@@ -75,12 +79,19 @@ function novidadeTcu(a) {
     publicado_em: dataDe(a.dataSessao), termos, resumo: String(a.sumario || "").replace(/\s+/g, " ").trim().slice(0, 4000) || null };
 }
 
+// Retry-After do 429: segundos ou data HTTP. Sem cabeçalho (ou ilegível) = 30 s; teto de 2 min para caber no job.
+function esperaRetryAfter(valor, agora = Date.now(), padraoMs = 30000, tetoMs = 120000) {
+  const v = String(valor ?? "").trim();
+  const ms = /^\d+$/.test(v) ? Number(v) * 1000 : Number.isFinite(Date.parse(v)) ? Date.parse(v) - agora : padraoMs;
+  return Math.min(Math.max(ms, 1000), tetoMs);
+}
+
 async function tcuPagina(inicio) {
   const url = `${TCU_API}?inicio=${inicio}&quantidade=50`;
   await bp.conferirRobots(url);
   for (let tentativa = 0; tentativa < 2; tentativa++) {
-    const r = await fetch(url, { headers: { "user-agent": bp.UA, accept: "application/json" }, signal: globalThis.AbortSignal.timeout(60000) });
-    if (r.status === 429 && tentativa === 0) { await dormir(30000); continue; }
+    const r = await buscar(url, { headers: { "user-agent": bp.UA, accept: "application/json" }, timeoutMs: 60000 });
+    if (r.status === 429 && tentativa === 0) { await dormir(esperaRetryAfter(r.headers.get("retry-after"))); continue; }
     if (!r.ok) throw new Error(`TCU: HTTP ${r.status}`);
     const dados = await r.json().catch(() => null);
     if (!Array.isArray(dados)) throw Object.assign(new Error("TCU: a API não devolveu uma lista de acórdãos. O formato mudou?"), { formato: true });
@@ -190,24 +201,30 @@ const FONTES = { TCU: vigiarTcu, "CAIXA-SINAPI": vigiarCaixa, SEGES: vigiarSeges
 async function main() {
   const estado = (await buscarBlob("dados_robo", CHAVE_ESTADO)) || {};
   estado.saude ||= {};
+  const pular = String(process.env.VIGIA_PULAR || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const fontes = Object.entries(FONTES).filter(([nome]) => !pular.includes(nome));
+  if (pular.length) console.log(`Puladas neste ambiente (VIGIA_PULAR): ${pular.join(", ")}.`);
   const falhas = [];
-  for (const [nome, vigiar] of Object.entries(FONTES)) {
+  let alertas = 0;
+  for (const [nome, vigiar] of fontes) {
     try {
       const r = await vigiar(estado);
       await gravarNovidades(r.novas);
       Object.assign(estado, r.estado);
-      estado.saude[nome] = { saudeFonte: "ok", ultimoSucessoEm: new Date().toISOString(), ultimoErro: null, novidades: r.novas.length };
+      estado.saude[nome] = { saudeFonte: "ok", ultimoSucessoEm: new Date().toISOString(), ultimoErro: null, novidades: r.novas.length, falhasSeguidas: 0 };
       console.log(`${nome}: ${r.novas.length} novidade(s) para revisar.`);
     } catch (e) {
-      estado.saude[nome] = { ...(estado.saude[nome] || {}), saudeFonte: e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel", ultimoErro: String(e.message).slice(0, 500) };
-      console.error(`${nome}: ${e.message}`);
+      const f = contarFalha(estado.saude[nome]);
+      if (f.alerta) alertas += 1;
+      estado.saude[nome] = { ...(estado.saude[nome] || {}), saudeFonte: e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel", ultimoErro: String(e.message).slice(0, 500), falhasSeguidas: f.seguidas };
+      console.error(`${nome} (${f.seguidas}ª rodada seguida${f.alerta ? "" : "; ainda não reprova"}): ${e.message}`);
       falhas.push(nome);
     }
   }
   await salvarBlob("dados_robo", CHAVE_ESTADO, { ...estado, atualizadoEm: new Date().toISOString() });
-  if (falhas.length) throw new Error(`Fontes com falha: ${falhas.join(", ")}.`);
+  if (deveReprovar({ alertas, falhas: falhas.length, total: fontes.length })) throw new Error(`Fontes com falha: ${falhas.join(", ")}.`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { termosDe, dataDe, novidadeTcu, linksCaixa, itensSeges };
+module.exports = { termosDe, dataDe, novidadeTcu, linksCaixa, itensSeges, esperaRetryAfter };

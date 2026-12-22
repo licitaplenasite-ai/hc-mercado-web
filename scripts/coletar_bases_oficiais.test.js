@@ -150,3 +150,9 @@ test("rota reserva com página sem versão ou tag errada: falha sem gravar vers�
   await assert.rejects(rodar({ BASES_ARQUIVO: path.join(pasta, "20261001-00.ORSE"), BASES_RELEASE: "orse-2026-09" }), /devia ser orse-2026-10/);
   assert.equal(pedidos.length, 0);
 });
+
+test("basesPedidas: BASES_PULAR tira a base da agenda, mas BASES explícita manda", () => {
+  assert.deepEqual(C.basesPedidas({}), { pedidas: ["SICRO", "SEINFRA-CE", "ORSE"], puladas: [] });
+  assert.deepEqual(C.basesPedidas({ BASES_PULAR: "seinfra-ce" }), { pedidas: ["SICRO", "ORSE"], puladas: ["SEINFRA-CE"] });
+  assert.deepEqual(C.basesPedidas({ BASES: "SEINFRA-CE", BASES_PULAR: "SEINFRA-CE" }), { pedidas: ["SEINFRA-CE"], puladas: [] });
+});

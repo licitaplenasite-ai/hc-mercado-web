@@ -6,6 +6,7 @@
 // Variáveis:
 //   BASES_RETENCAO_MESES   24 — meses de data-base guardados por base (o resto é apagado; no plano Free use 12)
 const { restFetch, buscarBlob, salvarBlob } = require("./supabase_dados");
+const { buscar } = require("./tolerancia_fontes");
 
 const UA = "LicitaPlena-robo-bases/1.0 (+coleta mensal de tabelas oficiais de preço de obra)";
 const CHAVE_SAUDE = "bases_preco_saude";
@@ -82,10 +83,11 @@ async function conferirRobots(url) {
   if (!permitidoPeloRobots(robotsCache.get(origem), url)) throw Object.assign(new Error(`robots.txt de ${origem} não permite ${url}`), { robots: true });
 }
 
-// GET educado: confere robots.txt, identifica o robô, tempo limite.
+// GET educado: confere robots.txt, identifica o robô, tempo limite. Rede que cai sem resposta ganha uma nova
+// tentativa, e o erro diz a URL e a causa (scripts/tolerancia_fontes.js).
 async function buscarTexto(url, timeoutMs = 60000) {
   await conferirRobots(url);
-  const r = await fetch(url, { headers: { "user-agent": UA }, signal: globalThis.AbortSignal.timeout(timeoutMs) });
+  const r = await buscar(url, { headers: { "user-agent": UA }, timeoutMs });
   if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} em ${url}`), { status: r.status });
   return r.text();
 }
@@ -131,4 +133,4 @@ async function registrarSaude(base, estado) {
   await salvarBlob("dados_robo", CHAVE_SAUDE, atual);
 }
 
-module.exports = { UA, baldeDe, fatiar, mesDeCorte, referenciaZerada, permitidoPeloRobots, conferirRobots, buscarTexto, gravarVersao, versoesGravadas, aplicarRetencao, registrarSaude };
+module.exports = { UA, CHAVE_SAUDE, baldeDe, fatiar, mesDeCorte, referenciaZerada, permitidoPeloRobots, conferirRobots, buscarTexto, gravarVersao, versoesGravadas, aplicarRetencao, registrarSaude };
