@@ -26,6 +26,8 @@
 //   ESTUDO_MESES               18 — meses de propostas/compras relidos a cada execução (concorrência demora a homologar)
 //   LIMITE_MINUTOS             25
 const fs = require("node:fs");
+const zlib = require("node:zlib");
+const { PassThrough } = require("node:stream");
 const AdmZip = require("adm-zip");
 const { restFetch, upsertEmLotes, baixarTodasAsLinhas, buscarBlob, salvarBlob } = require("./supabase_dados");
 const bp = require("./bases_preco");
@@ -49,30 +51,59 @@ function faixaDeDesconto(d) {
 }
 
 // ---------- CSV (; e aspas, UTF-8 com BOM) ----------
-function* linhasCsv(texto) {
-  const s = texto.charCodeAt(0) === 0xfeff ? texto.slice(1) : texto;
-  let campo = "", linha = [], aspas = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (aspas) {
-      if (c === '"') { if (s[i + 1] === '"') { campo += '"'; i++; } else aspas = false; } else campo += c;
-    } else if (c === '"') aspas = true;
-    else if (c === ";") { linha.push(campo); campo = ""; }
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && s[i + 1] === "\n") i++;
-      linha.push(campo); campo = "";
-      if (linha.length > 1 || linha[0] !== "") yield linha;
-      linha = [];
-    } else campo += c;
-  }
-  if (campo !== "" || linha.length) { linha.push(campo); yield linha; }
+// Parser incremental: recebe o texto em pedaços e devolve as linhas já fechadas. Lê em fluxo porque o CSV de
+// propostas descompactado passa do limite de string do V8 (~512 MB). Não dá para usar readline: campo entre aspas
+// pode ter quebra de linha. O último caractere de cada pedaço fica para o próximo (aspas dobradas e \r\n olham adiante).
+function parserCsv() {
+  let campo = "", linha = [], aspas = false, resto = "", inicioArquivo = true;
+  return (pedaco, fim) => {
+    let s = resto + pedaco;
+    resto = "";
+    if (inicioArquivo && s) { if (s.charCodeAt(0) === 0xfeff) s = s.slice(1); inicioArquivo = false; }
+    const out = [], ate = fim ? s.length : s.length - 1;
+    let i = 0;
+    for (; i < ate; i++) {
+      const c = s[i];
+      if (aspas) {
+        if (c === '"') { if (s[i + 1] === '"') { campo += '"'; i++; } else aspas = false; } else campo += c;
+      } else if (c === '"') aspas = true;
+      else if (c === ";") { linha.push(campo); campo = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && s[i + 1] === "\n") i++;
+        linha.push(campo); campo = "";
+        if (linha.length > 1 || linha[0] !== "") out.push(linha);
+        linha = [];
+      } else campo += c;
+    }
+    resto = s.slice(i);
+    if (fim && (campo !== "" || linha.length)) { linha.push(campo); out.push(linha); campo = ""; linha = []; }
+    return out;
+  };
 }
+function* linhasCsv(texto) {
+  yield* parserCsv()(texto, true);
+}
+const registro = (cab, l) => Object.fromEntries(cab.map((c, i) => [c, l[i] ?? ""]));
 function* registrosCsv(texto) {
   let cab = null;
   for (const l of linhasCsv(texto)) {
     if (!cab) { cab = l.map((c) => c.trim()); continue; }
-    yield Object.fromEntries(cab.map((c, i) => [c, l[i] ?? ""]));
+    yield registro(cab, l);
   }
+}
+// O mesmo que registrosCsv, sobre um fluxo de texto (pedaços). Confere o cabeçalho antes do primeiro registro.
+async function* registrosCsvFluxo(pedacos, colunas, nome) {
+  const parser = parserCsv();
+  let cab = null;
+  const linhas = function* (ls) {
+    for (const l of ls) {
+      if (!cab) { cab = l.map((c) => c.trim()); conferirColunas(cab.join(";"), colunas, nome); continue; }
+      yield registro(cab, l);
+    }
+  };
+  for await (const pedaco of pedacos) yield* linhas(parser(pedaco, false));
+  yield* linhas(parser("", true));
+  if (!cab) conferirColunas("", colunas, nome); // arquivo vazio: o mesmo erro de formato de antes
 }
 const COLUNAS_PROPOSTAS = ["id_compra", "numero_item", "identificacao_participante", "porte_empresa_participante", "valor_proposta_calculado", "valor_lance_calculado", "valor_negociado_julgamento_calculado", "situacao_proposta", "classificacao", "homologado", "data_hora_alteracao_homologacao"];
 const COLUNAS_COMPRAS = ["id_compra", "modalidade_nome", "valor_total_estimado", "unidade_orgao_uf_sigla", "objeto_compra", "modo_disputa_nome_pncp", "ind_atual", "contratacao_excluida"];
@@ -247,13 +278,22 @@ async function assinatura(url) {
   if (!r.ok) throw new Error(`HTTP ${r.status} em ${url}`);
   return `${r.headers.get("last-modified") || ""}|${r.headers.get("content-length") || ""}`;
 }
-async function baixarCsv(url) {
+// Registros do CSV dentro do ZIP, descompactados em fluxo: o ZIP fica em memória (compactado), o CSV nunca vira uma string só.
+async function* registrosDoZip(url, colunas, nome) {
   await bp.conferirRobots(url);
   const r = await buscar(url, { headers: { "user-agent": bp.UA }, timeoutMs: 300000 });
   if (!r.ok) throw new Error(`HTTP ${r.status} em ${url}`);
-  const entrada = new AdmZip(Buffer.from(await r.arrayBuffer())).getEntries().find((e) => /\.csv$/i.test(e.entryName));
+  yield* registrosDoBufferZip(Buffer.from(await r.arrayBuffer()), url, colunas, nome);
+}
+async function* registrosDoBufferZip(zip, url, colunas, nome) {
+  const entrada = new AdmZip(zip).getEntries().find((e) => /\.csv$/i.test(e.entryName));
   if (!entrada) throw Object.assign(new Error(`${url}: ZIP sem CSV. O formato do repositório mudou?`), { formato: true });
-  return entrada.getData().toString("utf8");
+  const metodo = entrada.header.method; // 0 = sem compressão, 8 = deflate (os mesmos que o adm-zip lia)
+  if (metodo !== 0 && metodo !== 8) throw Object.assign(new Error(`${url}: compressão ${metodo} não suportada. O formato do repositório mudou?`), { formato: true });
+  const fluxo = metodo === 8 ? zlib.createInflateRaw() : new PassThrough();
+  fluxo.setEncoding("utf8"); // decodifica UTF-8 sem partir caractere entre pedaços
+  fluxo.end(entrada.getCompressedData());
+  yield* registrosCsvFluxo(fluxo, colunas, nome);
 }
 
 async function coletar(estado) {
@@ -265,17 +305,13 @@ async function coletar(estado) {
   const compras = new Map();
   for (const mes of meses) {
     if (!arquivos[urlCompras(mes)]) continue;
-    const texto = await baixarCsv(urlCompras(mes));
-    conferirColunas(texto, COLUNAS_COMPRAS, `compra_${mes}`);
-    for (const c of registrosCsv(texto)) { const x = compraDoEstudo(c); if (x) compras.set(x.id_compra, x); }
+    for await (const c of registrosDoZip(urlCompras(mes), COLUNAS_COMPRAS, `compra_${mes}`)) { const x = compraDoEstudo(c); if (x) compras.set(x.id_compra, x); }
   }
   const porCompra = new Map();
   for (const mes of meses) {
     if (!arquivos[urlPropostas(mes)]) continue;
     if (Date.now() - inicio > num(process.env.LIMITE_MINUTOS, 25) * 60000) throw new Error("Tempo acabou antes de ler todas as propostas; nada gravado.");
-    const texto = await baixarCsv(urlPropostas(mes));
-    conferirColunas(texto, COLUNAS_PROPOSTAS, `propostas-${mes}`);
-    for (const p of registrosCsv(texto)) {
+    for await (const p of registrosDoZip(urlPropostas(mes), COLUNAS_PROPOSTAS, `propostas-${mes}`)) {
       if (!compras.has(p.id_compra)) continue;
       if (!porCompra.has(p.id_compra)) porCompra.set(p.id_compra, []);
       porCompra.get(p.id_compra).push(Object.fromEntries(COLUNAS_PROPOSTAS.map((c) => [c, p[c]])));
@@ -323,4 +359,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { tipoDeObra, faixaDeValor, faixaDeDesconto, regiaoDe, linhasCsv, registrosCsv, compraDoEstudo, disputaDe, resumo, estatisticas, disputasDaAmostra, anonimizarMotivo, categoriaDoMotivo, conferirColunas, urlPropostas, urlCompras };
+module.exports = { tipoDeObra, faixaDeValor, faixaDeDesconto, regiaoDe, linhasCsv, registrosCsv, registrosCsvFluxo, registrosDoZip, registrosDoBufferZip, compraDoEstudo, disputaDe, resumo, estatisticas, disputasDaAmostra, anonimizarMotivo, categoriaDoMotivo, conferirColunas, urlPropostas, urlCompras };
