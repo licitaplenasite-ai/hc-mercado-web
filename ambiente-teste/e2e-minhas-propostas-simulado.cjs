@@ -34,6 +34,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
     if (u.pathname === '/rest/v1/rpc/bootstrap_operacao') return res(route, 200, ORG);
     if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
     if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA' }]);
+    if (u.pathname === '/rest/v1/operacao_itens_resultado') return res(route, 200, [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }]);
     if (u.pathname === '/rest/v1/operacao_processos') return res(route, 200, objeto ? processo : [processo]);
     if (u.pathname === '/rest/v1/operacao_propostas') {
       if (tabela === 'ausente') return res(route, 404, { code: 'PGRST205', message: "Could not find the table 'public.operacao_propostas' in the schema cache" });
@@ -47,6 +48,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
   await ctx.route(SITE + '/api/**', async (route) => {
     const u = new URL(route.request().url());
     if (u.pathname === '/api/pncp-itens') return res(route, 200, { erro: null, itens: itensPncp });
+    if (u.pathname === '/api/comprasgov-precos') await new Promise((ok) => setTimeout(ok, 1200)); // dá tempo de digitar antes da referência chegar
     if (u.pathname === '/api/comprasgov-precos') return res(route, 200, { ok: true, dados: { estatisticas: { mediana: u.searchParams.get('codigoItemCatalogo') === '123456' ? 1.1 : 27.5, quantidadePrecos: 9 } } });
     return res(route, 200, {});
   });
@@ -64,10 +66,17 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       await print('01-sem-sql.png');
     });
   } else {
-    await passo('abre com os 3 itens do PNCP e as referências', async () => {
+    await passo('abre com os 3 itens, traz o valor do kit e a referência não apaga o que está sendo digitado', async () => {
       await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
       await p.locator('#ed-itens tr[data-item="3"]').waitFor({ timeout: 20000 });
+      exigir(await p.inputValue('tr[data-item="3"] [data-campo="valorUnitario"]') === '30,0000', 'kit item 3');
+      exigir(await p.inputValue('tr[data-item="3"] [data-campo="marca"]') === 'Kit Marca', 'kit marca item 3');
+      await p.click('tr[data-item="2"] [data-campo="marca"]');
+      await p.keyboard.type('Chamex');
       await p.waitForFunction(() => document.querySelectorAll('[data-usar]').length === 2, null, { timeout: 15000 });
+      exigir(await p.inputValue('tr[data-item="2"] [data-campo="marca"]') === 'Chamex', 'digitação apagada pela referência');
+      exigir(await p.evaluate(() => document.activeElement?.dataset?.campo) === 'marca', 'perdeu o foco');
+      await p.keyboard.press('Tab');
       exigir((await p.textContent('#ed-titulo')).includes('90033/2026'), 'título');
       await print('02-itens-carregados.png');
     });
@@ -80,6 +89,18 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       await p.waitForFunction(() => !document.querySelector('tr[data-aviso="1"]'));
       exigir((await p.textContent('tr[data-item="1"] [data-total]')).trim() === 'R$ 599,95', 'total: ' + await p.textContent('tr[data-item="1"] [data-total]'));
       exigir(await p.inputValue('tr[data-item="1"] [data-campo="valorUnitario"]') === '1,1999', 'mostra 4 casas');
+    });
+    await passo('"1.234" sem vírgula avisa e não deixa salvar até corrigir', async () => {
+      const v = p.locator('tr[data-item="1"] [data-campo="valorUnitario"]');
+      await v.fill('1.234'); await v.press('Tab');
+      await p.locator('tr[data-aviso="1"]').waitFor();
+      exigir(/1\.234,00/.test(await p.textContent('tr[data-aviso="1"]')), 'aviso ambíguo');
+      exigir(await p.inputValue('tr[data-item="1"] [data-campo="valorUnitario"]') === '1.234', 'manteve o digitado');
+      exigir(await p.isDisabled('#btn-salvar'), 'salvar deveria estar desligado');
+      await print('03a-valor-ambiguo.png');
+      await v.fill('1,1999'); await v.press('Tab');
+      await p.waitForFunction(() => !document.querySelector('tr[data-aviso="1"]'));
+      exigir(!(await p.isDisabled('#btn-salvar')), 'salvar religado');
     });
     await passo('piso acima do valor avisa; texto longo avisa e não corta', async () => {
       const piso = p.locator('tr[data-item="1"] [data-campo="piso"]');
@@ -107,17 +128,18 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       await p.waitForFunction(() => /Proposta salva/.test(document.getElementById('aviso').textContent), null, { timeout: 10000 });
       exigir(salvo && salvo.status === 'pronta' && salvo.organizacao_id === ORG, 'status salvo: ' + salvo?.status);
       const i1 = salvo.itens.find((i) => i.item === '1');
+      exigir(salvo.itens.find((i) => i.item === '2').marca === 'Chamex' && !salvo.itens.some((i) => 'doKit' in i), 'item 2/doKit');
       exigir(i1.valorUnitario === '1.1999' && i1.piso === '1.1' && i1.marca === 'BIC' && !('refEstado' in i1), 'item 1 salvo: ' + JSON.stringify(i1));
       const { montarLote } = require('../propostas-cadastro.js');
       const lote = montarLote(salvo.itens);
-      exigir(lote.lote.length === 2 && lote.lote[0].valorUnitario === '1.1999' && lote.lote[0].valorMinimo === '1.1', 'lote: ' + JSON.stringify(lote));
+      exigir(lote.lote.length === 3 && lote.lote[0].valorUnitario === '1.1999' && lote.lote[0].valorMinimo === '1.1', 'lote: ' + JSON.stringify(lote));
       await print('04-salva-pronta.png');
     });
     await passo('lista Minhas propostas mostra a proposta pronta', async () => {
       await p.goto(`${SITE}/propostas.html`);
       await p.locator('#lista-corpo table').waitFor({ timeout: 15000 });
       const t = await p.textContent('#lista-corpo');
-      exigir(/Pronta para preencher/.test(t) && /2 de 3/.test(t), 'lista: ' + t);
+      exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t), 'lista: ' + t);
       await print('05-lista.png');
     });
     await passo('celular 375: cartões legíveis', async () => {

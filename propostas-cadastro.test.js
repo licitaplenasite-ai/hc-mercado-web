@@ -111,3 +111,28 @@ test('referenciaPncp: link oficial, número de controle ou nada', () => {
   assert.strictEqual(P.referenciaPncp({ url_origem: 'https://pncp.gov.br.mal.com/app/editais/12345678000199/2026/1', numero: '33/2026' }), null);
   assert.strictEqual(P.referenciaPncp(null), null);
 });
+
+test('digitação: ponto sem vírgula é ambíguo e não vira 1,234 (regressão A1)', () => {
+  assert.match(P.lerDigitado('1.234').erro, /ambíguo/);
+  assert.match(P.lerDigitado('1.500').erro, /1\.234,00/);
+  assert.deepStrictEqual(P.lerDigitado('1.234,00'), { valor: '1234' });
+  assert.deepStrictEqual(P.lerDigitado('1,234'), { valor: '1.234' });
+  assert.deepStrictEqual(P.lerDigitado('R$ 11,8700'), { valor: '11.87' });
+  assert.deepStrictEqual(P.lerDigitado('1500'), { valor: '1500' });
+  assert.match(P.lerDigitado('1,23456').erro, /não é um valor válido/);
+  assert.strictEqual(P.lerDigitado('  '), null);
+  assert.strictEqual(P.lerValor('1.234'), 12340n, 'texto canônico salvo continua com ponto decimal');
+});
+
+test('mesclarComPncp pré-preenche com o kit só item sem valor salvo', () => {
+  const pncp = [{ numero: 1, descricao: 'A', quantidade: 2 }, { numero: 2, descricao: 'B', quantidade: 3 }, { numero: 3, descricao: 'C', quantidade: 1 }];
+  const kit = [
+    { identificador: '01', valor_unitario_proposta: '10.00', marca: 'K', modelo: 'M1', fabricante: 'F', valor_unitario_minimo: '9.00' },
+    { identificador: '2', valor_unitario_proposta: '20.00', marca: 'K2' },
+    { identificador: '3', valor_unitario_proposta: null, marca: 'K3' },
+  ];
+  const m = P.mesclarComPncp(pncp, [{ item: '2', valorUnitario: '19.5', marca: 'Minha' }], kit);
+  assert.deepStrictEqual([m[0].valorUnitario, m[0].marca, m[0].modelo, m[0].fabricante, m[0].piso, m[0].doKit], ['10', 'K', 'M1', 'F', '9', true]);
+  assert.deepStrictEqual([m[1].valorUnitario, m[1].marca, m[1].doKit], ['19.5', 'Minha', undefined]);
+  assert.deepStrictEqual([m[2].valorUnitario, m[2].marca], [null, null]);
+});

@@ -39,5 +39,17 @@ create policy operacao_propostas_da_empresa_escrita on public.operacao_propostas
   using (public.pode_escrever_processo_operacao(organizacao_id, processo_id))
   with check (public.pode_escrever_processo_operacao(organizacao_id, processo_id));
 
+-- atualizado_em é do banco, não do navegador (relógio errado no computador do cliente não bagunça a lista).
+create or replace function public.operacao_propostas_carimbar()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  new.atualizado_em := now();
+  return new;
+end $$;
+revoke all on function public.operacao_propostas_carimbar() from public, anon, authenticated;
+drop trigger if exists operacao_propostas_carimbar on public.operacao_propostas;
+create trigger operacao_propostas_carimbar before insert or update on public.operacao_propostas
+  for each row execute function public.operacao_propostas_carimbar();
+
 notify pgrst, 'reload schema';
 commit;

@@ -103,3 +103,11 @@ test("Minhas propostas: linha de outro processo é ignorada; erro do banco (não
   instalar({ processos: [proc(P1, "33/2026")], propostas: 500 });
   assert.equal((await handler(ev())).statusCode, 503);
 }));
+
+test("Minhas propostas sem nenhum item pronto: cai nos itens do processo, como antes", () => comFetch(async () => {
+  const c = instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P1, organizacao_id: ORG, status: "rascunho", itens: [{ item: "1", valorUnitario: null }, { item: "2", estimado: "1", valorUnitario: "5" }] }] });
+  const corpo = JSON.parse((await handler(ev())).body);
+  assert.equal(corpo.origem, undefined);
+  assert.deepEqual(corpo.itens.map((i) => i.item), ["1"]);
+  assert.ok(c.some((x) => x.caminho === "/rest/v1/operacao_itens_resultado"));
+}));

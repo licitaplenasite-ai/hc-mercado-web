@@ -21,8 +21,8 @@ function mesmoNumero(texto, numero, ano) {
   return Boolean(m) && Number(m[1]) === numero && Number(m[2]) === ano;
 }
 
-// Fonte principal: a tela "Minhas propostas" (operacao_propostas.sql). Banco sem a tabela (404) ou processo sem proposta
-// salva: null, e o handler segue com os itens do processo, como antes. O jsonb veio do navegador: montarLote confere tudo
+// Fonte principal: a tela "Minhas propostas" (operacao_propostas.sql). Banco sem a tabela (404), processo sem proposta
+// salva ou proposta sem nenhum item pronto: null, e o handler segue com os itens do processo, como antes. O jsonb veio do navegador: montarLote confere tudo
 // de novo e só manda item sem problema.
 async function loteDaProposta(request, escolhido) {
   const r = await request(`/rest/v1/operacao_propostas?processo_id=eq.${escolhido.id}&organizacao_id=eq.${escolhido.organizacao_id}&select=processo_id,organizacao_id,status,itens&limit=1`);
@@ -30,6 +30,7 @@ async function loteDaProposta(request, escolhido) {
   const p = r.ok ? (await r.json())[0] : null;
   if (!p || p.processo_id !== escolhido.id || p.organizacao_id !== escolhido.organizacao_id) return null;
   const { lote, pendentes } = montarLote(p.itens);
+  if (!lote.length) return null; // proposta salva sem item pronto: os itens do processo continuam valendo, como antes
   return { origem: "minhas-propostas", status: p.status, pendentes: pendentes.length, itens: lote };
 }
 

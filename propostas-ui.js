@@ -16,7 +16,7 @@
 
   function iniciar(sb) {
     const $ = (id) => document.getElementById(id);
-    const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0 };
+    const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0, digitado: new Map() };
     function aviso(texto, tipo = 'info') { const e = $('aviso'); e.textContent = texto || ''; e.className = texto ? `aviso ${tipo}` : 'aviso'; }
     // Valor guardado -> campo: "11.87" vira "11,8700"; o que não dá para ler aparece como foi digitado.
     const campoValor = (t) => { if (!t) return ''; const n = L.lerValor(t); return n === null ? t : L.reais4(n); };
@@ -83,25 +83,36 @@
           if (!pncp.length) aviso('O PNCP não devolveu os itens deste edital agora. Tente Recarregar em instantes.', 'erro');
         } catch { aviso('Sem conexão com o PNCP agora. Tente Recarregar em instantes.', 'erro'); }
       }
-      estado.itens = L.mesclarComPncp(pncp, salvo.data?.itens);
+      // Valores já lançados nos itens do processo (kit) pré-preenchem o que ainda não tem valor aqui. Falha na leitura: segue sem.
+      const kit = await sb.from('operacao_itens_resultado').select('*').eq('processo_id', p.id).limit(L.MAX_ITENS);
+      const doKit = kit.error ? [] : (kit.data || []).filter((k) => k.participar !== false);
+      estado.itens = L.mesclarComPncp(pncp, salvo.data?.itens, doKit);
+      if (!salvo.error && pncp.length && estado.itens.some((i) => i.doKit)) aviso('Os valores que já estavam nos itens do processo foram trazidos para cá. Confira e salve.');
       estado.salvoComErro = Boolean(salvo.error) && !estado.semTabela;
       desenhar();
       void buscarReferencias();
     }
 
+    function celulaReferencia(i) {
+      const k = esc(i.item);
+      return L.lerValor(i.referencia) !== null ? `${reais4(i.referencia)}<span class="sub">Mediana Compras.gov</span>${String(i.valorUnitario ?? '').trim() || estado.digitado.has(chaveDigitado(i.item, 'valorUnitario')) ? '' : `<button class="btn mini" type="button" data-usar="${k}">Usar</button>`}` : `<span class="sub">${esc(i.refEstado || 'Sem referência')}</span>`;
+    }
+    const chaveDigitado = (item, campo) => `${item}|${campo}`;
+    // Campo de valor: o que a pessoa digitou e ainda não dá para gravar fica na tela como foi digitado.
+    const valorNoCampo = (i, campo) => estado.digitado.get(chaveDigitado(i.item, campo))?.bruto ?? campoValor(i[campo]);
     function linhaItem(i) {
       const total = L.totalCentavos(i.quantidade, i.valorUnitario);
-      const avisos = L.avisosItem(i);
-      const ref = L.lerValor(i.referencia);
+      const avisos = [...['valorUnitario', 'piso'].map((c) => estado.digitado.get(chaveDigitado(i.item, c))).filter(Boolean).map((d) => ({ mensagem: d.erro })), ...L.avisosItem(i)];
+      const qtd = L.lerValor(i.quantidade);
       const k = esc(i.item);
       return `<tr data-item="${k}" class="${avisos.length ? 'com-aviso' : ''}">
         <td data-rotulo="Item"><b>${k}</b></td>
-        <td data-rotulo="Descrição" class="desc"><span class="desc-texto">${esc(i.descricao)}</span><span class="sub">${esc(i.quantidade ? L.reais4(L.lerValor(i.quantidade)).replace(/,?0+$/, '') : '—')} ${esc(i.unidade || '')}</span></td>
+        <td data-rotulo="Descrição" class="desc"><span class="desc-texto">${esc(i.descricao)}</span><span class="sub">${esc(qtd !== null ? L.reais4(qtd).replace(/,?0+$/, '') : '—')} ${esc(i.unidade || '')}</span></td>
         <td data-rotulo="Estimado (unit.)" class="num">${i.estimado ? reais4(i.estimado) : '<span class="sub">Sigiloso ou não informado</span>'}</td>
-        <td data-rotulo="Referência" class="num">${ref !== null ? `${reais4(i.referencia)}<span class="sub">Mediana Compras.gov</span>${String(i.valorUnitario ?? '').trim() ? '' : `<button class="btn mini" type="button" data-usar="${k}">Usar</button>`}` : `<span class="sub">${esc(i.refEstado || 'Sem referência')}</span>`}</td>
-        <td data-rotulo="Valor unitário (R$)"><input data-campo="valorUnitario" inputmode="decimal" placeholder="0,0000" value="${esc(campoValor(i.valorUnitario))}" aria-label="Valor unitário do item ${k}"></td>
+        <td data-rotulo="Referência" class="num" data-ref>${celulaReferencia(i)}</td>
+        <td data-rotulo="Valor unitário (R$)"><input data-campo="valorUnitario" inputmode="decimal" placeholder="0,0000" value="${esc(valorNoCampo(i, 'valorUnitario'))}" aria-label="Valor unitário do item ${k}"></td>
         <td data-rotulo="Total" class="num" data-total>${total === null ? '—' : L.reais2(total)}</td>
-        <td data-rotulo="Piso (opcional)"><input data-campo="piso" inputmode="decimal" placeholder="—" value="${esc(campoValor(i.piso))}" aria-label="Piso do item ${k}"></td>
+        <td data-rotulo="Piso (opcional)"><input data-campo="piso" inputmode="decimal" placeholder="—" value="${esc(valorNoCampo(i, 'piso'))}" aria-label="Piso do item ${k}"></td>
         <td data-rotulo="Marca"><input data-campo="marca" value="${esc(i.marca)}" aria-label="Marca do item ${k}"></td>
         <td data-rotulo="Modelo"><input data-campo="modelo" value="${esc(i.modelo)}" aria-label="Modelo do item ${k}"></td>
         <td data-rotulo="Fabricante"><input data-campo="fabricante" value="${esc(i.fabricante)}" aria-label="Fabricante do item ${k}"></td>
@@ -110,14 +121,14 @@
     function resumo() {
       const { lote, pendentes } = L.montarLote(estado.itens);
       const total = lote.reduce((s, l) => s + (L.totalCentavos(l.quantidade, l.valorUnitario) ?? 0n), 0n);
-      const status = L.statusProposta(estado.itens);
+      const status = estado.digitado.size ? 'rascunho' : L.statusProposta(estado.itens); // valor por corrigir não deixa ficar pronta
       $('ed-resumo').innerHTML = `<span class="selo ${status === 'pronta' ? 'ok' : ''}">${status === 'pronta' ? 'Pronta para preencher' : 'Rascunho'}</span>
         <span>${lote.length} de ${estado.itens.length} itens cotados</span><span>Total: <b>${L.reais2(total)}</b></span>
-        ${pendentes.length ? `<span class="erro-texto">${pendentes.length} ${pendentes.length === 1 ? 'item precisa' : 'itens precisam'} de ajuste</span>` : ''}`;
-      const usaveis = estado.itens.filter((i) => !String(i.valorUnitario ?? '').trim() && L.lerValor(i.referencia) !== null).length;
+        ${pendentes.length || estado.digitado.size ? `<span class="erro-texto">${Math.max(pendentes.length, estado.digitado.size)} ${Math.max(pendentes.length, estado.digitado.size) === 1 ? 'item precisa' : 'itens precisam'} de ajuste</span>` : ''}`;
+      const usaveis = estado.itens.filter((i) => !String(i.valorUnitario ?? '').trim() && !estado.digitado.has(chaveDigitado(i.item, 'valorUnitario')) && L.lerValor(i.referencia) !== null).length;
       $('btn-usar-todos').disabled = !usaveis;
       $('btn-usar-todos').textContent = usaveis ? `Usar todas as referências (${usaveis})` : 'Usar todas as referências';
-      $('btn-salvar').disabled = estado.semTabela || estado.salvoComErro || !estado.processo;
+      $('btn-salvar').disabled = estado.semTabela || estado.salvoComErro || !estado.processo || estado.digitado.size > 0;
     }
     function desenhar() {
       $('ed-itens').innerHTML = estado.itens.length
@@ -132,8 +143,14 @@
       const i = estado.itens.find((x) => x.item === tr.dataset.item); if (!i) return;
       const campo = input.dataset.campo, bruto = input.value.trim();
       let valor = bruto || null;
-      if (['valorUnitario', 'piso'].includes(campo) && bruto) { const n = L.lerValor(bruto); valor = n === null ? bruto : L.canonico(n); }
-      if ((i[campo] ?? null) === valor) return;
+      if (['valorUnitario', 'piso'].includes(campo)) {
+        // Digitação: só a vírgula é decimal ("1.234" sem vírgula é ambíguo). Enquanto não corrigir, nada é gravado.
+        const chave = chaveDigitado(i.item, campo), lido = L.lerDigitado(bruto), tinha = estado.digitado.has(chave);
+        if (lido?.erro) { estado.digitado.set(chave, { bruto, erro: lido.erro }); substituirLinha(tr.dataset.item); return; }
+        estado.digitado.delete(chave);
+        valor = lido ? lido.valor : null;
+        if ((i[campo] ?? null) === valor) { if (tinha) substituirLinha(tr.dataset.item); return; }
+      } else if ((i[campo] ?? null) === valor) return;
       estado.itens = estado.itens.map((x) => (x === i ? { ...x, [campo]: valor } : x));
       estado.sujo = true;
       substituirLinha(tr.dataset.item);
@@ -147,11 +164,21 @@
       if (ativo) $('ed-itens').querySelector(`tr[data-item="${CSS.escape(numero)}"] [data-campo="${ativo}"]`)?.focus();
       resumo();
     }
+    // Busca de referência: troca só a célula Referência, para não apagar o que a pessoa está digitando na linha.
+    function atualizarReferencia(numero) {
+      const td = $('ed-itens').querySelector(`tr[data-item="${CSS.escape(numero)}"] [data-ref]`); if (!td) return;
+      td.innerHTML = celulaReferencia(estado.itens.find((x) => x.item === numero));
+      resumo();
+    }
     function usar(numero) {
+      // Item com valor digitado ainda por corrigir não recebe a referência: o que a pessoa digitou vale mais.
+      const pendente = (x) => estado.digitado.has(chaveDigitado(x.item, 'valorUnitario'));
       const r = L.usarReferencia(estado.itens, numero);
-      if (!r.usados) return;
-      estado.itens = r.itens; estado.sujo = true;
-      if (numero === undefined) { desenhar(); aviso(`${r.usados} ${r.usados === 1 ? 'valor preenchido' : 'valores preenchidos'} com a referência. Os valores que você já tinha digitado não mudaram.`); }
+      const itens = r.itens.map((x, n) => (pendente(x) ? estado.itens[n] : x));
+      const usados = itens.filter((x, n) => x.valorUnitario !== estado.itens[n].valorUnitario).length;
+      if (!usados) return;
+      estado.itens = itens; estado.sujo = true;
+      if (numero === undefined) { desenhar(); aviso(`${usados} ${usados === 1 ? 'valor preenchido' : 'valores preenchidos'} com a referência. Os valores que você já tinha digitado não mudaram.`); }
       else substituirLinha(numero);
     }
 
@@ -173,19 +200,20 @@
         } catch { ref = null; }
         if (geracao !== estado.buscando) return;
         estado.itens = estado.itens.map((x) => (x.item === i.item ? { ...x, referencia: ref ? ref.preco : x.referencia, refEstado: ref ? null : 'Sem preço na Pesquisa de Preços' } : x));
-        substituirLinha(i.item);
+        atualizarReferencia(i.item);
         if (parar) { aviso('A Pesquisa de Preços pediu uma pausa. As referências que faltam aparecem se você recarregar daqui a um minuto.'); return; }
       }
     }
 
     async function salvar() {
       if (estado.semTabela) { aviso(AVISO_SQL, 'erro'); return; }
+      if (estado.digitado.size) { aviso('Corrija os valores marcados antes de salvar: use 1.234,00 ou 1,234.', 'erro'); return; }
       const p = estado.processo; if (!p) return;
-      const itens = estado.itens.map(({ refEstado, ...i }) => i); // refEstado é só da tela
+      const itens = estado.itens.map(({ refEstado, doKit, ...i }) => i); // refEstado e doKit são só da tela
       const status = L.statusProposta(itens);
       $('btn-salvar').disabled = true; $('btn-salvar').textContent = 'Salvando…';
       const { data, error } = await sb.from('operacao_propostas')
-        .upsert({ processo_id: p.id, organizacao_id: p.organizacao_id, status, itens, atualizado_em: new Date().toISOString() }, { onConflict: 'processo_id' })
+        .upsert({ processo_id: p.id, organizacao_id: p.organizacao_id, status, itens, atualizado_em: new Date().toISOString() } /* o gatilho do banco troca pela hora do servidor */, { onConflict: 'processo_id' })
         .select('processo_id');
       $('btn-salvar').textContent = 'Salvar proposta';
       if (error || !data?.length) {

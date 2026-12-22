@@ -27,6 +27,16 @@
     const n = BigInt(i + f.padEnd(4, '0'));
     return n < LIMITE ? n : null;
   }
+  // Digitação na tela: em pt-BR só a vírgula é decimal. Ponto sem vírgula ("1.234") é ambíguo (mil duzentos e trinta e
+  // quatro ou 1,234?) e não é gravado até a pessoa corrigir. Vazio -> null; ok -> { valor: canônico }; senão { erro }.
+  function lerDigitado(texto) {
+    const s = String(texto ?? '').replace(/R\$|\s/g, '');
+    if (!s) return null;
+    if (s.includes('.') && !s.includes(',')) return { erro: `"${s}" é ambíguo: escreva 1.234,00 (mil duzentos e trinta e quatro) ou 1,234 (um vírgula duzentos e trinta e quatro).` };
+    const n = lerValor(s);
+    if (n === null) return { erro: `"${s}" não é um valor válido. Use reais com vírgula e até 4 casas. Ex.: 11,8700` };
+    return { valor: canonico(n) };
+  }
   // 118700n -> "11.87" (texto canônico salvo e mandado à extensão).
   function canonico(n) {
     const f = String(n % 10000n).padStart(4, '0').replace(/0+$/, '');
@@ -115,17 +125,23 @@
   }
 
   // Itens do PNCP (/api/pncp-itens) + o que o cliente já salvou. Dado do edital vem do PNCP; o resto, do salvo.
-  function mesclarComPncp(itensPncp, salvos) {
+  // kit: itens do processo (operacao_itens_resultado) só pré-preenchem item que ainda não tem valor salvo aqui.
+  function mesclarComPncp(itensPncp, salvos, kit) {
+    const doKit = new Map((Array.isArray(kit) ? kit : []).map((k) => [String(k?.identificador ?? '').trim().replace(/^0+(?=\d)/, ''), k]));
     const porItem = new Map((Array.isArray(salvos) ? salvos : []).map((s) => [String(s?.item ?? ''), s]));
     const doEdital = (Array.isArray(itensPncp) ? itensPncp : []).filter((p) => /^\d{1,6}$/.test(String(p?.numero ?? ''))).map((p) => {
-      const item = String(p.numero), s = porItem.get(item) || {};
+      const item = String(p.numero), salvo = porItem.get(item) || {}, k = doKit.get(item);
+      const s = textoLivre(salvo.valorUnitario) || !k?.valor_unitario_proposta ? salvo : {
+        ...salvo, valorUnitario: deNumero(k.valor_unitario_proposta), marca: salvo.marca || k.marca || null, modelo: salvo.modelo || k.modelo || null,
+        fabricante: salvo.fabricante || k.fabricante || null, piso: salvo.piso || deNumero(k.valor_unitario_minimo), doKit: true,
+      };
       porItem.delete(item);
       return {
         item, descricao: textoLivre(p.descricao), quantidade: deNumero(p.quantidade), unidade: textoLivre(p.unidade) || null,
         estimado: p.orcamentoSigiloso ? null : deNumero(p.valorUnitarioEstimado),
         codigoCatalogo: /^\d{1,12}$/.test(String(p.codigoCatalogo ?? '')) ? String(p.codigoCatalogo) : null,
         valorUnitario: s.valorUnitario ?? null, marca: s.marca ?? null, modelo: s.modelo ?? null, fabricante: s.fabricante ?? null,
-        piso: s.piso ?? null, referencia: s.referencia ?? null,
+        piso: s.piso ?? null, referencia: s.referencia ?? null, ...(s.doKit ? { doKit: true } : {}),
       };
     });
     // Item salvo que sumiu do PNCP (retificação): fica na lista, para o cliente ver e decidir.
@@ -144,7 +160,7 @@
     return null;
   }
 
-  const api = { referenciaPncp, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp };
+  const api = { referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp };
   global.LicitaPropostas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
