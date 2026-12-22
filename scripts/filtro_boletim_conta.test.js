@@ -44,11 +44,18 @@ function ambiente({ remoto = null, erro = null, cache = {}, empresas = null, por
       if (!empresas) throw new Error("Cadastre uma empresa");
       return { organizacaoId: "org-1", empresa: empresas.find((e) => e.id === id) || empresas[0], empresas };
     },
+    BuscaAvancada: require("../busca-avancada.js"),
     normalizarUfs: (ufs) => [...new Set((Array.isArray(ufs) ? ufs : String(ufs || "").split(",")).map((s) => s.trim().toUpperCase()).filter((s) => ["AM", "SP"].includes(s)))],
   });
   for (const nome of ["normalizar", "palavrasDoFiltroBoletim", "donoFiltroBoletim", "chaveFiltroBoletimConta", "lerFiltroBoletim", "filtrosBoletimDasEmpresas", "carregarFiltroBoletimConta", "salvarFiltroBoletim"]) vm.runInContext(funcao(nome), contexto);
   return { contexto, dados, escritas, linhas };
 }
+test("filtro do boletim grava 'Não quero ver' e 'Precisa ter também' com as chaves do robô (excluir, limitar)", async () => {
+  const { contexto, escritas } = ambiente();
+  await contexto.salvarFiltroBoletim(["AM"], "papel", "obra; veículo", "A4");
+  assert.equal(JSON.stringify(escritas[0].valor.boletim_filtro), JSON.stringify({ ufs: ["AM"], uf: "AM", palavrasRaw: "papel", excluir: "obra, veículo", limitar: "A4" }));
+  assert.equal(contexto.lerFiltroBoletim().excluir, "obra, veículo");
+});
 const HCM = { id: "e-hcm", razao_social: "HCM" }, RYMO = { id: "e-rymo", razao_social: "RYMO" };
 
 test("sem empresa: navegador vazio recupera o filtro da conta", async () => {

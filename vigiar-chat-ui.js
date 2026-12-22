@@ -139,14 +139,49 @@
     return true;
   }
 
+  async function carregarMonitor(sb, processoId) {
+    try {
+      const r = await sb.from('operacao_monitor_processos').select('id_compra,link_portal,encerramento_propostas').eq('processo_id', processoId).maybeSingle();
+      return r.error ? null : r.data;
+    } catch { return null; } // sem monitor: usa só o processo
+  }
+
+  // Liga ou desliga o vigia (dossiê e cartão do Boletim/Encontrar usam este mesmo caminho). true = gravou.
+  async function alternarVigia({ sb, doc, processo, monitor, aviso, linkSeguro = (x) => x }) {
+    const ligar = !processo.chat_vigiar;
+    const patch = { chat_vigiar: ligar };
+    if (ligar) {
+      const r = await perguntar(doc, faltando(processo, monitor), { email: await emailAtual(sb), enviarTeste: (e) => enviarTesteEmail(sb, e) });
+      if (!r) return false;
+      if (r.url_origem) {
+        const seguro = linkSeguro(r.url_origem);
+        if (!seguro) { aviso('Esse link não parece o endereço do pregão no portal (cole o endereço completo, começando com https://).', 'erro'); return false; }
+        patch.url_origem = seguro;
+      }
+      if (r.data_sessao) patch.data_sessao = r.data_sessao;
+      const salvo = await sb.rpc('definir_email_aviso_chat', { p_email: r.email });
+      if (salvo.error) { aviso(`Não foi possível guardar o e-mail do aviso: ${salvo.error.message}`, 'erro'); return false; }
+    }
+    const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
+    if (error) { aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}: ${error.message}`, 'erro'); return false; }
+    Object.assign(processo, patch);
+    aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão, e cada mensagem do pregoeiro chega no seu e-mail.' : 'Vigia desligado para este processo.', 'info');
+    if (ligar) convidarCelular();
+    return true;
+  }
+
+  // Cartão do Boletim/Encontrar: inexigibilidade e credenciamento não têm sessão com chat, e edital encerrado
+  // há mais de 7 dias já passou da disputa (a sessão pode vir dias depois do fim das propostas).
+  function vigiaFazSentido(r, agora = Date.now()) {
+    if (!r || /inexigib|credenciamento/i.test(`${r.modalidadeNome || ''} ${r.modalidade || ''}`)) return false;
+    const fim = Date.parse(r.encerramento || '');
+    return !Number.isFinite(fim) || fim >= agora - 7 * 86400000;
+  }
+
   // Liga o dossiê: botão + selo dentro de alvo. recarregar() relê os processos da página depois de gravar.
   async function montar({ sb, alvo, processo, aviso, recarregar, linkSeguro = (x) => x }) {
     const doc = alvo.ownerDocument;
-    let monitor = null;
-    try {
-      const r = await sb.from('operacao_monitor_processos').select('id_compra,link_portal,encerramento_propostas').eq('processo_id', processo.id).maybeSingle();
-      monitor = r.error ? null : r.data;
-    } catch { /* sem monitor: usa só o processo */ }
+    const monitor = await carregarMonitor(sb, processo.id);
     const desenhar = () => {
       const caixa = el(doc, 'div', 'card lp-vigia');
       const botao = el(doc, 'button', processo.chat_vigiar ? 'btn' : 'btn primario', processo.chat_vigiar ? 'Parar de vigiar' : '🔔 Vigiar chat do pregoeiro');
@@ -164,32 +199,14 @@
       alvo.replaceChildren(caixa);
     };
     async function alternar() {
-      const ligar = !processo.chat_vigiar;
-      const patch = { chat_vigiar: ligar };
-      if (ligar) {
-        const r = await perguntar(doc, faltando(processo, monitor), { email: await emailAtual(sb), enviarTeste: (e) => enviarTesteEmail(sb, e) });
-        if (!r) return;
-        if (r.url_origem) {
-          const seguro = linkSeguro(r.url_origem);
-          if (!seguro) { aviso('Esse link não parece o endereço do pregão no portal (cole o endereço completo, começando com https://).', 'erro'); return; }
-          patch.url_origem = seguro;
-        }
-        if (r.data_sessao) patch.data_sessao = r.data_sessao;
-        const salvo = await sb.rpc('definir_email_aviso_chat', { p_email: r.email });
-        if (salvo.error) { aviso(`Não foi possível guardar o e-mail do aviso: ${salvo.error.message}`, 'erro'); return; }
-      }
-      const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
-      if (error) { aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}: ${error.message}`, 'erro'); return; }
-      Object.assign(processo, patch);
+      if (!(await alternarVigia({ sb, doc, processo, monitor, aviso, linkSeguro }))) return;
       desenhar();
-      aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão, e cada mensagem do pregoeiro chega no seu e-mail.' : 'Vigia desligado para este processo.', 'info');
-      if (ligar) convidarCelular();
       if (typeof recarregar === 'function') void recarregar();
     }
     desenhar();
   }
 
-  const api = { sessaoDe, portalDe, faltando, selo, emailValido, convidarCelular, montar };
+  const api = { sessaoDe, portalDe, faltando, selo, emailValido, convidarCelular, montar, carregarMonitor, alternarVigia, vigiaFazSentido };
   raiz.LicitaVigiarChat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
