@@ -589,13 +589,23 @@ const LOTE_LIMPEZA = 200;
 // sumiu da fonte sai até RENOVAR_DIAS depois (a tela já filtra data_ref >= hoje). Tem de ser >= os 7 dias do SQL.
 const RENOVAR_DIAS = 7;
 const corteLimpeza = (coletadoEm) => new Date(Date.parse(coletadoEm) - RENOVAR_DIAS * 864e5).toISOString();
+// 27/11-21/12: o SELECT de ids velhos (tipo + uf + coletado_em) estourava o statement timeout (57014) em toda rodada
+// sem o índice de supabase/prospeccao_indice_limpeza.sql, a exceção subia e a etapa, com tudo já gravado, nunca
+// fechava (robô vermelho todo dia). Limpeza é faxina: falhou, avisa e a etapa fecha assim mesmo. Não perde dado; o que
+// ficou para trás tem coletado_em velho e sai na limpeza da próxima volta (a tela já filtra data_ref >= hoje).
+// true = limpou tudo; false = ficou para a próxima volta.
 async function limpar(filtro, ctx) {
   const velhas = `${TABELA}?${filtro}&coletado_em=lt.${encodeURIComponent(corteLimpeza(ctx.coletadoEm))}&select=id&limit=${LOTE_LIMPEZA}`;
-  for (;;) {
-    const ids = (await (await restFetch(velhas)).json()).map((l) => l.id);
-    if (!ids.length) return;
-    await restFetch(`${TABELA}?id=in.(${ids.map((id) => encodeURIComponent(`"${id}"`)).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
-    if (ids.length < LOTE_LIMPEZA) return;
+  try {
+    for (;;) {
+      const ids = (await (await restFetch(velhas)).json()).map((l) => l.id);
+      if (!ids.length) return true;
+      await restFetch(`${TABELA}?id=in.(${ids.map((id) => encodeURIComponent(`"${id}"`)).join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      if (ids.length < LOTE_LIMPEZA) return true;
+    }
+  } catch (e) {
+    console.warn(`::warning::Limpeza de ${filtro} ficou para a próxima volta (etapa fecha assim mesmo): ${e.message}`);
+    return false;
   }
 }
 
@@ -664,7 +674,9 @@ async function main({ seco = false } = {}) {
     }
     ctx.etapa = null;
     console.log(`${chave}: ${Math.round((Date.now() - t0) / 1000)} s, ${chamadas - c0} chamadas, ${e.concluidaEm && !e.inicio ? `fechou com ${e.linhas} linhas` : "pela metade"}`);
-    await ctx.salvar(est, true);
+    // 21/12 (g3): o upsert do progresso em dados_robo deu 57014 aqui, fora do try, e derrubou a rodada inteira. Falhou,
+    // avisa e segue: o estado fica em memória e vai inteiro no próximo salvar (que tenta de novo ao fim de cada etapa).
+    await ctx.salvar(est, true).catch((err) => console.warn(`::warning::progresso não gravado depois de ${chave}: ${err.message}`));
     await salvarCobertura().catch((err) => console.warn("cobertura não gravada:", err.message));
   }
   if (!seco) {
@@ -679,6 +691,7 @@ async function main({ seco = false } = {}) {
       console.warn(`::warning::Limpeza dos vencidos ficou para a próxima rodada: ${e.message}`);
     }
   }
+  await ctx.salvar(est, true).catch((err) => console.warn(`::warning::progresso final não gravado (a próxima rodada refaz o que faltou): ${err.message}`));
   await salvarCobertura().catch(() => {});
   const resumo = Object.entries(ctx.gravadas).map(([k, v]) => `${k}=${v}`).join("; ");
   console.log(`Prospecção ${hoje} (grupo ${grupoAtual()}), rodada de ${Math.round((Date.now() - inicio) / 1000)} s e ${chamadas} chamadas às fontes: ${resumo || "nada novo gravado"}. `

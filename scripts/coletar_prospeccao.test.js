@@ -343,3 +343,30 @@ test("limpar: corte fica RENOVAR_DIAS antes do início da volta (linha igual que
   try { await P.limpar("tipo=eq.pca&uf=eq.SP", { coletadoEm: "2026-12-14T00:00:00Z" }); } finally { P.banco.restFetch = original; }
   assert.match(decodeURIComponent(caminhos[0]), /coletado_em=lt\.2026-12-07T00:00:00\.000Z&/);
 });
+
+// 27/11-21/12: o SELECT dos ids velhos dava 57014 em toda rodada, a exceção subia e a etapa (já toda gravada) nunca
+// fechava: robô vermelho todo dia. Limpeza falha vira aviso, nada é apagado e quem chama segue.
+test("limpar: timeout do banco não lança nem apaga nada; devolve false (etapa fecha, sobra sai na próxima volta)", async () => {
+  const deletes = [];
+  const original = P.banco.restFetch;
+  const aviso = console.warn;
+  const avisos = [];
+  console.warn = (m) => avisos.push(m);
+  P.banco.restFetch = async (caminho, op = {}) => {
+    if (op.method === "DELETE") { deletes.push(caminho); return { ok: true }; }
+    throw new Error('Supabase REST prospeccao_itens -> HTTP 500: {"code":"57014"}');
+  };
+  let r;
+  try { r = await P.limpar("tipo=eq.contrato&uf=eq.RJ", { coletadoEm: "2026-12-14T00:00:00Z" }); } finally {
+    P.banco.restFetch = original; console.warn = aviso;
+  }
+  assert.equal(r, false);
+  assert.equal(deletes.length, 0);
+  assert.match(avisos[0], /tipo=eq\.contrato&uf=eq\.RJ.*57014/);
+});
+
+test("limpar: sem erro devolve true", async () => {
+  const original = P.banco.restFetch;
+  P.banco.restFetch = async () => ({ ok: true, json: async () => [] });
+  try { assert.equal(await P.limpar("tipo=eq.pca&uf=eq.AM", { coletadoEm: "2026-12-14T00:00:00Z" }), true); } finally { P.banco.restFetch = original; }
+});
