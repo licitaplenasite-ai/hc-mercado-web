@@ -94,7 +94,7 @@
     return new Date(Math.max(agoraMs, ...avisos.map((a) => Date.parse(a.detectado) || 0))).toISOString();
   }
 
-  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS };
+  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS, JANELA_MS };
   if (typeof module === "object" && module.exports) module.exports = api;
   global.LicitaAvisoChat = api;
   if (typeof document === "undefined" || !document.head) return;
@@ -291,6 +291,8 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     ]);
   }
   api.blocoPreferencias = blocoPreferencias;
+  // A tela "Chat do pregoeiro" (chat-central-ui.js) marcou como lidas nesta mesma aba: a faixa acompanha.
+  api.relerLidas = () => { if (!chaveLidas) return; naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); };
 
   async function iniciar() {
     if (!global.supabase && !window.__sbClient) return;
