@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minhas propostas — LicitaPlena</title>
+<link rel="icon" type="image/png" href="favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
+<link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="menu-lateral.css">
+<!-- Tema: mesma chave do painel; claro é o padrão, só quem escolheu "escuro" fica no escuro. -->
+<script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}if(t!=="escuro")document.documentElement.classList.add("tema-claro");document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
+<style>
+/* Design System (ds-tokens.css): mesmas regras de componentes de quadros.html/processos.html; destaque ciano da marca. */
+*{box-sizing:border-box}
+[data-theme="dark"]{color-scheme:dark}[data-theme="light"]{color-scheme:light}
+body{margin:0;background:var(--surface-page);color:var(--text-primary);font:var(--text-body);font-family:var(--font-sans)}
+button,input,select{font-family:var(--font-sans)}
+:is(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 24px;background:var(--surface-default);border-bottom:1px solid var(--border-default)}
+header .marca{display:flex;align-items:center;gap:8px;color:var(--text-primary);text-decoration:none;font:600 16px/24px var(--font-sans)}
+.marca-placa{display:inline-grid;place-content:center;width:32px;height:32px;flex:none}.marca-placa img{width:24px;height:24px;display:block}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:500 14px/16px var(--font-sans);cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--surface-sunken)}
+.btn:disabled{color:var(--text-disabled);cursor:not-allowed}
+.btn.primario{background:var(--action-strong);border-color:transparent;color:var(--action-on)}
+.btn.primario:hover{background:var(--action-strong-hover)}
+.btn.primario:disabled{background:var(--surface-sunken);color:var(--text-disabled);border-color:var(--border-default)}
+.btn.mini{min-height:28px;padding:0 10px;margin-top:4px;font-size:13px;border-color:#22D3EE;color:var(--text-primary)}
+.tema-icone{width:40px;padding:0;font-size:16px}
+main{padding:24px 24px 56px;min-width:0;max-width:1440px;margin:0 auto}
+.topo{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.topo h1{font:var(--text-title);margin:0 0 4px}
+.topo p,.vazio,.sub{color:var(--text-secondary);line-height:1.5;margin:0}
+.sub{display:block;font-size:12px;line-height:16px}
+label{display:block;font:var(--text-label);margin:0 0 6px}
+select,input{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:var(--text-body)}
+input:focus{border-color:#22D3EE}
+.empresa{min-width:260px}
+.aviso{display:none;margin:0 0 16px;border:1px solid;border-radius:var(--radius-card);padding:12px 16px;line-height:1.5}
+.aviso.erro{display:block;color:var(--error-text);border-color:var(--error-border);background:var(--error-bg)}
+.aviso.info{display:block;color:var(--info-text);border-color:var(--info-border);background:var(--info-bg)}
+.vazio{padding:32px 16px;text-align:center}.vazio p{margin-bottom:12px}
+.card{background:var(--surface-default);border:1px solid var(--border-default);border-radius:var(--radius-card);padding:16px}
+.tabela-rolagem{overflow-x:auto}
+.tabela{width:100%;border-collapse:collapse;font-size:14px}
+.tabela th{text-align:left;font:var(--text-label);color:var(--text-secondary);padding:8px;border-bottom:1px solid var(--border-default);white-space:nowrap}
+.tabela td{padding:8px;border-bottom:1px solid var(--border-default);vertical-align:top}
+.tabela td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.itens td input{min-width:96px}.itens td[data-rotulo="Valor unitário (R$)"] input{min-width:120px;font-variant-numeric:tabular-nums;text-align:right}
+.itens td.desc{min-width:220px;max-width:340px}.desc-texto{display:block;overflow-wrap:anywhere}
+tr.com-aviso td{border-bottom:0}
+tr.linha-aviso td{color:var(--error-text);background:var(--error-bg);font-size:13px;padding:6px 8px}
+.selo{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border:1px solid var(--border-default);border-radius:999px;background:var(--surface-sunken);font:var(--text-label);white-space:nowrap}
+.selo.ok{background:var(--success-bg);border-color:var(--success-border);color:var(--success-text)}
+.erro-texto{color:var(--error-text)}
+.barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:0 0 12px}
+.barra .acoes{display:flex;gap:8px;flex-wrap:wrap}
+#ed-resumo{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.cabeca-edital{border-left:3px solid #22D3EE;padding-left:12px;margin-bottom:16px}
+.cabeca-edital h2{font:var(--text-section);margin:0 0 4px}
+.regras{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.5}
+/* Celular: cada item vira um cartão com rótulo em cada campo. */
+@media(max-width:760px){
+  header{padding:8px 12px}main{padding:16px}.empresa{min-width:0;flex:1 1 100%}
+  .tabela thead{display:none}.tabela,.tabela tbody,.tabela tr,.tabela td{display:block;width:100%}
+  .tabela tr[data-item],.tabela tbody tr:not(.linha-aviso){border:1px solid var(--border-default);border-radius:var(--radius-card);margin:0 0 4px;padding:8px}
+  .tabela td{border:0;padding:4px 0}.tabela td.num{text-align:left}
+  .tabela td[data-rotulo]::before{content:attr(data-rotulo);display:block;font:var(--text-label);color:var(--text-secondary)}
+  .itens td.desc{max-width:none}tr.linha-aviso{margin:0 0 12px;border-radius:var(--radius-card)}
+}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
+</head>
+<body>
+<header><a class="marca" href="painel.html" title="Voltar ao painel principal"><span class="marca-placa"><img src="logo-icone.svg" alt=""></span>LicitaPlena</a><div class="acoes"><a class="btn" href="propostas.html">Minhas propostas</a><button class="btn tema-icone" id="btn-tema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">☾</button></div></header>
+<main id="propostas-tela">
+  <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+  <section id="lista">
+    <div class="topo"><div><h1>Minhas propostas</h1><p>As propostas que você montou a partir dos editais. Quando ficar pronta, a extensão preenche o cadastro no Compras.gov; você confere e clica Salvar no portal.</p></div><div class="empresa"><label for="empresa-atual">Empresa ativa</label><select id="empresa-atual"></select></div></div>
+    <div class="card" id="lista-corpo"><p class="vazio">Carregando…</p></div>
+  </section>
+
+  <section id="editor" hidden>
+    <div class="topo"><div><h1>Cadastrar proposta</h1><p>Preencha o valor unitário (até 4 casas), a marca e o modelo de cada item que vai cotar. Item sem valor fica de fora.</p></div></div>
+    <div class="cabeca-edital"><h2 id="ed-titulo">Edital</h2><p class="sub" id="ed-objeto"></p></div>
+    <div class="barra">
+      <div id="ed-resumo"></div>
+      <div class="acoes"><button class="btn" id="btn-recarregar" type="button">Recarregar</button><button class="btn" id="btn-usar-todos" type="button" disabled>Usar todas as referências</button><button class="btn primario" id="btn-salvar" type="button" disabled>Salvar proposta</button></div>
+    </div>
+    <div class="card" id="ed-itens"><p class="vazio">Carregando…</p></div>
+    <p class="regras">"Usar" só preenche itens com o valor vazio: nada do que você digitou é trocado. O sistema avisa valor acima do estimado do edital, abaixo do seu piso e texto maior do que o portal aceita (50 caracteres em marca/fabricante e em modelo); nada é cortado. A extensão confere tudo de novo no portal, nunca clica em Salvar e nunca marca termo nem declaração por você.</p>
+  </section>
+</main>
+
+<script src="propostas-cadastro.js"></script>
+<script src="precificacao-item.js"></script>
+<script src="itens-processo-ui.js"></script>
+<script src="propostas-ui.js"></script>
+<script>
+(() => {
+  const btn = document.getElementById("btn-tema");
+  const atualizar = () => { const claro = document.documentElement.classList.contains("tema-claro"); btn.textContent = claro ? "☀" : "☾"; btn.title = claro ? "Mudar para tema escuro" : "Mudar para tema claro"; };
+  btn.addEventListener("click", () => { const claro = document.documentElement.classList.toggle("tema-claro"); document.documentElement.dataset.theme = claro ? "light" : "dark"; try { localStorage.setItem("licitaplena_tema", claro ? "claro" : "escuro"); } catch (_) {} atualizar(); });
+  atualizar();
+})();
+</script>
+<script src="aviso-chat.js" defer></script>
+</body>
+</html>

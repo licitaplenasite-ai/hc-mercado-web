@@ -14,7 +14,7 @@ const COMPRA = "16013705000332026"; // UASG 160137, pregão 05, número 33, ano 
 
 const item = (id, identificador, valor) => ({ id, organizacao_id: ORG, processo_id: P1, identificador, quantidade: "10", valor_unitario_proposta: valor, marca: "Acme", modelo: null, fabricante: "Fab", valor_unitario_minimo: "9.00", numero_ordem: identificador });
 
-function instalar({ processos, itens = [item(I1, "1", "10.00"), item(I2, "2", null)] }) {
+function instalar({ processos, itens = [item(I1, "1", "10.00"), item(I2, "2", null)], propostas = null }) {
   const chamadas = [];
   global.fetch = async (url, op = {}) => {
     const u = new URL(url), h = op.headers || {};
@@ -22,6 +22,7 @@ function instalar({ processos, itens = [item(I1, "1", "10.00"), item(I2, "2", nu
     if (u.pathname === "/auth/v1/user") return h.Authorization === "Bearer T" ? Response.json({ id: U }) : new Response("{}", { status: 401 });
     if (u.pathname === "/rest/v1/clientes") return Response.json([{ status: "aprovado" }]);
     if (u.pathname === "/rest/v1/operacao_processos") return Response.json(processos);
+    if (u.pathname === "/rest/v1/operacao_propostas") return typeof propostas === "number" ? new Response("{}", { status: propostas }) : propostas ? Response.json(propostas) : new Response("{}", { status: 404 });
     if (u.pathname === "/rest/v1/operacao_itens_resultado") {
       const pid = u.searchParams.get("processo_id").slice(3); // a RLS devolve só linhas do processo pedido
       const linhas = itens.map((i) => ({ ...i, processo_id: pid }));
@@ -79,4 +80,26 @@ test("anticonluio: conta quantas empresas (CNPJ) da conta têm processo nesta co
   assert.equal(JSON.parse((await handler(ev())).body).empresasNaCompra, 1);
   instalar({ processos: [proc(P1, "33/2026")] });
   assert.equal(JSON.parse((await handler(ev())).body).empresasNaCompra, 1);
+}));
+
+test("Minhas propostas é a fonte: 4 casas, só item sem problema, sem ler os itens do kit", () => comFetch(async () => {
+  const itensProposta = [
+    { item: "1", quantidade: "10", estimado: "2.5", valorUnitario: "2.4567", marca: "BIC", modelo: "Cristal", fabricante: null, piso: "2" },
+    { item: "2", quantidade: "5", estimado: "2.5", valorUnitario: "3" }, // acima do estimado: fica de fora
+    { item: "3", quantidade: "1", valorUnitario: null },
+  ];
+  const c = instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P1, organizacao_id: ORG, status: "rascunho", itens: itensProposta }] });
+  const corpo = JSON.parse((await handler(ev())).body);
+  assert.equal(corpo.origem, "minhas-propostas");
+  assert.equal(corpo.pendentes, 1);
+  assert.deepEqual(corpo.itens, [{ item: "1", quantidade: "10", valorUnitario: "2.4567", marca: "BIC", modelo: "Cristal", fabricante: null, valorMinimo: "2" }]);
+  assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_itens_resultado"));
+  assert.match(c.find((x) => x.caminho === "/rest/v1/operacao_propostas").busca, new RegExp(`processo_id=eq\\.${P1}&organizacao_id=eq\\.${ORG}`));
+}));
+
+test("Minhas propostas: linha de outro processo é ignorada; erro do banco (não 404) não cai nos itens antigos", () => comFetch(async () => {
+  instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P2, organizacao_id: ORG, status: "pronta", itens: [{ item: "9", valorUnitario: "1" }] }] });
+  assert.equal(JSON.parse((await handler(ev())).body).itens[0].item, "1");
+  instalar({ processos: [proc(P1, "33/2026")], propostas: 500 });
+  assert.equal((await handler(ev())).statusCode, 503);
 }));

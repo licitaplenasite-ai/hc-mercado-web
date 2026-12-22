@@ -1,0 +1,135 @@
+/* global document, localStorage, sessionStorage */
+// Smoke de propostas.html com Supabase e /api simulados por rota do Playwright (sem banco local). Sirva a pasta em 127.0.0.1:8897.
+//   SITE=http://127.0.0.1:8897 node ambiente-teste/e2e-minhas-propostas-simulado.cjs   (SEM_TABELA=1 testa o aviso do SQL)
+const path = require('node:path');
+const { chromium } = require('C:/Users/harre/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright-core');
+const SITE = process.env.SITE || 'http://127.0.0.1:8897';
+const PRINTS = 'C:/Users/harre/Desktop/LICITAPLENA/_historico/prints-minhas-propostas';
+require('node:fs').mkdirSync(PRINTS, { recursive: true });
+const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002', PROC = 'aaaaaaaa-0000-4000-8000-000000000004';
+const processo = { id: PROC, organizacao_id: ORG, empresa_id: EMP, numero: '90033/2026', objeto: 'Aquisição de material de expediente', orgao: 'Tribunal Regional Eleitoral do Amazonas', url_origem: 'https://pncp.gov.br/app/editais/05958619000129/2026/42', origem_externa_id: '05958619000129-1-000042/2026' };
+const itensPncp = [
+  { numero: 1, descricao: 'Caneta esferográfica azul, ponta média 1,0 mm, corpo transparente', quantidade: 500, unidade: 'Unidade', valorUnitarioEstimado: 1.2345, codigoCatalogo: '123456' },
+  { numero: 2, descricao: 'Papel A4 75 g/m², resma com 500 folhas', quantidade: 200, unidade: 'Resma', valorUnitarioEstimado: 28.9, codigoCatalogo: '654321' },
+  { numero: 3, descricao: 'Grampeador de mesa 26/6, capacidade 25 folhas', quantidade: 20, unidade: 'Unidade', valorUnitarioEstimado: 35, orcamentoSigiloso: false },
+];
+let tabela = process.env.SEM_TABELA === '1' ? 'ausente' : 'ok', salvo = null;
+const res = (route, status, body) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify(body) });
+const falhas = [];
+const passo = async (nome, fn) => { try { await fn(); console.log('OK  ', nome); } catch (e) { falhas.push(nome); console.log('FALHA', nome, '-', e.message.split('\n')[0]); } };
+const exigir = (c, m) => { if (!c) throw new Error(m); };
+
+(async () => {
+  const nav = await chromium.launch({ channel: 'msedge', headless: true });
+  const ctx = await nav.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript(([u]) => {
+    localStorage.setItem('sb-lsqjamqvmrcyrvowndiu-auth-token', JSON.stringify({ access_token: 'T', refresh_token: 'R', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: u, email: 'teste@exemplo.test' } }));
+    sessionStorage.setItem('lp_trava_aprovado', JSON.stringify({ usuario: u, ate: Date.now() + 3600000 }));
+  }, [U]);
+  await ctx.route('https://lsqjamqvmrcyrvowndiu.supabase.co/**', async (route) => {
+    const r = route.request(), u = new URL(r.url()), m = r.method();
+    if (m === 'OPTIONS') return res(route, 200, {});
+    const objeto = /vnd\.pgrst\.object/.test(r.headers().accept || '');
+    if (u.pathname === '/auth/v1/user') return res(route, 200, { id: U, email: 'teste@exemplo.test' });
+    if (u.pathname === '/rest/v1/rpc/bootstrap_operacao') return res(route, 200, ORG);
+    if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
+    if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA' }]);
+    if (u.pathname === '/rest/v1/operacao_processos') return res(route, 200, objeto ? processo : [processo]);
+    if (u.pathname === '/rest/v1/operacao_propostas') {
+      if (tabela === 'ausente') return res(route, 404, { code: 'PGRST205', message: "Could not find the table 'public.operacao_propostas' in the schema cache" });
+      if (m === 'POST') { salvo = JSON.parse(r.postData()); return res(route, 201, [{ processo_id: salvo.processo_id }]); }
+      const linha = salvo && { ...salvo, operacao_processos: { numero: processo.numero, objeto: processo.objeto, orgao: processo.orgao, empresa_id: EMP } };
+      if (objeto) return linha ? res(route, 200, linha) : res(route, 406, { code: 'PGRST116', details: 'The result contains 0 rows', message: 'JSON object requested, multiple (or no) rows returned' });
+      return res(route, 200, linha ? [linha] : []);
+    }
+    return res(route, 200, objeto ? {} : []);
+  });
+  await ctx.route(SITE + '/api/**', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/api/pncp-itens') return res(route, 200, { erro: null, itens: itensPncp });
+    if (u.pathname === '/api/comprasgov-precos') return res(route, 200, { ok: true, dados: { estatisticas: { mediana: u.searchParams.get('codigoItemCatalogo') === '123456' ? 1.1 : 27.5, quantidadePrecos: 9 } } });
+    return res(route, 200, {});
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => falhas.push('erro de página: ' + e.message));
+  p.on('dialog', (d) => d.accept());
+  const print = (n) => p.screenshot({ path: path.join(PRINTS, n), fullPage: true });
+
+  if (tabela === 'ausente') {
+    await passo('sem o SQL rodado: avisa claro e não deixa salvar', async () => {
+      await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
+      await p.locator('#ed-itens tr[data-item="1"]').waitFor({ timeout: 20000 });
+      exigir(/operacao_propostas\.sql/.test(await p.textContent('#aviso')), 'aviso do SQL: ' + await p.textContent('#aviso'));
+      exigir(await p.isDisabled('#btn-salvar'), 'salvar deveria estar desligado');
+      await print('01-sem-sql.png');
+    });
+  } else {
+    await passo('abre com os 3 itens do PNCP e as referências', async () => {
+      await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
+      await p.locator('#ed-itens tr[data-item="3"]').waitFor({ timeout: 20000 });
+      await p.waitForFunction(() => document.querySelectorAll('[data-usar]').length === 2, null, { timeout: 15000 });
+      exigir((await p.textContent('#ed-titulo')).includes('90033/2026'), 'título');
+      await print('02-itens-carregados.png');
+    });
+    await passo('digitar valor com 4 casas calcula o total; acima do estimado avisa', async () => {
+      const v = p.locator('tr[data-item="1"] [data-campo="valorUnitario"]');
+      await v.fill('1,2399'); await v.press('Tab');
+      await p.locator('tr[data-aviso="1"]').waitFor();
+      exigir(/acima do estimado/.test(await p.textContent('tr[data-aviso="1"]')), 'aviso estimado');
+      await v.fill('1,1999'); await v.press('Tab');
+      await p.waitForFunction(() => !document.querySelector('tr[data-aviso="1"]'));
+      exigir((await p.textContent('tr[data-item="1"] [data-total]')).trim() === 'R$ 599,95', 'total: ' + await p.textContent('tr[data-item="1"] [data-total]'));
+      exigir(await p.inputValue('tr[data-item="1"] [data-campo="valorUnitario"]') === '1,1999', 'mostra 4 casas');
+    });
+    await passo('piso acima do valor avisa; texto longo avisa e não corta', async () => {
+      const piso = p.locator('tr[data-item="1"] [data-campo="piso"]');
+      await piso.fill('1,50'); await piso.press('Tab');
+      await p.locator('tr[data-aviso="1"]').waitFor();
+      exigir(/abaixo do seu piso/.test(await p.textContent('tr[data-aviso="1"]')), 'aviso piso');
+      await piso.fill('1,10'); await piso.press('Tab');
+      const longo = 'Modelo ' + 'X'.repeat(60);
+      const mod = p.locator('tr[data-item="1"] [data-campo="modelo"]');
+      await mod.fill(longo); await mod.press('Tab');
+      await p.locator('tr[data-aviso="1"]').waitFor();
+      exigir(await p.inputValue('tr[data-item="1"] [data-campo="modelo"]') === longo, 'texto cortado');
+      await print('03-avisos.png');
+      await mod.fill('Cristal 1.0'); await mod.press('Tab');
+      await p.fill('tr[data-item="1"] [data-campo="marca"]', 'BIC'); await p.press('tr[data-item="1"] [data-campo="marca"]', 'Tab');
+    });
+    await passo('Usar todos só preenche o item 2 (vazio) e não toca no item 1', async () => {
+      await p.click('#btn-usar-todos');
+      exigir(await p.inputValue('tr[data-item="1"] [data-campo="valorUnitario"]') === '1,1999', 'sobrescreveu item 1');
+      exigir(await p.inputValue('tr[data-item="2"] [data-campo="valorUnitario"]') === '27,5000', 'item 2: ' + await p.inputValue('tr[data-item="2"] [data-campo="valorUnitario"]'));
+      exigir(/não mudaram/.test(await p.textContent('#aviso')), 'aviso usar todos');
+    });
+    await passo('salvar grava itens com 4 casas e status pronta', async () => {
+      await p.click('#btn-salvar');
+      await p.waitForFunction(() => /Proposta salva/.test(document.getElementById('aviso').textContent), null, { timeout: 10000 });
+      exigir(salvo && salvo.status === 'pronta' && salvo.organizacao_id === ORG, 'status salvo: ' + salvo?.status);
+      const i1 = salvo.itens.find((i) => i.item === '1');
+      exigir(i1.valorUnitario === '1.1999' && i1.piso === '1.1' && i1.marca === 'BIC' && !('refEstado' in i1), 'item 1 salvo: ' + JSON.stringify(i1));
+      const { montarLote } = require('../propostas-cadastro.js');
+      const lote = montarLote(salvo.itens);
+      exigir(lote.lote.length === 2 && lote.lote[0].valorUnitario === '1.1999' && lote.lote[0].valorMinimo === '1.1', 'lote: ' + JSON.stringify(lote));
+      await print('04-salva-pronta.png');
+    });
+    await passo('lista Minhas propostas mostra a proposta pronta', async () => {
+      await p.goto(`${SITE}/propostas.html`);
+      await p.locator('#lista-corpo table').waitFor({ timeout: 15000 });
+      const t = await p.textContent('#lista-corpo');
+      exigir(/Pronta para preencher/.test(t) && /2 de 3/.test(t), 'lista: ' + t);
+      await print('05-lista.png');
+    });
+    await passo('celular 375: cartões legíveis', async () => {
+      await p.setViewportSize({ width: 375, height: 812 });
+      await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
+      await p.locator('#ed-itens tr[data-item="3"]').waitFor({ timeout: 20000 });
+      const larg = await p.evaluate(() => document.documentElement.scrollWidth);
+      exigir(larg <= 380, 'rolagem horizontal no celular: ' + larg);
+      await print('06-celular.png');
+    });
+  }
+  await nav.close();
+  console.log(falhas.length ? `FALHAS: ${falhas.join(' | ')}` : 'TUDO OK');
+  process.exit(falhas.length ? 1 : 0);
+})();

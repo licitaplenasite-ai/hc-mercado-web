@@ -1,0 +1,227 @@
+/* global document, localStorage, location, window, fetch, URLSearchParams, SUPABASE_URL, SUPABASE_ANON_KEY */
+// Tela "Minhas propostas" (propostas.html). Sem ?processo: lista das propostas da empresa ativa. Com ?processo=<id>:
+// itens do edital carregados do PNCP, o cliente preenche marca, modelo, fabricante, valor (4 casas) e piso, e salva em
+// operacao_propostas (supabase/operacao_propostas.sql, RLS por empresa). A extensão lê esse salvo por /api/proposta-lote.
+// Contas e conferências em propostas-cadastro.js (testado); aqui só tela, banco e PNCP.
+(function (global) {
+  'use strict';
+  const L = global.LicitaPropostas, IP = () => global.LicitaItensProcesso;
+  const CHAVE_EMPRESA = 'licitaplena_empresa_operacional_id';
+  const MAX_REFERENCIAS = 60; // por abertura: a Pesquisa de Preços tem teto por minuto
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  // Tabela ainda não criada no banco (o dono roda o .sql): PostgREST responde 42P01 / PGRST205 / PGRST200.
+  const semTabela = (e) => ['42P01', 'PGRST205', 'PGRST200'].includes(e?.code) || /operacao_propostas/.test(String(e?.message || ''));
+  const AVISO_SQL = 'Falta um passo no banco para salvar propostas: peça para rodar o arquivo supabase/operacao_propostas.sql no Supabase. Você já pode ver os itens do edital, mas nada será salvo até lá.';
+
+  function iniciar(sb) {
+    const $ = (id) => document.getElementById(id);
+    const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0 };
+    function aviso(texto, tipo = 'info') { const e = $('aviso'); e.textContent = texto || ''; e.className = texto ? `aviso ${tipo}` : 'aviso'; }
+    // Valor guardado -> campo: "11.87" vira "11,8700"; o que não dá para ler aparece como foi digitado.
+    const campoValor = (t) => { if (!t) return ''; const n = L.lerValor(t); return n === null ? t : L.reais4(n); };
+    const reais4 = (t) => { const n = L.lerValor(t); return n === null ? '—' : `R$ ${L.reais4(n)}`; };
+
+    async function autenticar() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) { location.replace('login.html?voltar=/propostas'); return false; }
+      estado.sessao = session;
+      return true;
+    }
+
+    // ---------- lista ----------
+    async function carregarLista() {
+      $('lista').hidden = false; $('editor').hidden = true;
+      const { data: empresas, error: e1 } = await sb.from('operacao_empresas').select('id,razao_social').eq('organizacao_id', estado.orgId).eq('ativo', true).order('razao_social');
+      if (e1) { aviso('Não foi possível carregar as empresas agora. Recarregue a página em instantes.', 'erro'); return; }
+      let preferida = ''; try { preferida = localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { /* sem armazenamento */ }
+      const empresaId = (empresas || []).some((e) => e.id === preferida) ? preferida : empresas?.[0]?.id || '';
+      $('empresa-atual').innerHTML = (empresas || []).map((e) => `<option value="${esc(e.id)}">${esc(e.razao_social)}</option>`).join('');
+      $('empresa-atual').value = empresaId;
+      if (!empresaId) { $('lista-corpo').innerHTML = '<div class="vazio"><p>Cadastre sua empresa para montar propostas.</p><a class="btn primario" href="operacao.html">Cadastrar em Minhas empresas e documentos</a></div>'; return; }
+      const { data, error } = await sb.from('operacao_propostas')
+        .select('processo_id,status,itens,atualizado_em,operacao_processos!inner(numero,objeto,orgao,empresa_id)')
+        .eq('operacao_processos.empresa_id', empresaId).order('atualizado_em', { ascending: false }).limit(200);
+      if (error) {
+        if (semTabela(error)) { aviso(AVISO_SQL, 'erro'); $('lista-corpo').innerHTML = ''; return; }
+        aviso('Não foi possível carregar as propostas agora. Tente de novo em instantes.', 'erro'); return;
+      }
+      if (!data?.length) {
+        $('lista-corpo').innerHTML = '<div class="vazio"><p>Nenhuma proposta ainda. No Boletim ou no Encontrar Licitações, clique em <b>Cadastrar proposta</b> no cartão do edital.</p><a class="btn primario" href="painel.html#boletim">Ir para o Boletim</a></div>';
+        return;
+      }
+      $('lista-corpo').innerHTML = `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Edital</th><th>Itens cotados</th><th>Situação</th><th>Atualizada</th><th></th></tr></thead><tbody>${data.map((p) => {
+        const itens = Array.isArray(p.itens) ? p.itens : [], cotados = itens.filter((i) => String(i?.valorUnitario ?? '').trim()).length;
+        const pr = p.operacao_processos || {};
+        return `<tr><td data-rotulo="Edital"><b>${esc(pr.numero || 'Sem número')}</b><span class="sub">${esc(pr.objeto || '')}${pr.orgao ? ` · ${esc(pr.orgao)}` : ''}</span></td>
+          <td data-rotulo="Itens cotados">${cotados} de ${itens.length}</td>
+          <td data-rotulo="Situação">${p.status === 'pronta' ? '<span class="selo ok">Pronta para preencher</span>' : '<span class="selo">Rascunho</span>'}</td>
+          <td data-rotulo="Atualizada">${esc(new Date(p.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
+          <td><a class="btn" href="propostas.html?processo=${esc(p.processo_id)}">Abrir</a></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    }
+
+    // ---------- editor ----------
+    async function abrirProcesso(id) {
+      $('lista').hidden = true; $('editor').hidden = false;
+      const { data: p, error } = await sb.from('operacao_processos').select('id,organizacao_id,empresa_id,numero,objeto,orgao,url_origem,origem_externa_id').eq('id', id).maybeSingle();
+      if (error || !p) { aviso('Este processo não foi encontrado ou é de outra empresa.', 'erro'); return; }
+      estado.processo = p;
+      $('ed-titulo').textContent = `${p.numero || 'Edital'} · ${p.orgao || ''}`.replace(/ · $/, '');
+      $('ed-objeto').textContent = p.objeto || '';
+      const salvo = await sb.from('operacao_propostas').select('status,itens').eq('processo_id', p.id).maybeSingle();
+      if (salvo.error) { estado.semTabela = semTabela(salvo.error); aviso(estado.semTabela ? AVISO_SQL : 'Não foi possível ler a proposta salva. Não salve agora para não perder o que já estava lá; recarregue em instantes.', 'erro'); }
+      const ref = L.referenciaPncp(p);
+      let pncp = [];
+      if (!ref) aviso('Este processo não tem o link do PNCP. Só aparecem os itens que você já salvou.', 'erro');
+      else {
+        $('ed-itens').innerHTML = '<p class="vazio">Carregando os itens do edital no PNCP…</p>';
+        try {
+          const r = await fetch(`/api/pncp-itens?${new URLSearchParams(ref)}`, { headers: { Authorization: `Bearer ${estado.sessao.access_token}` } });
+          const j = await r.json();
+          pncp = Array.isArray(j.itens) ? j.itens : [];
+          if (!pncp.length) aviso('O PNCP não devolveu os itens deste edital agora. Tente Recarregar em instantes.', 'erro');
+        } catch { aviso('Sem conexão com o PNCP agora. Tente Recarregar em instantes.', 'erro'); }
+      }
+      estado.itens = L.mesclarComPncp(pncp, salvo.data?.itens);
+      estado.salvoComErro = Boolean(salvo.error) && !estado.semTabela;
+      desenhar();
+      void buscarReferencias();
+    }
+
+    function linhaItem(i) {
+      const total = L.totalCentavos(i.quantidade, i.valorUnitario);
+      const avisos = L.avisosItem(i);
+      const ref = L.lerValor(i.referencia);
+      const k = esc(i.item);
+      return `<tr data-item="${k}" class="${avisos.length ? 'com-aviso' : ''}">
+        <td data-rotulo="Item"><b>${k}</b></td>
+        <td data-rotulo="Descrição" class="desc"><span class="desc-texto">${esc(i.descricao)}</span><span class="sub">${esc(i.quantidade ? L.reais4(L.lerValor(i.quantidade)).replace(/,?0+$/, '') : '—')} ${esc(i.unidade || '')}</span></td>
+        <td data-rotulo="Estimado (unit.)" class="num">${i.estimado ? reais4(i.estimado) : '<span class="sub">Sigiloso ou não informado</span>'}</td>
+        <td data-rotulo="Referência" class="num">${ref !== null ? `${reais4(i.referencia)}<span class="sub">Mediana Compras.gov</span>${String(i.valorUnitario ?? '').trim() ? '' : `<button class="btn mini" type="button" data-usar="${k}">Usar</button>`}` : `<span class="sub">${esc(i.refEstado || 'Sem referência')}</span>`}</td>
+        <td data-rotulo="Valor unitário (R$)"><input data-campo="valorUnitario" inputmode="decimal" placeholder="0,0000" value="${esc(campoValor(i.valorUnitario))}" aria-label="Valor unitário do item ${k}"></td>
+        <td data-rotulo="Total" class="num" data-total>${total === null ? '—' : L.reais2(total)}</td>
+        <td data-rotulo="Piso (opcional)"><input data-campo="piso" inputmode="decimal" placeholder="—" value="${esc(campoValor(i.piso))}" aria-label="Piso do item ${k}"></td>
+        <td data-rotulo="Marca"><input data-campo="marca" value="${esc(i.marca)}" aria-label="Marca do item ${k}"></td>
+        <td data-rotulo="Modelo"><input data-campo="modelo" value="${esc(i.modelo)}" aria-label="Modelo do item ${k}"></td>
+        <td data-rotulo="Fabricante"><input data-campo="fabricante" value="${esc(i.fabricante)}" aria-label="Fabricante do item ${k}"></td>
+      </tr>${avisos.length ? `<tr class="linha-aviso" data-aviso="${k}"><td colspan="10">${avisos.map((a) => esc(a.mensagem)).join('<br>')}</td></tr>` : ''}`;
+    }
+    function resumo() {
+      const { lote, pendentes } = L.montarLote(estado.itens);
+      const total = lote.reduce((s, l) => s + (L.totalCentavos(l.quantidade, l.valorUnitario) ?? 0n), 0n);
+      const status = L.statusProposta(estado.itens);
+      $('ed-resumo').innerHTML = `<span class="selo ${status === 'pronta' ? 'ok' : ''}">${status === 'pronta' ? 'Pronta para preencher' : 'Rascunho'}</span>
+        <span>${lote.length} de ${estado.itens.length} itens cotados</span><span>Total: <b>${L.reais2(total)}</b></span>
+        ${pendentes.length ? `<span class="erro-texto">${pendentes.length} ${pendentes.length === 1 ? 'item precisa' : 'itens precisam'} de ajuste</span>` : ''}`;
+      const usaveis = estado.itens.filter((i) => !String(i.valorUnitario ?? '').trim() && L.lerValor(i.referencia) !== null).length;
+      $('btn-usar-todos').disabled = !usaveis;
+      $('btn-usar-todos').textContent = usaveis ? `Usar todas as referências (${usaveis})` : 'Usar todas as referências';
+      $('btn-salvar').disabled = estado.semTabela || estado.salvoComErro || !estado.processo;
+    }
+    function desenhar() {
+      $('ed-itens').innerHTML = estado.itens.length
+        ? `<div class="tabela-rolagem"><table class="tabela itens"><thead><tr><th>Item</th><th>Descrição</th><th>Estimado</th><th>Referência</th><th>Valor unitário</th><th>Total</th><th>Piso</th><th>Marca</th><th>Modelo</th><th>Fabricante</th></tr></thead><tbody>${estado.itens.map(linhaItem).join('')}</tbody></table></div>`
+        : '<p class="vazio">Nenhum item para mostrar.</p>';
+      resumo();
+    }
+    // Ao sair do campo: guarda o valor em texto canônico (4 casas) e redesenha só a linha. Valor que não dá para ler fica
+    // como foi digitado, para o aviso aparecer (nada é apagado nem cortado).
+    function aoSairDoCampo(input) {
+      const tr = input.closest('tr[data-item]'); if (!tr) return;
+      const i = estado.itens.find((x) => x.item === tr.dataset.item); if (!i) return;
+      const campo = input.dataset.campo, bruto = input.value.trim();
+      let valor = bruto || null;
+      if (['valorUnitario', 'piso'].includes(campo) && bruto) { const n = L.lerValor(bruto); valor = n === null ? bruto : L.canonico(n); }
+      if ((i[campo] ?? null) === valor) return;
+      estado.itens = estado.itens.map((x) => (x === i ? { ...x, [campo]: valor } : x));
+      estado.sujo = true;
+      substituirLinha(tr.dataset.item);
+    }
+    function substituirLinha(numero) {
+      const tr = $('ed-itens').querySelector(`tr[data-item="${CSS.escape(numero)}"]`); if (!tr) return;
+      const ativo = document.activeElement?.closest?.('tr[data-item]') === tr ? document.activeElement.dataset.campo : null;
+      $('ed-itens').querySelector(`tr[data-aviso="${CSS.escape(numero)}"]`)?.remove();
+      const tmp = document.createElement('tbody'); tmp.innerHTML = linhaItem(estado.itens.find((x) => x.item === numero));
+      tr.replaceWith(...tmp.children);
+      if (ativo) $('ed-itens').querySelector(`tr[data-item="${CSS.escape(numero)}"] [data-campo="${ativo}"]`)?.focus();
+      resumo();
+    }
+    function usar(numero) {
+      const r = L.usarReferencia(estado.itens, numero);
+      if (!r.usados) return;
+      estado.itens = r.itens; estado.sujo = true;
+      if (numero === undefined) { desenhar(); aviso(`${r.usados} ${r.usados === 1 ? 'valor preenchido' : 'valores preenchidos'} com a referência. Os valores que você já tinha digitado não mudaram.`); }
+      else substituirLinha(numero);
+    }
+
+    async function buscarReferencias() {
+      const ip = IP();
+      if (!ip?.unidadeCompras || !ip?.referenciaDeResposta) return;
+      const fila = estado.itens.filter((i) => i.codigoCatalogo && L.lerValor(i.referencia) === null && ip.unidadeCompras(i.unidade || '')).slice(0, MAX_REFERENCIAS);
+      const geracao = ++estado.buscando;
+      for (const i of fila) {
+        if (geracao !== estado.buscando) return;
+        const u = ip.unidadeCompras(i.unidade || '');
+        const q = new URLSearchParams({ acao: 'precos', codigoItemCatalogo: i.codigoCatalogo, siglaUnidadeFornecimento: u.sigla });
+        if (u.capacidade) { q.set('capacidadeUnidadeFornecimento', u.capacidade); q.set('siglaUnidadeMedida', u.medida); }
+        let ref = null, parar = false;
+        try {
+          const r = await fetch(`/api/comprasgov-precos?${q}`, { headers: { Authorization: `Bearer ${estado.sessao.access_token}` } });
+          parar = r.status === 429;
+          ref = r.ok ? ip.referenciaDeResposta(await r.json().catch(() => null)) : null;
+        } catch { ref = null; }
+        if (geracao !== estado.buscando) return;
+        estado.itens = estado.itens.map((x) => (x.item === i.item ? { ...x, referencia: ref ? ref.preco : x.referencia, refEstado: ref ? null : 'Sem preço na Pesquisa de Preços' } : x));
+        substituirLinha(i.item);
+        if (parar) { aviso('A Pesquisa de Preços pediu uma pausa. As referências que faltam aparecem se você recarregar daqui a um minuto.'); return; }
+      }
+    }
+
+    async function salvar() {
+      if (estado.semTabela) { aviso(AVISO_SQL, 'erro'); return; }
+      const p = estado.processo; if (!p) return;
+      const itens = estado.itens.map(({ refEstado, ...i }) => i); // refEstado é só da tela
+      const status = L.statusProposta(itens);
+      $('btn-salvar').disabled = true; $('btn-salvar').textContent = 'Salvando…';
+      const { data, error } = await sb.from('operacao_propostas')
+        .upsert({ processo_id: p.id, organizacao_id: p.organizacao_id, status, itens, atualizado_em: new Date().toISOString() }, { onConflict: 'processo_id' })
+        .select('processo_id');
+      $('btn-salvar').textContent = 'Salvar proposta';
+      if (error || !data?.length) {
+        if (semTabela(error)) { estado.semTabela = true; aviso(AVISO_SQL, 'erro'); }
+        else aviso(error?.code === '42501' || !data?.length ? 'Seu acesso a esta empresa é só de leitura: a proposta não foi salva.' : 'Não foi possível salvar agora. Seus dados continuam na tela; tente de novo.', 'erro');
+        resumo(); return;
+      }
+      estado.sujo = false;
+      aviso(status === 'pronta'
+        ? 'Proposta salva e pronta. No Compras.gov, abra "Cadastrar propostas" e use a extensão em "Preencher proposta": ela preenche e você confere e clica Salvar em cada item.'
+        : 'Rascunho salvo. Ajuste os itens marcados em vermelho para a proposta ficar pronta para preencher. Itens sem valor ficam de fora.');
+      resumo();
+    }
+
+    // ---------- eventos ----------
+    $('ed-itens').addEventListener('change', (ev) => { if (ev.target.dataset?.campo) aoSairDoCampo(ev.target); });
+    $('ed-itens').addEventListener('click', (ev) => { const b = ev.target.closest('[data-usar]'); if (b) usar(b.dataset.usar); });
+    $('btn-usar-todos').addEventListener('click', () => usar());
+    $('btn-salvar').addEventListener('click', () => void salvar());
+    $('btn-recarregar').addEventListener('click', () => { if (!estado.sujo || window.confirm('Há mudanças não salvas. Recarregar e perder essas mudanças?')) location.reload(); });
+    $('empresa-atual').addEventListener('change', (ev) => { try { localStorage.setItem(CHAVE_EMPRESA, ev.target.value); } catch { /* só nesta aba */ } void carregarLista(); });
+    window.addEventListener('beforeunload', (ev) => { if (estado.sujo) { ev.preventDefault(); ev.returnValue = ''; } });
+
+    (async () => {
+      if (!await autenticar()) return;
+      const { data: orgId, error } = await sb.rpc('bootstrap_operacao');
+      if (error) { aviso('Não foi possível abrir a sua organização agora. Recarregue a página.', 'erro'); return; }
+      estado.orgId = orgId;
+      const id = new URLSearchParams(location.search).get('processo');
+      if (id && UUID.test(id)) await abrirProcesso(id); else await carregarLista();
+    })();
+    return { temAlteracoesNaoSalvas: () => estado.sujo };
+  }
+
+  global.LicitaPropostasUi = { iniciar };
+  if (typeof window !== 'undefined' && document.getElementById('propostas-tela') && window.supabase) {
+    global.LicitaPropostasUi.tela = iniciar(window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY));
+  }
+})(globalThis);

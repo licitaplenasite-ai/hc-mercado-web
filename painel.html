@@ -6994,6 +6994,35 @@
   const rotuloBotaoVigiar = (vigiando) => `<svg class='icone-ph' aria-hidden="true"><use href='#ph-bell'></use></svg> ${vigiando ? "Vigiando o chat" : "Vigiar chat"}`;
   // "Vigiar chat" no cartão: o "Acompanhar" cria o processo (só se ainda não existe, para não mexer na etapa do Funil)
   // e o mesmo caminho do dossiê (vigiar-chat-ui.js) pede o e-mail e marca o vigia. Já vigiando: pergunta antes de parar.
+  // Processo do edital do cartão: acha o existente (mantém status e etapa do Funil) ou cria pelo "Acompanhar".
+  async function processoDoCartao(id, edital, acao) {
+    // Confere no banco (não no localStorage, que pode estar vazio ou sem os arquivados).
+    if (!empresaAcompanhamentoPronta) await (carregamentoAcompanhamento || carregarEmpresasAcompanhamento());
+    if (!empresaAcompanhamentoPronta || !empresaOperacionalId) throw new Error(`Escolha uma empresa antes de ${acao}.`);
+    const { data: existente, error: erroBusca } = await window.__sbClient.from("operacao_processos").select("id")
+      .eq("empresa_id", empresaOperacionalId).eq("origem_externa_id", id).maybeSingle();
+    if (erroBusca) throw erroBusca;
+    if (!existente) await salvarStatusAcompanhamento(id, edital, "interesse");
+    const processoId = existente?.id || lerMapa("kanban-editais")[id]?.processoId;
+    if (!processoId) throw new Error("O processo deste edital ainda não foi criado. Tente de novo em instantes.");
+    return processoId;
+  }
+  // "Cadastrar proposta" no cartão: mesmo processo do "Vigiar chat" e abre Minhas propostas com os itens do PNCP.
+  async function cadastrarPropostaPeloCartao(id, edital, botao) {
+    if (semEmpresaCadastrada) {
+      avisarSincronizacaoOperacional("Para cadastrar a proposta, cadastre sua empresa em Minhas empresas e documentos.");
+      return;
+    }
+    botao.disabled = true;
+    try {
+      location.assign("propostas.html?processo=" + encodeURIComponent(await processoDoCartao(id, edital, "cadastrar a proposta")));
+    } catch (erro) {
+      console.warn("Proposta não aberta:", textoErroTecnico(erro));
+      avisarSincronizacaoOperacional("Não foi possível abrir a proposta: " + mensagemErroAcompanhamento(erro), true);
+    } finally {
+      botao.disabled = false;
+    }
+  }
   async function vigiarChatPeloCartao(id, edital, botao) {
     if (semEmpresaCadastrada) {
       avisarSincronizacaoOperacional("Para vigiar o chat, cadastre sua empresa em Minhas empresas e documentos.");
@@ -7003,15 +7032,8 @@
     try {
       // Confere no banco (não no localStorage, que pode estar vazio ou sem os arquivados): processo existente
       // mantém status e etapa do Funil; só cria pelo "Acompanhar" quando ainda não há processo.
-      if (!empresaAcompanhamentoPronta) await (carregamentoAcompanhamento || carregarEmpresasAcompanhamento());
-      if (!empresaAcompanhamentoPronta || !empresaOperacionalId) throw new Error("Escolha uma empresa antes de vigiar o chat.");
+      const processoId = await processoDoCartao(id, edital, "vigiar o chat");
       const sb = window.__sbClient;
-      const { data: existente, error: erroBusca } = await sb.from("operacao_processos").select("id")
-        .eq("empresa_id", empresaOperacionalId).eq("origem_externa_id", id).maybeSingle();
-      if (erroBusca) throw erroBusca;
-      if (!existente) await salvarStatusAcompanhamento(id, edital, "interesse");
-      const processoId = existente?.id || lerMapa("kanban-editais")[id]?.processoId;
-      if (!processoId) throw new Error("O processo deste edital ainda não foi criado. Tente de novo em instantes.");
       const { data: processo, error } = await sb.from("operacao_processos").select("*").eq("id", processoId).maybeSingle();
       if (error || !processo) throw error || new Error("O processo deste edital não foi encontrado. Atualize a página.");
       if (processo.chat_vigiar && !confirm("O chat deste edital já está sendo vigiado. Quer parar de vigiar?")) return;
@@ -7092,6 +7114,7 @@
               <button class="btn-ia-edital btn-plena" type="button" data-recurso-esconder="chat_ia" title="Perguntar à Plena sobre este edital"><svg class="lp-plena-icone-mini" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z"/></svg> Plena</button>
               <button class="btn-ia-edital btn-acompanhar" type="button" aria-expanded="false" aria-controls="acomp-${lote}-${i}" title="Marcar o status deste edital no Funil da empresa selecionada">${escapeHtml(rotuloBotaoAcompanhar(statusAtual))}</button>
               ${window.LicitaVigiarChat?.vigiaFazSentido(r) ? `<button class="btn-ia-edital btn-vigiar-chat" type="button" title="Receber no e-mail cada mensagem do pregoeiro deste edital">${rotuloBotaoVigiar(Boolean(kanbanMapa[id]?.chatVigiar))}</button>` : ""}
+              ${linkPncp(r.numeroControlePNCP) ? `<button class="btn-ia-edital btn-cadastrar-proposta" type="button" title="Montar a proposta com os itens do edital (marca, modelo e valor) para a extensão preencher no portal"><svg class='icone-ph' aria-hidden="true"><use href='#ph-file-text'></use></svg> Cadastrar proposta</button>` : ""}
               <button class="btn-ia-edital btn-anotar" type="button" aria-expanded="${anotacaoAtual ? "true" : "false"}" aria-controls="anot-${lote}-${i}">${anotacaoAtual ? "Anotação" : "+ Anotar"}</button>
               ${r.numeroControlePNCP ? `<button class="btn-ia-edital btn-sem-interesse" type="button" title="Não mostrar mais este edital nas minhas buscas"><svg class='icone-ph'><use href='#ph-eye'></use></svg> Sem interesse</button>` : ""}
             </div>
@@ -7412,6 +7435,13 @@
         btnVigiar.addEventListener("click", (ev) => {
           ev.stopPropagation();
           void vigiarChatPeloCartao(id, resultados[Number(card.dataset.idx)], btnVigiar);
+        });
+      }
+      const btnProposta = card.querySelector(".btn-cadastrar-proposta");
+      if (btnProposta) {
+        btnProposta.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          void cadastrarPropostaPeloCartao(id, resultados[Number(card.dataset.idx)], btnProposta);
         });
       }
       const btnAnotar = card.querySelector(".btn-anotar");

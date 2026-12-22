@@ -8,6 +8,7 @@ const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario } = requi
 const { falhar } = require("./_empresa_identificacao");
 const { uuid } = require("./_kit_documentos");
 const { listarPaginaItens } = require("./_kit_proposta_itens");
+const { montarLote } = require("../../propostas-cadastro.js");
 
 const URL_BANCO = "https://lsqjamqvmrcyrvowndiu.supabase.co";
 const ANON = "sb_publishable_yH695cc52QUKYfFEgV5RwQ_0a8GLIeb";
@@ -18,6 +19,18 @@ const MAX_ITENS = 1000;
 function mesmoNumero(texto, numero, ano) {
   const m = /^\s*0*(\d{1,5})\s*\/\s*(\d{4})\s*$/.exec(String(texto ?? ""));
   return Boolean(m) && Number(m[1]) === numero && Number(m[2]) === ano;
+}
+
+// Fonte principal: a tela "Minhas propostas" (operacao_propostas.sql). Banco sem a tabela (404) ou processo sem proposta
+// salva: null, e o handler segue com os itens do processo, como antes. O jsonb veio do navegador: montarLote confere tudo
+// de novo e só manda item sem problema.
+async function loteDaProposta(request, escolhido) {
+  const r = await request(`/rest/v1/operacao_propostas?processo_id=eq.${escolhido.id}&organizacao_id=eq.${escolhido.organizacao_id}&select=processo_id,organizacao_id,status,itens&limit=1`);
+  if (!r.ok && r.status !== 404) falhar("Proposta indisponível.", 503);
+  const p = r.ok ? (await r.json())[0] : null;
+  if (!p || p.processo_id !== escolhido.id || p.organizacao_id !== escolhido.organizacao_id) return null;
+  const { lote, pendentes } = montarLote(p.itens);
+  return { origem: "minhas-propostas", status: p.status, pendentes: pendentes.length, itens: lote };
 }
 
 exports.handler = async (event) => {
@@ -45,6 +58,9 @@ exports.handler = async (event) => {
     const escolhido = q.processo ? candidatos.find((p) => p.id === q.processo) : candidatos.length === 1 ? candidatos[0] : null;
     if (!candidatos.length || (q.processo && !escolhido)) return resposta(200, { ok: true, compra, processo: null });
     if (!escolhido) return resposta(200, { ok: true, compra, empresasNaCompra, escolher: candidatos.map((p) => ({ processoId: p.id, numero: p.numero, objeto: p.objeto })) });
+
+    const daProposta = await loteDaProposta(request, escolhido);
+    if (daProposta) return resposta(200, { ok: true, compra, empresasNaCompra, ...daProposta, processo: { processoId: escolhido.id, numero: escolhido.numero, objeto: escolhido.objeto } });
 
     const itens = [];
     let afterId;

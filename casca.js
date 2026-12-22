@@ -19,13 +19,13 @@
 (function (global) {
   'use strict';
   const TELAS = new Set(['painel', 'sistema', 'processos', 'operacao', 'quadros', 'prospeccao', 'orcamento-obra', 'sinapi',
-    'bdi', 'mao-de-obra', 'orgao', 'normas-obra', 'ajuda', 'resumo-processo']);
+    'bdi', 'mao-de-obra', 'orgao', 'normas-obra', 'ajuda', 'resumo-processo', 'propostas']);
   const NOMES = { painel: 'Painel', sistema: 'Hoje', processos: 'Processos', operacao: 'Minhas empresas e documentos', quadros: 'Quadros',
     prospeccao: 'Prospecção', 'orcamento-obra': 'Orçamento de obra', sinapi: 'Preços SINAPI', bdi: 'Calculadora de BDI',
-    'mao-de-obra': 'Mão de obra', orgao: 'Órgãos', 'normas-obra': 'Normas de obra', ajuda: 'Central de Ajuda', 'resumo-processo': 'Resumo do processo' };
+    'mao-de-obra': 'Mão de obra', orgao: 'Órgãos', 'normas-obra': 'Normas de obra', ajuda: 'Central de Ajuda', 'resumo-processo': 'Resumo do processo', propostas: 'Minhas propostas' };
   const MAX_VIVAS = 8;
   // Telas fora do menu marcam o item de onde se chega a elas; seções-atalho do painel marcam a seção que as contém.
-  const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos' };
+  const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos', propostas: 'processos' };
   const SECAO_DE = { calendario: 'boletim', 'licitacao-anterior': 'diagnostico' };
   const ESPERA_MAX_MS = 10000;
 
