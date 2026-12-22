@@ -61,6 +61,8 @@ test("redisparo: só falhando/atrasado, com dispatch, sem rodada em andamento e 
   assert.equal(decidirRedisparo({ ...base, estado: "desativado" }).dispara, false);
   assert.equal(decidirRedisparo({ ...base, aceitaDispatch: false }).motivo, "não aceita workflow_dispatch");
   assert.equal(decidirRedisparo({ ...base, emAndamento: true }).motivo, "já tem rodada em andamento");
+  // Boletim/lembretes/cobrança: redisparar duplicaria e-mail a cliente.
+  assert.equal(decidirRedisparo({ ...base, enviaMensagem: true }).dispara, false);
   assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(1) } }).dispara, false);
   assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(7) } }).dispara, true);
 });
@@ -107,4 +109,12 @@ test("rodar: redispara o que falhou, grava o estado e alerta o dono na 2ª audit
 
 test("rodar: sem GITHUB_TOKEN para com erro claro", async () => {
   await assert.rejects(rodar({ env: {}, workflowsLocais: [] }), /GITHUB_TOKEN/);
+});
+
+test("workflows que mandam e-mail a cliente são marcados para nunca redisparar", () => {
+  const ws = lerWorkflows();
+  const por = (a) => ws.find((w) => w.arquivo === a);
+  assert.equal(por("boletim-editais.yml").enviaMensagem, true);
+  assert.equal(por("lembretes-licitacoes.yml").enviaMensagem, true);
+  assert.equal(por("coletar-fontes-extras.yml").enviaMensagem, false);
 });

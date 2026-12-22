@@ -82,7 +82,10 @@ function lerWorkflows(pasta = PASTA) {
   return fs.readdirSync(pasta).filter((a) => /\.ya?ml$/.test(a) && a !== PROPRIO).sort().map((arquivo) => {
     const texto = fs.readFileSync(path.join(pasta, arquivo), "utf8");
     const crons = [...texto.matchAll(/^\s*-\s*cron:\s*["']([^"']+)["']/gm)].map((m) => m[1]);
-    return { arquivo, crons, aceitaDispatch: /^\s*workflow_dispatch:/m.test(texto) };
+    // Robô que manda e-mail/push a cliente (boletim, lembretes, cobrança, chat) nunca é redisparado: rodar de novo
+    // pode duplicar a mensagem. Para esses o auditor só registra e alerta o dono.
+    const enviaMensagem = /ZEPTOMAIL_TOKEN|EMAIL_SENHA_APP|VAPID|WHATSAPP/.test(texto);
+    return { arquivo, crons, aceitaDispatch: /^\s*workflow_dispatch:/m.test(texto), enviaMensagem };
   }).filter((w) => w.crons.length);
 }
 
@@ -104,8 +107,9 @@ function classificarWorkflow({ crons, runs = [], agora, ativo = true }) {
 }
 
 // anterior = item do mesmo workflow na auditoria passada (pode ter redisparado_em).
-function decidirRedisparo({ estado, aceitaDispatch, emAndamento, anterior, agora }) {
+function decidirRedisparo({ estado, aceitaDispatch, enviaMensagem, emAndamento, anterior, agora }) {
   if (estado !== "falhando" && estado !== "atrasado") return { dispara: false, motivo: "" };
+  if (enviaMensagem) return { dispara: false, motivo: "manda mensagem a cliente: não redispara" };
   if (!aceitaDispatch) return { dispara: false, motivo: "não aceita workflow_dispatch" };
   if (emAndamento) return { dispara: false, motivo: "já tem rodada em andamento" };
   const ultimo = Date.parse(anterior?.redisparado_em || "");
@@ -179,7 +183,7 @@ async function auditarWorkflow({ w, gh, ativo, anterior, agora, ref }) {
   } catch (e) {
     return { arquivo: w.arquivo, estado: "erro", motivo: String(e.message).slice(0, 120), emAndamento: false, ultima: null };
   }
-  const d = decidirRedisparo({ ...item, aceitaDispatch: w.aceitaDispatch, anterior, agora });
+  const d = decidirRedisparo({ ...item, aceitaDispatch: w.aceitaDispatch, enviaMensagem: w.enviaMensagem, anterior, agora });
   if (!d.dispara) {
     if (d.motivo) item.redisparo = d.motivo;
     if (anterior?.redisparado_em && item.estado !== "ok") item.redisparado_em = anterior.redisparado_em;
