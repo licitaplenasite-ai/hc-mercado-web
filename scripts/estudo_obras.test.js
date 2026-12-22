@@ -130,3 +130,32 @@ test("semente do repositório (workflow estudo-obras.yml, semente=1): lê as 146
   assert.equal(ds.length, 1466);
   assert.ok(ds.every((d) => d.fonte === "amostra_20261122" && /^[0-9]{17}$/.test(d.id_compra)));
 });
+
+// Leitura em fluxo (o CSV de propostas descompactado passa do limite de string do V8): mesmo resultado que a leitura antiga.
+const AdmZip = require("adm-zip");
+const CSV_FLUXO = '\uFEFF"id_compra";"numero_item";"obs"\r\n"12345678901234567";"1";"x; ""y"""\r\n"12345678901234567";"2";"linha\r\ncontinua"\n"9";"3";"ação é ü"\r\n"9";"4";""\n\n"9";"5";fim';
+const pedacosDe = (s, n) => { const out = []; for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n)); return out; };
+const coletarFluxo = async (it) => { const out = []; for await (const r of it) out.push(r); return out; };
+
+test("registrosCsvFluxo dá o mesmo que registrosCsv com o texto partido em qualquer ponto", async () => {
+  const antes = [...E.registrosCsv(CSV_FLUXO)];
+  assert.equal(antes.length, 5);
+  for (let n = 1; n <= CSV_FLUXO.length; n++) assert.deepEqual(await coletarFluxo(E.registrosCsvFluxo(pedacosDe(CSV_FLUXO, n), ["id_compra"], "x")), antes, `pedaços de ${n}`);
+});
+
+test("registrosCsvFluxo confere o cabeçalho e o arquivo vazio como antes", async () => {
+  await assert.rejects(coletarFluxo(E.registrosCsvFluxo(['"id";"uf"\n"1";"AM"\n'], ["id_compra"], "x")), (e) => e.formato && /id_compra/.test(e.message));
+  await assert.rejects(coletarFluxo(E.registrosCsvFluxo([], ["id_compra"], "x")), (e) => e.formato);
+});
+
+test("registrosDoBufferZip (deflate e sem compressão) = getData().toString() + registrosCsv, a leitura antiga", async () => {
+  for (const metodo of [8, 0]) {
+    const zip = new AdmZip();
+    zip.addFile("propostas.csv", Buffer.from(CSV_FLUXO + "\n" + "\"9\";\"6\";\"ç\"\n".repeat(20000), "utf8"));
+    zip.getEntries()[0].header.method = metodo;
+    const buf = zip.toBuffer();
+    const antes = [...E.registrosCsv(new AdmZip(buf).getEntries()[0].getData().toString("utf8"))];
+    assert.equal(antes.length, 20005);
+    assert.deepEqual(await coletarFluxo(E.registrosDoBufferZip(buf, "u", ["id_compra", "obs"], "x")), antes, `método ${metodo}`);
+  }
+});
