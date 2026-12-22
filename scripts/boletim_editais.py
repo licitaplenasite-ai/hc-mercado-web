@@ -316,6 +316,8 @@ def carregar_boletins_por_empresa():
             "id": c["id"], "nome": nome_empresa, "email": c["email"].strip(), "ufs": _ufs_do_filtro(l.get("filtro") or {}),
             "palavras_chave": palavras, "whatsapp": None,
             "chave_historico": "empresa:" + str(l.get("empresa_id")),
+            # "Nao quero ver" e "Precisa ter tambem" do filtro do Boletim (painel.html, salvarFiltroBoletim).
+            "excluir": (l.get("filtro") or {}).get("excluir"), "limitar": (l.get("filtro") or {}).get("limitar"),
         })
     return destinatarios, {d["id"] for d in destinatarios}
 
@@ -1668,6 +1670,8 @@ def main():
             chave_hist = d.get("chave_historico") or d["email"]
             # Uma passada pela regra de palavras para tudo que está aberto; o dia e o Vencendo saem daí.
             do_filtro = filtrar_por_palavra_chave(filtrar_por_uf_exata(editais, d["ufs"]), d["palavras_chave"], achados)
+            extras = {"excluir": d.get("excluir"), "limitar": d.get("limitar")}
+            do_filtro = [e for e in do_filtro if _passa_no_jornal(e, extras)]
             filtrados = editais_do_dia(do_filtro, dias_publicacao, agora_rodada)
             vencendo = editais_vencendo(do_filtro, agora_rodada)
             abertas = ainda_abertas(_sem_repetidos(do_filtro), agora_rodada) if deve_mandar_abertas(chave_hist not in historico, agora_rodada) else None

@@ -55,3 +55,14 @@ test('emailValido: o e-mail do aviso é obrigatório e conferido antes de salvar
   assert.equal(V.emailValido(' alertas@empresa.com.br '), true);
   for (const ruim of ['', 'sem-arroba', 'a@b', 'a b@c.com', `${'x'.repeat(250)}@a.com`]) assert.equal(V.emailValido(ruim), false, ruim);
 });
+
+test('vigiaFazSentido: botão no cartão só onde há sessão com chat e a disputa não passou', () => {
+  const agora = Date.parse('2026-12-22T12:00:00Z');
+  assert.equal(V.vigiaFazSentido({ modalidadeNome: 'Pregão - Eletrônico', encerramento: '2026-12-30T09:00:00' }, agora), true);
+  assert.equal(V.vigiaFazSentido({ modalidadeNome: 'Pregão - Eletrônico' }, agora), true, 'sem prazo informado: deixa vigiar');
+  assert.equal(V.vigiaFazSentido({ modalidadeNome: 'Pregão - Eletrônico', encerramento: '2026-12-18T09:00:00' }, agora), true, 'sessão pode vir dias depois');
+  assert.equal(V.vigiaFazSentido({ modalidadeNome: 'Pregão - Eletrônico', encerramento: '2026-12-01T09:00:00' }, agora), false);
+  assert.equal(V.vigiaFazSentido({ modalidadeNome: 'Inexigibilidade' }, agora), false);
+  assert.equal(V.vigiaFazSentido({ modalidade: 'Credenciamento' }, agora), false);
+  assert.equal(V.vigiaFazSentido(null, agora), false);
+});

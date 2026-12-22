@@ -107,3 +107,18 @@ test("resumoUfs: campo UF fechado mostra Todos, até 2 siglas ou 'AM, PA +2'", (
   assert.equal(B.resumoUfs(["AM", "PA", "RR", "AC"]), "AM, PA +2");
   assert.equal(B.resumoUfs(Array.from({ length: 27 }, (_, i) => `U${i}`)), "Todos os estados");
 });
+
+test("extrasDoBoletim: grava excluir/limitar com termos inteiros e omite campo vazio", () => {
+  assert.deepEqual(B.extrasDoBoletim(" obra ; veículo,\n reforma predial ", " papel sulfite, A4 "), { excluir: "obra, veículo, reforma predial", limitar: "papel sulfite, A4" });
+  assert.deepEqual(B.extrasDoBoletim("", "  , "), {});
+  assert.deepEqual(B.extrasDoBoletim(undefined, null), {});
+});
+
+test("passaNoBoletim: tira o que tem palavra excluída e exige todas as de 'precisa ter'", () => {
+  const f = { excluir: "obra, veículo", limitar: "papel, A4" };
+  assert.equal(B.passaNoBoletim("Aquisição de papel A4 para a Secretaria", f), true);
+  assert.equal(B.passaNoBoletim("Aquisição de papel A4 e VEICULO", f), false, "sem acento e maiúscula também exclui");
+  assert.equal(B.passaNoBoletim("Aquisição de papel ofício", f), false, "falta A4");
+  assert.equal(B.passaNoBoletim("Qualquer objeto", {}), true);
+  assert.equal(B.passaNoBoletim("Qualquer objeto", null), true);
+});

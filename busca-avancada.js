@@ -166,7 +166,21 @@
     return dia + 3 * 36e5;
   }
 
-  const api = { REGIOES, LIMITES, norm, distanciaKm, criarIndice, coordenada, origemDoTexto, sugerirCidades, ufsNoRaio, dentroDoRaio, textoExcluido, limparFiltro, nomeValido, resumoFiltro, ufsParaRestaurar, resumoUfs, limparDescricao, sanitizarSugestao, extrairJson, momentoDoAviso };
+  // Filtro do Boletim: "Não quero ver" e "Precisa ter também" com as mesmas chaves que scripts/boletim_editais.py lê
+  // (_passa_no_jornal: "excluir" e "limitar"). Termos inteiros, nunca cortados; vírgula, ponto e vírgula ou linha separam.
+  const termosDoCampo = (v) => String(v || "").split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+  function extrasDoBoletim(excluir, limitar) {
+    const f = {}, e = termosDoCampo(excluir).join(", "), l = termosDoCampo(limitar).join(", ");
+    if (e) f.excluir = e;
+    if (l) f.limitar = l;
+    return f;
+  }
+  function passaNoBoletim(objeto, f) {
+    const t = norm(objeto);
+    return !textoExcluido(objeto, f && f.excluir) && termosDoCampo(f && f.limitar).every((p) => t.includes(norm(p)));
+  }
+
+  const api = { REGIOES, LIMITES, norm, distanciaKm, criarIndice, coordenada, origemDoTexto, sugerirCidades, ufsNoRaio, dentroDoRaio, textoExcluido, limparFiltro, nomeValido, resumoFiltro, ufsParaRestaurar, resumoUfs, limparDescricao, sanitizarSugestao, extrairJson, momentoDoAviso, extrasDoBoletim, passaNoBoletim };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.BuscaAvancada = api;
 })(globalThis);

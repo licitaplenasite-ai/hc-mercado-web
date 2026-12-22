@@ -87,6 +87,29 @@ def test_boletim_por_empresa_e_jornal_viram_emails_separados(monkeypatch):
     assert enviados == [("HCM", "papel", 1), ("RYMO", "café", 1), ("HCM", "Sulfite", 1)]
 
 
+def test_boletim_por_empresa_respeita_nao_quero_ver_e_precisa_ter(monkeypatch):
+    filtro = {"ufs": ["AM"], "palavrasRaw": "papel", "excluir": "toalha", "limitar": "A4"}
+    respostas = {
+        "clientes?status=eq.aprovado&select=id,nome,empresa,email,segmento,estados_interesse": [],
+        "boletim_filtros_empresa": [{"empresa_id": "e1", "cliente_id": "c1", "filtro": filtro, "operacao_empresas": {"razao_social": "HCM", "ativo": True}}],
+        "filtros_salvos": [],
+        "clientes?status=eq.aprovado&select=id,nome,empresa,email&": [{"id": "c1", "email": "dono@example.invalid", "nome": "Dono"}],
+    }
+    monkeypatch.setattr(be, "_get_json", lambda caminho: next(v for k, v in respostas.items() if caminho.startswith(k)))
+    monkeypatch.setattr(be, "carregar_clientes_aprovados", lambda: [])
+    monkeypatch.setattr(be, "hoje_e_feriado_nacional", lambda: None)
+    monkeypatch.setattr(be, "carregar_historico", lambda: {})
+    monkeypatch.setattr(be, "salvar_historico", lambda h: None)
+    monkeypatch.setattr(be, "registrar_log_boletim", lambda *a, **k: None)
+    monkeypatch.setattr(be, "registrar_edicao", lambda *a, **k: None)
+    monkeypatch.setattr(be, "e_rodada_dos_jornais", lambda *a: False)
+    monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [_edital(1, "Papel sulfite A4"), _edital(2, "Papel toalha A4"), _edital(3, "Papel ofício")]})
+    enviados = []
+    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, *a, **k: enviados.append([e["numeroControlePNCP"][-11:-5] for e in eds]))
+    be.main()
+    assert enviados == [["000001"]]
+
+
 # ---- Prospecta (funil_v3.sql) ----
 def test_nota_oportunidade_palavras_valor_e_prazo():
     tz = be.timezone(be.timedelta(hours=-3))
