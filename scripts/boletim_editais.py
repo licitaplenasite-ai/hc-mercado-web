@@ -401,7 +401,8 @@ def _passa_no_jornal(e, f):
     # As palavras do filtro ja passaram em filtrar_jornal (mesma regra do boletim); aqui o resto do filtro.
     objeto = _norm(e.get("objetoCompra"))
     unidade, orgao = e.get("unidadeOrgao") or {}, e.get("orgaoEntidade") or {}
-    if any(_norm(p) in objeto for p in _palavras_do_texto(f.get("excluir"))):
+    # Termo que some ao normalizar (ex.: acento solto) não pode excluir tudo: "" in objeto é sempre True.
+    if any(_norm(p) and _norm(p) in objeto for p in _palavras_do_texto(f.get("excluir"))):
         return False
     if not all(_norm(p) in objeto for p in _palavras_do_texto(f.get("limitar"))):
         return False

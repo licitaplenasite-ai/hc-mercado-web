@@ -7001,10 +7001,17 @@
     }
     botao.disabled = true;
     try {
-      if (!lerMapa("status-licitacao")[id]) await salvarStatusAcompanhamento(id, edital, "interesse");
-      const processoId = lerMapa("kanban-editais")[id]?.processoId;
-      if (!processoId) throw new Error("O processo deste edital ainda não foi criado. Tente de novo em instantes.");
+      // Confere no banco (não no localStorage, que pode estar vazio ou sem os arquivados): processo existente
+      // mantém status e etapa do Funil; só cria pelo "Acompanhar" quando ainda não há processo.
+      if (!empresaAcompanhamentoPronta) await (carregamentoAcompanhamento || carregarEmpresasAcompanhamento());
+      if (!empresaAcompanhamentoPronta || !empresaOperacionalId) throw new Error("Escolha uma empresa antes de vigiar o chat.");
       const sb = window.__sbClient;
+      const { data: existente, error: erroBusca } = await sb.from("operacao_processos").select("id")
+        .eq("empresa_id", empresaOperacionalId).eq("origem_externa_id", id).maybeSingle();
+      if (erroBusca) throw erroBusca;
+      if (!existente) await salvarStatusAcompanhamento(id, edital, "interesse");
+      const processoId = existente?.id || lerMapa("kanban-editais")[id]?.processoId;
+      if (!processoId) throw new Error("O processo deste edital ainda não foi criado. Tente de novo em instantes.");
       const { data: processo, error } = await sb.from("operacao_processos").select("*").eq("id", processoId).maybeSingle();
       if (error || !processo) throw error || new Error("O processo deste edital não foi encontrado. Atualize a página.");
       if (processo.chat_vigiar && !confirm("O chat deste edital já está sendo vigiado. Quer parar de vigiar?")) return;

@@ -111,6 +111,12 @@ def test_boletim_por_empresa_respeita_nao_quero_ver_e_precisa_ter(monkeypatch):
 
 
 # ---- Prospecta (funil_v3.sql) ----
+def test_excluir_com_termo_que_some_ao_normalizar_nao_tira_tudo():
+    edital = {"objetoCompra": "Aquisição de material de limpeza"}
+    assert be._passa_no_jornal(edital, {"excluir": "\u0301"})
+    assert not be._passa_no_jornal(edital, {"excluir": "\u0301, limpeza"})
+
+
 def test_nota_oportunidade_palavras_valor_e_prazo():
     tz = be.timezone(be.timedelta(hours=-3))
     agora = be.datetime(2026, 11, 20, 8, tzinfo=tz)
