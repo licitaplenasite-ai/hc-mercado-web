@@ -25,7 +25,7 @@
     'mao-de-obra': 'Mão de obra', orgao: 'Órgãos', 'normas-obra': 'Normas de obra', ajuda: 'Central de Ajuda', 'resumo-processo': 'Resumo do processo', propostas: 'Minhas propostas' };
   const MAX_VIVAS = 8;
   // Telas fora do menu marcam o item de onde se chega a elas; seções-atalho do painel marcam a seção que as contém.
-  const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos', propostas: 'processos' };
+  const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos' };
   const SECAO_DE = { calendario: 'boletim', 'licitacao-anterior': 'diagnostico' };
   const ESPERA_MAX_MS = 10000;
 
