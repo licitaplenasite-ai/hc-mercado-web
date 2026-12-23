@@ -32,6 +32,10 @@ jobs:
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v5
+        # Sem isso o checkout deixa o GITHUB_TOKEN deste repo como cabeçalho de auth para todo github.com, que passa
+        # na frente do DADOS_HISTORICOS_TOKEN da URL: "Repository not found" no repo privado (23/12/2026).
+        with:
+          persist-credentials: false
 
       - name: Configurar Node.js
         uses: actions/setup-node@v5
