@@ -54,6 +54,7 @@
 <script src="vigiar-chat-ui.js"></script>
 <script src="chat-central-ui.js"></script>
 <script src="baixa-concorrencia.js"></script>
+<script src="selos-mudanca.js"></script>
 <script src="mercado-pesquisa.js"></script>
 <script src="busca-extra-ui.js" defer></script>
 <script src="termos-mercado.js"></script>
@@ -1253,6 +1254,14 @@
   }
   .boletim-card.lido .boletim-numero { background: #46586f; color: #dbe4ee; }
   .boletim-acoes-rapidas { display: flex; gap: 6px; }
+  /* Selos de mudança do edital (selos-mudanca.js). margin-right:auto empurra as ações para a direita. */
+  .selos-mudanca { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; min-width: 0; }
+  .selo-mudanca { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 7px; border-radius: 999px; white-space: nowrap; border: 1px solid; }
+  .selo-parada { color: var(--vermelho-texto); background: rgba(232,97,122,0.12); border-color: rgba(232,97,122,0.45); }
+  .selo-prorrogada, .selo-reaberta { color: #22D3EE; background: rgba(34,211,238,0.10); border-color: rgba(34,211,238,0.45); }
+  .selo-antecipada { color: var(--laranja-texto); background: rgba(232,113,10,0.12); border-color: rgba(232,113,10,0.4); }
+  .selo-atualizada { color: var(--azul); background: rgba(46,141,255,0.10); border-color: rgba(46,141,255,0.35); }
+  html.tema-claro .selo-prorrogada, html.tema-claro .selo-reaberta { color: #0e7490; }
   .boletim-acao-icone {
     background: none; border: 1px solid var(--borda); color: var(--texto-fraco);
     width: 30px; height: 30px; border-radius: var(--raio-pq); cursor: pointer; font-size: 14px;
@@ -7141,6 +7150,7 @@
         <div class="boletim-topo">
           <span class="boletim-numero">${i + 1}</span>
           ${prazoChip}
+          <span class="selos-mudanca" data-selos-mudanca hidden></span>
           <div class="boletim-acoes-rapidas">
             <button class="boletim-acao-icone btn-favoritar${isFav ? " favorito-ativo" : ""}" title="Marcar como favorito" aria-label="Marcar como favorito"><svg class='icone-ph'><use href='#ph-star'></use></svg></button>
             <button class="boletim-acao-icone btn-marcar-lido${isLido ? " lido-ativo" : ""}" title="Marcar como lido" aria-label="Marcar como lido"><svg class='icone-ph'><use href='#ph-${isLido ? "check-circle" : "eye"}'></use></svg></button>
@@ -7609,6 +7619,8 @@
       // Encontrar Licitações ficavam sem nenhuma ação ligada a eles.
       const listaEl = alvo.querySelector(".lista-boletim");
       ligarAcoesBoletim(listaEl, resultados, () => renderizar(modoFiltro));
+      // Selos PRORROGADA/SUSPENSA/REABERTA/ATUALIZADA EM (selos-mudanca.js): uma leitura em lote do monitor por lista.
+      void window.LicitaSelosMudanca?.aplicarNaLista(listaEl, resultados, window.__sbClient);
       habilitarEnriquecimentoDetalhesPncp(listaEl, resultados);
       listaEl.querySelectorAll(".btn-sem-interesse").forEach((btn) => btn.addEventListener("click", (ev) => {
         ev.stopPropagation();

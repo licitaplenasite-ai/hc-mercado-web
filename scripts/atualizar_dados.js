@@ -791,6 +791,8 @@ async function coletarOportunidadesAbertas(caminhoArquivo) {
           srp: typeof item.srp === "boolean" ? item.srp : null,
           fonteOrcamentaria: extrairFonteOrcamentaria(item),
           situacaoCompraNome: item.situacaoCompraNome || null,
+          // Selo "Atualizada em dd/mm" no cartão (selos-mudanca.js).
+          dataAtualizacao: item.dataAtualizacaoGlobal || item.dataAtualizacao || null,
           valorTotalEstimado: item.valorTotalEstimado ?? null,
           valorTotalHomologado: item.valorTotalHomologado ?? null,
           numeroCompra: item.numeroCompra || null,
