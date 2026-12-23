@@ -8,6 +8,12 @@
 # um e-mail por processo para quem cadastrou o processo, com a mesma reserva antes de enviar.
 # Modo vigia: LEMBRETES_SO_MUDANCAS=1 so manda o e-mail das mudancas/chat; VIGIA_PAREI_MOTIVO (+ VIGIA_PAREI_USUARIOS,
 # uuids separados por virgula) so avisa que o vigia do chat parou (scripts/chat_portais.js).
+# Pregão encerrado (homologado, deserto, fracassado, revogado/anulado: carimbo de scripts/monitor_processos.js em
+# operacao_monitor_processos.chat_encerrado_em, supabase/chat_vigia_encerrados_20261223.sql): na rodada de hora em hora,
+# UM e-mail-resumo por empresa e dia "Paramos de vigiar o chat de: ..." a quem cadastrou o pregão com o vigia ligado.
+# Reserva antes de enviar (chat_encerrado_avisado_em) = nunca repete. VIGIA_ENCERRAR_EMAIL=0 (padrão: desligado até o OK
+# do dono; o pregão encerrado sai do vigia do mesmo jeito, só não manda e-mail nem marca como avisado; 1 liga),
+# VIGIA_ENCERRAR_EMAIL_MAX_DIA=30 (teto de empresas avisadas por dia; o resto fica para o dia seguinte).
 # Modo auditoria: AUDITORIA_ROBOS_ALERTA so manda ao dono (RESPONDER_PARA) o alerta de robo vermelho (scripts/auditar_robos.js).
 # Local/teste: LEMBRETES_SO_REGISTRAR=1 nao envia nem marca nada, so registra no log;
 # SUPABASE_URL aponta para o banco de teste (o padrao e producao).
@@ -524,6 +530,140 @@ def avisar_vigia_parou(motivo, usuarios, agora=None):
     return enviados
 
 
+# ---------- Pregão encerrado: paramos de vigiar o chat (scripts/monitor_processos.js carimba) ----------
+
+ENCERRADOS_ESTADO = "vigia_encerrado_email"  # dados_robo: {"dia": "AAAA-MM-DD", "empresas": [...]} avisadas hoje
+ENCERRADO_JANELA = timedelta(days=15)  # mesma janela do vigia (chat_portais.js DEPOIS_MS): sessão mais velha não é lida
+
+
+def _data(bruto):
+    try:
+        d = datetime.fromisoformat(str(bruto).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def planejar_encerrados(linhas, estado, agora, teto):
+    # Pura. Devolve (envios {empresa_id: [linhas]}, ids para fechar sem e-mail).
+    # Fecha sem e-mail: quem não marcou "Vigiar chat", sem quem cadastrou, sem data nenhuma da sessão (não dá para saber
+    # se o aviso é velho) ou sessão fora da janela do vigia (pregão antigo encerrado = o vigia já não lia). Empresa já avisada hoje ou além do teto:
+    # fica pendente para o dia seguinte (1 e-mail por empresa e dia).
+    hoje = agora.astimezone(BRASILIA).date().isoformat()
+    ja = set(estado.get("empresas") or []) if (estado or {}).get("dia") == hoje else set()
+    envios, fechar = {}, []
+    for l in linhas:
+        p = l.get("operacao_processos") or {}
+        datas = [d for d in (_data(l.get("encerramento_propostas")), _data(p.get("data_sessao"))) if d]
+        if not p.get("chat_vigiar") or not p.get("criado_por") or not datas or agora - max(datas) > ENCERRADO_JANELA:
+            fechar.append(l["processo_id"])
+        elif l.get("empresa_id") not in ja:
+            envios.setdefault(l.get("empresa_id"), []).append(l)
+    vagas = max(0, teto - len(ja))
+    return dict(list(envios.items())[:vagas]), fechar
+
+
+def montar_corpo_encerrados(nome, linhas):
+    def linha(l):
+        p = l.get("operacao_processos") or {}
+        quem = " / ".join(x for x in (p.get("orgao"), p.get("numero")) if x)
+        return (p.get("objeto") or "Licitação")[:160] + ((" (" + quem + ")") if quem else "") + " — motivo: " + (l.get("chat_encerrado_motivo") or "licitação encerrada")
+    itens = [linha(l) for l in linhas]
+    aviso = "Se ainda houver algo a acompanhar nesse pregão (recurso, convocação), olhe direto no portal."
+    texto = ("Olá, " + nome + "!\n\nParamos de vigiar o chat de:\n" + "".join("- " + i + "\n" for i in itens)
+             + "\n" + aviso + "\n\nAbrir o LicitaPlena: " + SITE_URL + "/sistema\n")
+    corpo = (email_paragrafo("Olá, " + html.escape(nome) + "!")
+             + email_paragrafo("Paramos de vigiar o chat de:")
+             + email_destaque('<ul style="margin:0;padding:0 0 0 18px;">'
+                              + "".join('<li style="margin:0 0 6px 0;">' + html.escape(i) + "</li>" for i in itens) + "</ul>")
+             + email_paragrafo(html.escape(aviso))
+             + email_botao(SITE_URL + "/sistema", "Abrir o LicitaPlena"))
+    html_corpo = moldura_email("Vigia do chat", "Pregão encerrado: paramos de vigiar", corpo,
+                               "Você recebe este aviso porque cadastrou estes pregões no LicitaPlena e o vigia do chat estava ligado.")
+    return texto, html_corpo
+
+
+def _marcar_encerrados(ids, avisado):
+    # avisado=True: reserva condicional (só quem ainda está nulo volta); False: devolve para a fila.
+    filtro = "/rest/v1/operacao_monitor_processos?processo_id=in." + _ids_filtro(ids)
+    if not avisado:
+        _requisicao_supabase(filtro, metodo="PATCH", corpo={"chat_encerrado_avisado_em": None}, headers_extra={"Prefer": "return=minimal"})
+        return []
+    ganhas = _requisicao_supabase(filtro + "&chat_encerrado_avisado_em=is.null&select=processo_id", metodo="PATCH",
+                                  corpo={"chat_encerrado_avisado_em": datetime.now(timezone.utc).isoformat()},
+                                  headers_extra={"Prefer": "return=representation"}) or []
+    return [g["processo_id"] for g in ganhas]
+
+
+def avisar_vigia_encerrado(so_registrar=False, agora=None, enviar=None):
+    if os.environ.get("VIGIA_ENCERRAR_EMAIL", "0") != "1":
+        log("Aviso de pregão encerrado desligado (VIGIA_ENCERRAR_EMAIL).")
+        return 0
+    enviar = enviar or enviar_mensagem
+    agora = agora or datetime.now(timezone.utc)
+    teto = max(0, int(os.environ.get("VIGIA_ENCERRAR_EMAIL_MAX_DIA") or 30))
+    linhas = _requisicao_supabase(
+        "/rest/v1/operacao_monitor_processos?chat_encerrado_em=not.is.null&chat_encerrado_avisado_em=is.null"
+        "&order=chat_encerrado_em.asc&limit=500&select=processo_id,empresa_id,encerramento_propostas,chat_encerrado_motivo,"
+        "operacao_processos(objeto,numero,orgao,criado_por,organizacao_id,empresa_id,chat_vigiar,data_sessao)") or []
+    if not linhas:
+        return 0
+    registro = _requisicao_supabase("/rest/v1/dados_robo?chave=eq." + ENCERRADOS_ESTADO + "&select=dado") or []
+    estado = (registro[0].get("dado") if registro else None) or {}
+    envios, fechar = planejar_encerrados(linhas, estado, agora, teto)
+    if so_registrar:
+        log("[SO REGISTRAR] pregão encerrado: " + str(len(envios)) + " empresa(s) a avisar, " + str(len(fechar)) + " a fechar sem e-mail.")
+        return len(envios)
+    if fechar:
+        _marcar_encerrados(fechar, True)
+    hoje = agora.astimezone(BRASILIA).date().isoformat()
+    avisadas = set(estado.get("empresas") or []) if estado.get("dia") == hoje else set()
+    enviados = 0
+    # Log público (repositório aberto): nunca leva e-mail, processo nem objeto.
+    for empresa_id, das_empresa in envios.items():
+        por_usuario = {}
+        for l in das_empresa:
+            por_usuario.setdefault(l["operacao_processos"]["criado_por"], []).append(l)
+        for usuario, suas in por_usuario.items():
+            p = suas[0]["operacao_processos"]
+            try:
+                if not ainda_tem_acesso(usuario, p.get("organizacao_id"), p.get("empresa_id")):
+                    _marcar_encerrados([l["processo_id"] for l in suas], True)
+                    continue
+                cliente = buscar_cliente(usuario) or {}
+                email = email_do_chat(usuario, cliente)
+                if not email:
+                    _marcar_encerrados([l["processo_id"] for l in suas], True)
+                    continue
+                ganhas = set(_marcar_encerrados([l["processo_id"] for l in suas], True))
+            except Exception as e:
+                log("ERRO ao preparar aviso de pregão encerrado (1 empresa): " + str(e) + " (nada enviado)")
+                continue
+            suas = [l for l in suas if l["processo_id"] in ganhas]
+            if not suas:
+                continue
+            nome = cliente.get("empresa") or cliente.get("nome") or "Cliente"
+            texto, html_corpo = montar_corpo_encerrados(nome, suas)
+            assunto = ("Paramos de vigiar o chat de " + str(len(suas)) + " pregões encerrados") if len(suas) > 1 \
+                else "Paramos de vigiar o chat de 1 pregão encerrado"
+            try:
+                enviar(email, nome, assunto, texto, html_corpo)
+                enviados += 1
+                avisadas.add(empresa_id)
+            except Exception as e:
+                log("ERRO ao enviar aviso de pregão encerrado (1 empresa): " + str(e))
+                try:
+                    _marcar_encerrados([l["processo_id"] for l in suas], False)
+                except Exception as e2:
+                    log("ERRO ao devolver pregões encerrados para a fila: " + str(e2))
+    if avisadas:
+        _requisicao_supabase("/rest/v1/dados_robo?on_conflict=chave", metodo="POST",
+                             corpo={"chave": ENCERRADOS_ESTADO, "dado": {"dia": hoje, "empresas": sorted(avisadas)}},
+                             headers_extra={"Prefer": "resolution=merge-duplicates,return=minimal"})
+    log("Aviso de pregão encerrado: " + str(enviados) + " e-mail(s), " + str(len(fechar)) + " fechado(s) sem e-mail.")
+    return enviados
+
+
 def avisar_auditoria_robos(alerta, agora=None):
     # Só o dono (RESPONDER_PARA): robô de editais ou boletim vermelho em 2 auditorias seguidas.
     agora = agora or datetime.now(timezone.utc)
@@ -604,6 +744,11 @@ def main():
         log("=== Mudanças de edital: " + str(avisos) + " aviso(s) " + ("registrado(s)" if so_registrar else "enviado(s)") + " ===")
     except Exception as e:
         log("ERRO no aviso de mudanças de edital: " + str(e))
+    # Sem o SQL (coluna ainda não existe) a leitura falha aqui e nada mais é afetado.
+    try:
+        avisar_vigia_encerrado(so_registrar)
+    except Exception as e:
+        log("ERRO no aviso de pregão encerrado: " + str(e))
 
 
 if __name__ == "__main__":

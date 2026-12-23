@@ -24,7 +24,7 @@
 // Pré-requisito no banco: supabase/chat_portais_esboco.sql.
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
-const { mudancasDoChat, citaCnpj, referenciaDoProcesso } = require("./monitor_processos");
+const { mudancasDoChat, citaCnpj, referenciaDoProcesso, encerramentoDoVigia } = require("./monitor_processos");
 
 const PAUSA_MS = Math.max(2000, Number(process.env.PAUSA_CHAT_MS ?? 3000)); // cortesia: 1 página a cada 3 s
 const POR_LINK_MS = 3 * 60000; // no máximo 1 leitura a cada 3 min do mesmo processo (regra de cortesia com o PCP)
@@ -234,7 +234,9 @@ async function selecionar(rest, inicio, vigia) {
   const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
   const filtro = `or=(${vigia ? "encerramento_propostas.is.null," : ""}and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})` +
     `${trechoDosIds(await idsComSessaoNoCrm(rest, ate, desde))})`;
-  const candidatos = await (await rest(`operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal,encerramento_propostas&${filtro}&limit=2000`)).json();
+  // Licitação encerrada (homologada, deserta, fracassada, revogada, anulada) sai do vigia: mesma regra do monitor.
+  const candidatos = (await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal," +
+    `encerramento_propostas,situacao,itens:retrato->itens,itens_completos:retrato->itens_completos&${filtro}&limit=2000`)).json()).filter((l) => !encerramentoDoVigia(l.situacao, l.itens, l.itens_completos !== false));
   if (!candidatos.length) return { monitor: candidatos, procs: [] };
   const procs = await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
     "&select=id,url_origem,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();

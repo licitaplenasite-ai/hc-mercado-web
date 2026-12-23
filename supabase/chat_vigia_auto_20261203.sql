@@ -9,6 +9,8 @@
 --    próximos 15 min (ou começou há menos de 6 h) e nenhum vigia foi disparado nas últimas 5h50, dispara o workflow
 --    chat-portais.yml pela API do GitHub (pg_net). O disparo fica gravado em dados_robo ('chat_vigia_disparo').
 --    Sessão = a data mais tarde entre o PNCP (encerramento_propostas) e o CRM (data_sessao), igual aos robôs.
+--    ATENÇÃO: chat_vigia_encerrados_20261223.sql redefine chat_vigia_precisa (ignora pregão
+--    encerrado). Rodar este arquivo de novo volta a regra antiga: rode chat_vigia_encerrados_20261223.sql logo depois.
 --    Um vigia (5h50) lê TODOS os processos na janela, marcados ou não: a marca decide só QUANDO ligar.
 -- 3) Token do GitHub: só no Vault (vault.decrypted_secrets, nome 'github_dispatch_token'). Sem o segredo, sem pg_net
 --    ou sem pg_cron, nada é disparado nem agendado (a função devolve o motivo e sai).

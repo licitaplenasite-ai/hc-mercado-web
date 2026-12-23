@@ -191,3 +191,87 @@ test("semAvisoRepetido: mensagem que a extensão já avisou na hora entra sem al
   assert.deepEqual(await m.semAvisoRepetido([linhas[3]], rest), [linhas[3]]);
   assert.equal(consultas.length, 1, "sem chat com alerta não consulta o banco");
 });
+
+test("encerramentoDoVigia: cada situação que encerra, com o motivo", () => {
+  const e = m.encerramentoDoVigia;
+  assert.deepEqual(e("Revogada", { 1: "Em Andamento" }), { motivo: "licitação revogada" });
+  assert.deepEqual(e("Anulada", {}), { motivo: "licitação anulada" });
+  assert.deepEqual(e("Homologada", null), { motivo: "licitação homologada" });
+  assert.deepEqual(e("Deserta", null), { motivo: "licitação deserta" });
+  assert.deepEqual(e("Fracassada", null), { motivo: "licitação fracassada" });
+  assert.deepEqual(e("Divulgada no PNCP", { 1: "Homologado", 2: "Homologado" }), { motivo: "licitação homologada" });
+  assert.deepEqual(e("Divulgada no PNCP", { 1: "Deserto" }), { motivo: "licitação deserta" });
+  assert.deepEqual(e("Divulgada no PNCP", { 1: "Fracassado", 2: "Fracassado" }), { motivo: "licitação fracassada" });
+  assert.deepEqual(e("Divulgada no PNCP", { 1: "Anulado/Revogado/Cancelado" }), { motivo: "itens cancelados pelo órgão" });
+  assert.deepEqual(e("Divulgada no PNCP", { 1: "Homologado", 2: "Homologado", 3: "Deserto" }),
+    { motivo: "todos os itens encerrados (2 homologados, 1 deserto)" });
+});
+
+test("encerramentoDoVigia: continua vigiando (suspensa, em andamento, item sem resultado, sem itens)", () => {
+  const e = m.encerramentoDoVigia;
+  assert.equal(e("Divulgada no PNCP", { 1: "Em Andamento" }), null);
+  assert.equal(e("Suspensa", { 1: "Em Andamento" }), null);
+  assert.equal(e("Divulgada no PNCP", { 1: "Homologado", 2: "Em Andamento" }), null, "1 item ainda em disputa");
+  assert.equal(e("Divulgada no PNCP", {}), null);
+  assert.equal(e(null, undefined), null);
+  assert.equal(e("Divulgada no PNCP", { 1: "" }), null);
+});
+
+test("verificarProcesso carimba o fim do vigia 1 vez só, e só com a coluna (SQL aplicado)", async () => {
+  const agora = Date.parse("2026-12-20T12:00:00Z");
+  const respostas = { "/historico": [], "/itens": [{ numeroItem: 1, situacaoCompraItemNome: "Homologado" }], "/compras/2025/84": { ...COMPRA, situacaoCompraNome: "Revogada" } };
+  const base = { numero_controle_pncp: NUM, retrato: {}, verificado_em: null };
+  const a = falsos(respostas);
+  const r1 = await m.verificarProcesso({ ...base, chat_encerrado_em: null }, { leitor: a.leitor, rest: a.rest, agora });
+  assert.equal(r1.patch.chat_encerrado_motivo, "licitação revogada");
+  assert.equal(r1.patch.chat_encerrado_em, new Date(agora).toISOString());
+  // Já carimbado: não carimba de novo (o e-mail-resumo não repete).
+  const b = falsos(respostas);
+  const r2 = await m.verificarProcesso({ ...base, chat_encerrado_em: "2026-12-19T12:00:00Z" }, { leitor: b.leitor, rest: b.rest, agora });
+  assert.ok(!("chat_encerrado_em" in r2.patch) && !("chat_encerrado_motivo" in r2.patch));
+  // Sem a coluna (linha lida sem chat_encerrado_em): não manda campo que o banco recusaria.
+  const c = falsos(respostas);
+  const r3 = await m.verificarProcesso(base, { leitor: c.leitor, rest: c.rest, agora });
+  assert.ok(!("chat_encerrado_em" in r3.patch));
+  // Em andamento: não carimba.
+  const d = falsos({ ...respostas, "/itens": [{ numeroItem: 1, situacaoCompraItemNome: "Em Andamento" }], "/compras/2025/84": COMPRA });
+  const r4 = await m.verificarProcesso({ ...base, chat_encerrado_em: null }, { leitor: d.leitor, rest: d.rest, agora });
+  assert.ok(!("chat_encerrado_em" in r4.patch));
+});
+
+test("encerramentoDoVigia: itens lidos até o teto de páginas não encerram (pode faltar item)", () => {
+  assert.equal(m.encerramentoDoVigia("Divulgada no PNCP", { 1: "Homologado" }, false), null);
+  assert.deepEqual(m.encerramentoDoVigia("Revogada", { 1: "Em Andamento" }, false), { motivo: "licitação revogada" }, "a situação da compra vale");
+});
+
+test("verificarProcesso: última página de itens cheia não encerra; licitação que reabre tem o carimbo limpo", async () => {
+  const agora = Date.parse("2026-12-20T12:00:00Z");
+  const cheia = Array.from({ length: 500 }, (_, i) => ({ numeroItem: i + 1, situacaoCompraItemNome: "Homologado" }));
+  const leitor = { usadas: 0, async json(url) { return url.includes("/itens") ? cheia : url.includes("/historico") ? [] : COMPRA; } };
+  const rest = async () => ({ json: async () => [] });
+  const r1 = await m.verificarProcesso({ numero_controle_pncp: NUM, retrato: {}, verificado_em: null, chat_encerrado_em: null }, { leitor, rest, agora });
+  assert.equal(r1.patch.retrato.itens_completos, false);
+  assert.ok(!("chat_encerrado_em" in r1.patch));
+  // Encerrada antes, agora em andamento (reaberta): limpa data, motivo e o "avisado".
+  const a = falsos({ "/historico": [], "/itens": [{ numeroItem: 1, situacaoCompraItemNome: "Em Andamento" }], "/compras/2025/84": COMPRA });
+  const r2 = await m.verificarProcesso({ numero_controle_pncp: NUM, retrato: {}, verificado_em: null, chat_encerrado_em: "2026-12-19T12:00:00Z" },
+    { leitor: a.leitor, rest: a.rest, agora });
+  assert.deepEqual([r2.patch.chat_encerrado_em, r2.patch.chat_encerrado_motivo, r2.patch.chat_encerrado_avisado_em], [null, null, null]);
+});
+
+test("rodar: sem a coluna chat_encerrado_em (SQL não aplicado) relê a fila sem ela e não manda o carimbo", async () => {
+  const chamadas = [];
+  const rest = async (caminho, op = {}) => {
+    chamadas.push({ caminho, op });
+    if (caminho.startsWith("operacao_monitor_processos?proximo_em") && caminho.includes("chat_encerrado_em")) throw new Error("HTTP 400: column does not exist");
+    const corpo = caminho.startsWith("operacao_processos?status") ? [{ id: "p1", organizacao_id: "o1", empresa_id: "e1", origem_externa_id: NUM }]
+      : caminho.startsWith("operacao_monitor_processos?proximo_em") ? [{ processo_id: "p1", organizacao_id: "o1", empresa_id: "e1", numero_controle_pncp: NUM, retrato: {}, verificado_em: null }]
+        : caminho.startsWith("operacao_processos?id=in.") ? [{ id: "p1", operacao_empresas: { cnpj: null } }] : [];
+    return { json: async () => corpo };
+  };
+  const leitor = { usadas: 0, async json(url) { return url.includes("/itens") ? [{ numeroItem: 1, situacaoCompraItemNome: "Homologado" }] : url.includes("/historico") ? [] : { ...COMPRA, situacaoCompraNome: "Revogada" }; } };
+  const c = await m.rodar({ rest, leitor, agora: () => Date.parse("2026-12-20T12:00:00Z") });
+  assert.equal(c.verificados, 1);
+  const patch = chamadas.find((x) => x.op.method === "PATCH" && x.caminho.startsWith("operacao_monitor_processos?processo_id=eq.p1"));
+  assert.ok(patch && !/chat_encerrado/.test(patch.op.body));
+});

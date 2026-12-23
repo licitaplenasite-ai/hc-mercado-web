@@ -21,6 +21,9 @@
 // hCaptcha invisível; o robô não abre. ComprasNet antigo (_comprasnet_antigo.js) só tem pregões até 2023, já
 // encerrados: não entra no monitor. PNCP não publica robots.txt (o caminho devolve a página do app).
 // Primeira verificação de um processo: grava o histórico que já existia com alerta=false (sem e-mail nem "Hoje").
+// Pregão encerrado (licitação revogada/anulada/homologada/deserta/fracassada, ou todos os itens com resultado final)
+// sai do vigia do chat: o robô carimba chat_encerrado_em + chat_encerrado_motivo (supabase/chat_vigia_encerrados_20261223.sql;
+// sem o SQL aplicado segue sem carimbar). O e-mail-resumo sai em scripts/lembretes_licitacoes.py.
 // Regra fixa: nunca grava em operacao_processos.
 const crypto = require("node:crypto");
 const { restFetch } = require("./supabase_dados");
@@ -160,6 +163,26 @@ function mudancasDosItens(antes, agora) {
   });
 }
 
+// Vigia do chat: a licitação acabou? Situação da compra (PNCP situacaoCompraNome, ou a do Compras.gov) e situação de
+// cada item (retratoDosItens). Devolve { motivo } quando acabou; null = continua vigiando (suspensa, em andamento,
+// item sem resultado, sem itens lidos). Todos os itens precisam ter resultado final, inclusive os fora do cartão.
+// completos=false: a leitura dos itens bateu no teto de páginas (pode faltar item), então os itens não encerram.
+const FIM_COMPRA = [[/revogad/i, "licitação revogada"], [/anulad/i, "licitação anulada"], [/homologad/i, "licitação homologada"],
+  [/desert/i, "licitação deserta"], [/fracassad/i, "licitação fracassada"]];
+const FIM_ITEM = [[/homolog/i, "homologado"], [/desert/i, "deserto"], [/fracass/i, "fracassado"], [/revog|anul|cancel/i, "cancelado"]];
+const MOTIVO_ITENS = { homologado: "licitação homologada", deserto: "licitação deserta", fracassado: "licitação fracassada", cancelado: "itens cancelados pelo órgão" };
+function encerramentoDoVigia(situacao, itens, completos = true) {
+  const compra = FIM_COMPRA.find(([re]) => re.test(String(situacao || "")));
+  if (compra) return { motivo: compra[1] };
+  if (!completos) return null;
+  const finais = Object.values(itens || {}).map((sit) => FIM_ITEM.find(([re]) => re.test(String(sit || "")))?.[1]);
+  if (!finais.length || finais.some((f) => !f)) return null;
+  const conta = new Map();
+  for (const f of finais) conta.set(f, (conta.get(f) || 0) + 1);
+  if (conta.size === 1) return { motivo: MOTIVO_ITENS[finais[0]] };
+  return { motivo: `todos os itens encerrados (${[...conta].map(([f, n]) => `${n} ${f}${n > 1 ? "s" : ""}`).join(", ")})` };
+}
+
 // O pregoeiro citou a empresa? Mensagem dirigida ao CNPJ (fornecedor_chave) ou CNPJ escrito no texto, com ou sem pontuação.
 function citaCnpj(m, cnpj) {
   if (!/^\d{14}$/.test(cnpj || "")) return false;
@@ -274,6 +297,16 @@ function encerramentoAGravar(linha, antes, atual) {
   return editada && (!Number.isFinite(pncp) || manual > pncp) ? linha.encerramento_propostas : atual.encerramento;
 }
 
+// Carimbo do fim do vigia: grava 1 vez só (o e-mail-resumo depende disso para não repetir); licitação que reabre
+// (a regra volta a dar null) tem o carimbo limpo, para o disparo (SQL) e os robôs de leitura ficarem coerentes.
+// Sem a coluna na linha lida (SQL não aplicado): não manda campo que o banco recusaria.
+function carimboDoFim(linha, fim, agora) {
+  if (!("chat_encerrado_em" in linha)) return {};
+  if (fim && !linha.chat_encerrado_em) return { chat_encerrado_em: iso(agora), chat_encerrado_motivo: fim.motivo };
+  if (!fim && linha.chat_encerrado_em) return { chat_encerrado_em: null, chat_encerrado_motivo: null, chat_encerrado_avisado_em: null };
+  return {};
+}
+
 // Um processo: devolve { patch, mudancas } sem gravar (testável com leitor e rest falsos).
 async function verificarProcesso(linha, { leitor, rest, agora }) {
   const retrato = linha.retrato || {};
@@ -298,9 +331,11 @@ async function verificarProcesso(linha, { leitor, rest, agora }) {
       && (!retrato.historico_ate || String(h.logManutencaoDataInclusao) > retrato.historico_ate));
     novo.historico_ate = eventos.reduce((m, h) => (String(h.logManutencaoDataInclusao || "") > m ? String(h.logManutencaoDataInclusao) : m), retrato.historico_ate || "");
     if (inicial || mexeuItem) {
-      const itens = retratoDosItens(await lerItens(leitor, partes));
+      const lidos = await lerItens(leitor, partes);
+      const itens = retratoDosItens(lidos);
       if (!inicial) mudancas.push(...mudancasDosItens(retrato.itens, itens));
       novo.itens = itens;
+      novo.itens_completos = lidos.length < ITENS_PAGINA * ITENS_PAGINAS; // última página cheia = pode haver mais itens
     }
   }
   if (idCompra) {
@@ -311,7 +346,7 @@ async function verificarProcesso(linha, { leitor, rest, agora }) {
     if (msgs.length) novo.chat_ate = msgs.at(-1).gravado_em;
   }
   return {
-    patch: { numero_controle_pncp: numero, id_compra: idCompra || null, situacao: atual.situacao, abertura_propostas: atual.abertura,
+    patch: { ...carimboDoFim(linha, encerramentoDoVigia(atual.situacao, novo.itens, novo.itens_completos !== false), agora), numero_controle_pncp: numero, id_compra: idCompra || null, situacao: atual.situacao, abertura_propostas: atual.abertura,
       encerramento_propostas: encerramentoAGravar(linha, retrato.compra, atual), retrato: novo, verificado_em: iso(agora), proximo_em: iso(agora + INTERVALO_MS - 5 * 60000), erro: null },
     // Primeira verificação = histórico anterior ao monitor: entra sem alerta. "outro" nunca alerta.
     mudancas: mudancas.map((m) => ({ ...m, fonte: m.fonte || "pncp", alerta: comAlerta(m, inicial, linha.monitor_itens) })),
@@ -354,8 +389,10 @@ async function comContextoDaEmpresa(rest, fila) {
 async function rodar({ rest = restFetch, leitor = criarLeitor(), agora = Date.now, lote = LOTE } = {}) {
   const inicio = agora();
   const ativos = await cadastrarProcessos(rest);
-  const vencidos = await (await rest(`operacao_monitor_processos?proximo_em=lte.${q(iso(agora()))}&order=proximo_em.asc&limit=500` +
-    "&select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,id_compra,encerramento_propostas,retrato,verificado_em,criado_em")).json();
+  const caminhoFila = `operacao_monitor_processos?proximo_em=lte.${q(iso(agora()))}&order=proximo_em.asc&limit=500` +
+    "&select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,id_compra,encerramento_propostas,retrato,verificado_em,criado_em";
+  // Sem supabase/chat_vigia_encerrados_20261223.sql a coluna não existe: segue sem carimbar o fim do vigia.
+  const vencidos = await (await rest(`${caminhoFila},chat_encerrado_em`).catch(() => rest(caminhoFila))).json();
   const fila = await comContextoDaEmpresa(rest, vencidos.filter((l) => ativos.has(l.processo_id)).slice(0, lote));
   const contagem = { verificados: 0, mudancas: 0, falhas: 0 };
   for (const linha of fila) {
@@ -388,4 +425,4 @@ if (require.main === module) {
 }
 
 module.exports = { rodar, verificarProcesso, encerramentoAGravar, referenciaDoProcesso, idCompraDoLink, partesPncp, classificarTexto, mudancasDoHistorico,
-  mudancasDaCompra, retratoDaCompra, mudancasDosItens, retratoDosItens, mudancasDoChat, citaCnpj, comAlerta, semAvisoRepetido, criarLeitor, dataPncp };
+  mudancasDaCompra, retratoDaCompra, encerramentoDoVigia, mudancasDosItens, retratoDosItens, mudancasDoChat, citaCnpj, comAlerta, semAvisoRepetido, criarLeitor, dataPncp };

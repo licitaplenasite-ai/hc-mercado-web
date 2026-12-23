@@ -130,3 +130,21 @@ test("e-mail do aviso do chat: cada um grava e lê só o seu, validado; gravar d
     assert.equal((await definir(id(101), "")).rows[0].r, null, "vazio volta ao e-mail da conta");
   } finally { await db.close(); }
 });
+
+test("chat_vigia_encerrados_20261223.sql: pregão encerrado não liga o vigia; sem linha no monitor segue a regra de antes", async () => {
+  const db = await banco();
+  try {
+    await db.exec(sql("chat_vigia_encerrados_20261223.sql"));
+    await db.exec(sql("chat_vigia_encerrados_20261223.sql")); // idempotente
+    const precisa = async () => (await db.query("select public.chat_vigia_precisa('2026-12-03T17:50:00Z') as p")).rows[0].p;
+    await db.query("update operacao_processos set chat_vigiar = true, data_sessao = '2026-12-03T18:00:00Z' where id = $1", [id(20)]);
+    assert.equal(await precisa(), true, "sem linha no monitor: vale a sessão do CRM");
+    await db.query("insert into operacao_monitor_processos(processo_id, encerramento_propostas) values($1, '2026-11-27T12:00:00Z')", [id(20)]);
+    assert.equal(await precisa(), true);
+    await db.query("update operacao_monitor_processos set chat_encerrado_em = now(), chat_encerrado_motivo = 'licitação homologada' where processo_id = $1", [id(20)]);
+    assert.equal(await precisa(), false, "encerrado: não dispara");
+    await assert.rejects(db.query("update operacao_monitor_processos set chat_encerrado_motivo = repeat('x', 201)"), /chat_encerrado_motivo_chk/);
+    const pode = await db.query("select has_function_privilege('authenticated', 'public.chat_vigia_precisa(timestamptz)', 'execute') as p");
+    assert.equal(pode.rows[0].p, false);
+  } finally { await db.close(); }
+});

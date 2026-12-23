@@ -109,6 +109,8 @@ test("naJanela: modalidade aceita, sessão começando, sem compra encerrada, par
   assert.equal(naJanela(l, null, inicio - 30 * 60000), false, "cedo demais");
   assert.equal(naJanela({ ...l, id_compra: "92500101900012026" }, null, inicio), false, "modalidade 01 fora da API");
   assert.equal(naJanela({ ...l, situacao: "Revogada" }, null, inicio), false);
+  assert.equal(naJanela({ ...l, itens: { 1: "Homologado", 2: "Deserto" } }, null, inicio), false, "todos os itens com resultado final");
+  assert.equal(naJanela({ ...l, itens: { 1: "Homologado", 2: "Em Andamento" } }, null, inicio), true, "item ainda em disputa");
   assert.equal(naJanela(l, null, inicio + 73 * 3600000), true, "fim de semana parado não tira o pregão da leitura");
   assert.equal(naJanela(l, null, inicio + 16 * 24 * 3600000), false, "15 dias depois da sessão");
   assert.equal(naJanela(l, { visto_em: new Date(inicio + 70 * 3600000).toISOString() }, inicio + 73 * 3600000), true);
