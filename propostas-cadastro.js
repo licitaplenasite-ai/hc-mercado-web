@@ -124,6 +124,7 @@
     return lote.length && !pendentes.length ? 'pronta' : 'rascunho';
   }
 
+  // Usa data_sessao (não o fim das propostas, como o cartão) de propósito: é quando o chat acontece.
   // Esteira P6: proposta salva como pronta liga o vigia do chat do processo. Só liga (nunca desliga); pregão que não faz
   // sentido vigiar (fazSentido = vigiaFazSentido de vigiar-chat-ui.js, a regra do cartão) fica quieto, sem aviso.
   function decisaoVigia(status, processo, fazSentido) {

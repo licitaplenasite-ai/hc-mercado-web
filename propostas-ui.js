@@ -56,7 +56,7 @@
         return `<tr><td data-rotulo="Edital"><b>${esc(pr.numero || 'Sem número')}</b><span class="sub">${esc(pr.objeto || '')}${pr.orgao ? ` · ${esc(pr.orgao)}` : ''}</span></td>
           <td data-rotulo="Itens cotados">${cotados} de ${itens.length}</td>
           <td data-rotulo="Situação">${p.status === 'pronta' ? '<span class="selo ok">Pronta para preencher</span>' : '<span class="selo">Rascunho</span>'}</td>
-          <td data-rotulo="Vigia do chat">${pr.chat_vigiar ? '<span class="selo ok">🔔 Ligado</span>' : '<span class="selo">Desligado</span>'}</td>
+          <td data-rotulo="Vigia do chat">${pr.chat_vigiar ? '<span class="selo ok">🔔 Marcado</span>' : '<span class="selo">Desligado</span>'}</td>
           <td data-rotulo="Atualizada">${esc(new Date(p.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
           <td><a class="btn" href="propostas.html?processo=${esc(p.processo_id)}">Abrir</a></td></tr>`;
       }).join('')}</tbody></table></div>`;
@@ -239,7 +239,7 @@
       if (erro) { e.hidden = false; e.className = 'vigia-proposta erro-texto'; e.textContent = erro; return; }
       e.hidden = !estado.processo?.chat_vigiar;
       e.className = 'vigia-proposta';
-      e.innerHTML = '🔔 Vigia do chat ligado · <a href="painel.html#chat-pregoeiro">Abrir o Chat do pregoeiro</a>';
+      e.innerHTML = '🔔 Vigia do chat marcado: liga sozinho uns 10 minutos antes da sessão e o aviso chega no seu e-mail · <a href="painel.html#chat-pregoeiro">Abrir o Chat do pregoeiro</a>';
     }
     // Proposta pronta liga o vigia pelo mesmo caminho do dossiê e do cartão (janela com o e-mail do aviso). Só liga:
     // decisaoVigia nunca devolve "ligar" com o vigia já ligado, então alternarVigia não desliga. Cancelou a janela:

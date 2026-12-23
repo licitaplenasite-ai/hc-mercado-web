@@ -149,7 +149,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       await p.click('dialog.lp-vigia-janela button[type="submit"]');
       await p.locator('#ed-vigia:not([hidden])').waitFor({ timeout: 10000 });
       exigir(emailVigia === 'teste@exemplo.test' && patchVigia?.chat_vigiar === true, 'vigia: ' + JSON.stringify({ emailVigia, patchVigia }));
-      exigir(/Vigia do chat ligado/.test(await p.textContent('#ed-vigia')), 'selo do vigia');
+      exigir(/Vigia do chat marcado/.test(await p.textContent('#ed-vigia')), 'selo do vigia');
       exigir(await p.getAttribute('#ed-vigia a', 'href') === 'painel.html#chat-pregoeiro', 'link do chat');
       await print('04c-vigia-ligado.png');
       patchVigia = null;
@@ -162,7 +162,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       await p.goto(`${SITE}/propostas.html`);
       await p.locator('#lista-corpo table').waitFor({ timeout: 15000 });
       const t = await p.textContent('#lista-corpo');
-      exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t) && /🔔 Ligado/.test(t), 'lista: ' + t);
+      exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t) && /🔔 Marcado/.test(t), 'lista: ' + t);
       await print('05-lista.png');
     });
     await passo('celular 375: cartões legíveis', async () => {
