@@ -58,6 +58,11 @@ jobs:
           # Falha cedo, antes de gastar 12 min coletando: leitura (ls-remote) e escrita (push --dry-run, que
           # autentica no git-receive-pack sem enviar nada). 23/11/2026: token sem acesso derrubava só o push final.
           git ls-remote "$REMOTE" HEAD > /dev/null || {
+            # Diagnóstico sem expor a chave: formato, espaço colado e de quem ela é (23/12/2026: 4 colas seguidas falharam).
+            case "$DADOS_HISTORICOS_TOKEN" in github_pat_*|ghp_*) echo "Formato da chave: ok" ;; *) echo "::error::A chave colada não começa com github_pat_ nem ghp_: o valor do segredo está errado." ;; esac
+            if printf %s "$DADOS_HISTORICOS_TOKEN" | grep -q '[[:space:]]'; then echo "::error::A chave colada tem espaço ou quebra de linha."; fi
+            CODIGO=$(curl -s -o /tmp/quem.json -w '%{http_code}' -H "Authorization: Bearer $DADOS_HISTORICOS_TOKEN" https://api.github.com/user || true)
+            echo "A chave autentica como: $(jq -r '.login // "ninguém"' /tmp/quem.json 2>/dev/null) (HTTP $CODIGO)"
             echo "::error::DADOS_HISTORICOS_TOKEN sem acesso de leitura a hc-licitacoes-dados-historicos (vencido, revogado ou sem o repositório). $AJUDA"
             exit 1
           }
