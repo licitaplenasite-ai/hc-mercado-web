@@ -63,6 +63,7 @@ jobs:
             if printf %s "$DADOS_HISTORICOS_TOKEN" | grep -q '[[:space:]]'; then echo "::error::A chave colada tem espaço ou quebra de linha."; fi
             CODIGO=$(curl -s -o /tmp/quem.json -w '%{http_code}' -H "Authorization: Bearer $DADOS_HISTORICOS_TOKEN" https://api.github.com/user || true)
             echo "A chave autentica como: $(jq -r '.login // "ninguém"' /tmp/quem.json 2>/dev/null) (HTTP $CODIGO)"
+            echo "Repositórios que a chave enxerga: $(curl -s -H "Authorization: Bearer $DADOS_HISTORICOS_TOKEN" 'https://api.github.com/user/repos?per_page=100' | jq -r '[.[].full_name] | join(", ")' 2>/dev/null)"
             echo "::error::DADOS_HISTORICOS_TOKEN sem acesso de leitura a hc-licitacoes-dados-historicos (vencido, revogado ou sem o repositório). $AJUDA"
             exit 1
           }
