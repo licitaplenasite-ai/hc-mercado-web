@@ -124,6 +124,14 @@
     return lote.length && !pendentes.length ? 'pronta' : 'rascunho';
   }
 
+  // Esteira P6: proposta salva como pronta liga o vigia do chat do processo. Só liga (nunca desliga); pregão que não faz
+  // sentido vigiar (fazSentido = vigiaFazSentido de vigiar-chat-ui.js, a regra do cartão) fica quieto, sem aviso.
+  function decisaoVigia(status, processo, fazSentido) {
+    if (status !== 'pronta' || !processo) return 'nada';
+    if (processo.chat_vigiar) return 'ja-ligado';
+    return typeof fazSentido === 'function' && fazSentido({ modalidade: processo.modalidade, encerramento: processo.data_sessao }) ? 'ligar' : 'nada';
+  }
+
   // Itens do PNCP (/api/pncp-itens) + o que o cliente já salvou. Dado do edital vem do PNCP; o resto, do salvo.
   // kit: itens do processo (operacao_itens_resultado) só pré-preenchem item que ainda não tem valor salvo aqui.
   function mesclarComPncp(itensPncp, salvos, kit) {
@@ -160,7 +168,7 @@
     return null;
   }
 
-  const api = { referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp };
+  const api = { referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
   global.LicitaPropostas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

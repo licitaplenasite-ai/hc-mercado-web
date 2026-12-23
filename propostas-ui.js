@@ -40,7 +40,7 @@
       $('empresa-atual').value = empresaId;
       if (!empresaId) { $('lista-corpo').innerHTML = '<div class="vazio"><p>Cadastre sua empresa para montar propostas.</p><a class="btn primario" href="operacao.html">Cadastrar em Minhas empresas e documentos</a></div>'; return; }
       const { data, error } = await sb.from('operacao_propostas')
-        .select('processo_id,status,itens,atualizado_em,operacao_processos!inner(numero,objeto,orgao,empresa_id)')
+        .select('processo_id,status,itens,atualizado_em,operacao_processos!inner(numero,objeto,orgao,empresa_id,chat_vigiar)')
         .eq('operacao_processos.empresa_id', empresaId).order('atualizado_em', { ascending: false }).limit(200);
       if (error) {
         if (semTabela(error)) { aviso(AVISO_SQL, 'erro'); $('lista-corpo').innerHTML = ''; return; }
@@ -50,12 +50,13 @@
         $('lista-corpo').innerHTML = '<div class="vazio"><p>Nenhuma proposta ainda. No Boletim ou no Encontrar Licitações, clique em <b>Cadastrar proposta</b> no cartão do edital.</p><a class="btn primario" href="painel.html#boletim">Ir para o Boletim</a></div>';
         return;
       }
-      $('lista-corpo').innerHTML = `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Edital</th><th>Itens cotados</th><th>Situação</th><th>Atualizada</th><th></th></tr></thead><tbody>${data.map((p) => {
+      $('lista-corpo').innerHTML = `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Edital</th><th>Itens cotados</th><th>Situação</th><th>Vigia do chat</th><th>Atualizada</th><th></th></tr></thead><tbody>${data.map((p) => {
         const itens = Array.isArray(p.itens) ? p.itens : [], cotados = itens.filter((i) => String(i?.valorUnitario ?? '').trim()).length;
         const pr = p.operacao_processos || {};
         return `<tr><td data-rotulo="Edital"><b>${esc(pr.numero || 'Sem número')}</b><span class="sub">${esc(pr.objeto || '')}${pr.orgao ? ` · ${esc(pr.orgao)}` : ''}</span></td>
           <td data-rotulo="Itens cotados">${cotados} de ${itens.length}</td>
           <td data-rotulo="Situação">${p.status === 'pronta' ? '<span class="selo ok">Pronta para preencher</span>' : '<span class="selo">Rascunho</span>'}</td>
+          <td data-rotulo="Vigia do chat">${pr.chat_vigiar ? '<span class="selo ok">🔔 Ligado</span>' : '<span class="selo">Desligado</span>'}</td>
           <td data-rotulo="Atualizada">${esc(new Date(p.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}</td>
           <td><a class="btn" href="propostas.html?processo=${esc(p.processo_id)}">Abrir</a></td></tr>`;
       }).join('')}</tbody></table></div>`;
@@ -64,11 +65,12 @@
     // ---------- editor ----------
     async function abrirProcesso(id) {
       $('lista').hidden = true; $('editor').hidden = false;
-      const { data: p, error } = await sb.from('operacao_processos').select('id,organizacao_id,empresa_id,numero,objeto,orgao,url_origem,origem_externa_id').eq('id', id).maybeSingle();
+      const { data: p, error } = await sb.from('operacao_processos').select('id,organizacao_id,empresa_id,numero,objeto,orgao,url_origem,origem_externa_id,chat_vigiar,modalidade,data_sessao,sistema').eq('id', id).maybeSingle();
       if (error || !p) { aviso('Este processo não foi encontrado ou é de outra empresa.', 'erro'); return; }
       estado.processo = p;
       $('ed-titulo').textContent = `${p.numero || 'Edital'} · ${p.orgao || ''}`.replace(/ · $/, '');
       $('ed-objeto').textContent = p.objeto || '';
+      mostrarVigia();
       const salvo = await sb.from('operacao_propostas').select('status,itens').eq('processo_id', p.id).maybeSingle();
       if (salvo.error) { estado.semTabela = semTabela(salvo.error); aviso(estado.semTabela ? AVISO_SQL : 'Não foi possível ler a proposta salva. Não salve agora para não perder o que já estava lá; recarregue em instantes.', 'erro'); }
       const ref = L.referenciaPncp(p);
@@ -226,6 +228,32 @@
         ? 'Proposta salva e pronta. No Compras.gov, abra "Cadastrar propostas" e use a extensão em "Preencher proposta": ela preenche e você confere e clica Salvar em cada item.'
         : 'Rascunho salvo. Ajuste os itens marcados em vermelho para a proposta ficar pronta para preencher. Itens sem valor ficam de fora.');
       resumo();
+      void ligarVigia(status);
+    }
+
+    // ---------- vigia do chat (esteira P6) ----------
+    // Mesmo filtro de link do cartão do painel (vigiarChatPeloCartao).
+    const linkSeguro = (v) => { try { const u = new URL(v); return ['https:', 'http:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
+    function mostrarVigia(erro) {
+      const e = $('ed-vigia');
+      if (erro) { e.hidden = false; e.className = 'vigia-proposta erro-texto'; e.textContent = erro; return; }
+      e.hidden = !estado.processo?.chat_vigiar;
+      e.className = 'vigia-proposta';
+      e.innerHTML = '🔔 Vigia do chat ligado · <a href="painel.html#chat-pregoeiro">Abrir o Chat do pregoeiro</a>';
+    }
+    // Proposta pronta liga o vigia pelo mesmo caminho do dossiê e do cartão (janela com o e-mail do aviso). Só liga:
+    // decisaoVigia nunca devolve "ligar" com o vigia já ligado, então alternarVigia não desliga. Cancelou a janela:
+    // não pergunta de novo nesta abertura da tela. Falha aqui não desfaz a proposta, que já foi salva.
+    async function ligarVigia(status) {
+      const V = global.LicitaVigiarChat, p = estado.processo;
+      if (!V || estado.vigiaRecusado || L.decisaoVigia(status, p, V.vigiaFazSentido) !== 'ligar') return;
+      let falha = '';
+      try {
+        const gravou = await V.alternarVigia({ sb, doc: document, processo: p, monitor: await V.carregarMonitor(sb, p.id),
+          aviso: (t, tipo) => { if (tipo === 'erro') falha = t; }, linkSeguro });
+        if (!gravou && !falha) estado.vigiaRecusado = true;
+      } catch { falha = 'Não foi possível ligar o vigia do chat agora. Ligue pelo cartão do edital no Boletim.'; }
+      mostrarVigia(falha);
     }
 
     // ---------- eventos ----------

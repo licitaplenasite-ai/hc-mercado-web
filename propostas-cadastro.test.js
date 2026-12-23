@@ -136,3 +136,19 @@ test('mesclarComPncp pré-preenche com o kit só item sem valor salvo', () => {
   assert.deepStrictEqual([m[1].valorUnitario, m[1].marca, m[1].doKit], ['19.5', 'Minha', undefined]);
   assert.deepStrictEqual([m[2].valorUnitario, m[2].marca], [null, null]);
 });
+
+test('decisaoVigia: pronta + vigia desligado + pregão que faz sentido liga; nunca desliga', () => {
+  const { vigiaFazSentido } = require('./vigiar-chat-ui.js');
+  const agora = Date.parse('2026-12-23T12:00:00-03:00');
+  const fs = (r) => vigiaFazSentido(r, agora);
+  const pregao = { modalidade: 'Pregão - Eletrônico', data_sessao: '2026-12-30T09:00:00-03:00', chat_vigiar: false };
+  assert.strictEqual(P.decisaoVigia('pronta', pregao, fs), 'ligar');
+  assert.strictEqual(P.decisaoVigia('pronta', { ...pregao, data_sessao: null }, fs), 'ligar', 'sem data: deixa vigiar');
+  assert.strictEqual(P.decisaoVigia('rascunho', pregao, fs), 'nada');
+  assert.strictEqual(P.decisaoVigia('pronta', { ...pregao, chat_vigiar: true }, fs), 'ja-ligado');
+  assert.strictEqual(P.decisaoVigia('rascunho', { ...pregao, chat_vigiar: true }, fs), 'nada', 'rascunho não mexe no vigia');
+  assert.strictEqual(P.decisaoVigia('pronta', { ...pregao, modalidade: 'Inexigibilidade' }, fs), 'nada');
+  assert.strictEqual(P.decisaoVigia('pronta', { ...pregao, data_sessao: '2026-12-01T09:00:00-03:00' }, fs), 'nada', 'disputa já passou');
+  assert.strictEqual(P.decisaoVigia('pronta', pregao, undefined), 'nada', 'sem o vigiar-chat-ui.js carregado: não liga');
+  assert.strictEqual(P.decisaoVigia('pronta', null, fs), 'nada');
+});

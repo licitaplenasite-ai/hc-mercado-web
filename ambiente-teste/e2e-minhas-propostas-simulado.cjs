@@ -7,7 +7,8 @@ const SITE = process.env.SITE || 'http://127.0.0.1:8897';
 const PRINTS = 'C:/Users/harre/Desktop/LICITAPLENA/_historico/prints-minhas-propostas';
 require('node:fs').mkdirSync(PRINTS, { recursive: true });
 const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002', PROC = 'aaaaaaaa-0000-4000-8000-000000000004';
-const processo = { id: PROC, organizacao_id: ORG, empresa_id: EMP, numero: '90033/2026', objeto: 'Aquisição de material de expediente', orgao: 'Tribunal Regional Eleitoral do Amazonas', url_origem: 'https://pncp.gov.br/app/editais/05958619000129/2026/42', origem_externa_id: '05958619000129-1-000042/2026' };
+const processo = { id: PROC, organizacao_id: ORG, empresa_id: EMP, numero: '90033/2026', objeto: 'Aquisição de material de expediente', orgao: 'Tribunal Regional Eleitoral do Amazonas', url_origem: 'https://pncp.gov.br/app/editais/05958619000129/2026/42', origem_externa_id: '05958619000129-1-000042/2026', modalidade: 'Pregão - Eletrônico', data_sessao: null, chat_vigiar: false, sistema: 'Compras.gov' };
+let emailVigia = null, patchVigia = null;
 const itensPncp = [
   { numero: 1, descricao: 'Caneta esferográfica azul, ponta média 1,0 mm, corpo transparente', quantidade: 500, unidade: 'Unidade', valorUnitarioEstimado: 1.2345, codigoCatalogo: '123456' },
   { numero: 2, descricao: 'Papel A4 75 g/m², resma com 500 folhas', quantidade: 200, unidade: 'Resma', valorUnitarioEstimado: 28.9, codigoCatalogo: '654321' },
@@ -35,11 +36,13 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
     if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
     if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA' }]);
     if (u.pathname === '/rest/v1/operacao_itens_resultado') return res(route, 200, [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }]);
+    if (u.pathname === '/rest/v1/rpc/definir_email_aviso_chat') { emailVigia = JSON.parse(r.postData()).p_email; return res(route, 200, null); }
+    if (u.pathname === '/rest/v1/operacao_processos' && m === 'PATCH') { patchVigia = JSON.parse(r.postData()); Object.assign(processo, patchVigia); return res(route, 204, null); }
     if (u.pathname === '/rest/v1/operacao_processos') return res(route, 200, objeto ? processo : [processo]);
     if (u.pathname === '/rest/v1/operacao_propostas') {
       if (tabela === 'ausente') return res(route, 404, { code: 'PGRST205', message: "Could not find the table 'public.operacao_propostas' in the schema cache" });
       if (m === 'POST') { salvo = JSON.parse(r.postData()); return res(route, 201, [{ processo_id: salvo.processo_id }]); }
-      const linha = salvo && { ...salvo, operacao_processos: { numero: processo.numero, objeto: processo.objeto, orgao: processo.orgao, empresa_id: EMP } };
+      const linha = salvo && { ...salvo, operacao_processos: { numero: processo.numero, objeto: processo.objeto, orgao: processo.orgao, empresa_id: EMP, chat_vigiar: processo.chat_vigiar } };
       if (objeto) return linha ? res(route, 200, linha) : res(route, 406, { code: 'PGRST116', details: 'The result contains 0 rows', message: 'JSON object requested, multiple (or no) rows returned' });
       return res(route, 200, linha ? [linha] : []);
     }
@@ -54,6 +57,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
   });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => falhas.push('erro de página: ' + e.message));
+  if (process.env.DEPURAR) p.on('console', (c) => console.log('[console]', c.text()));
   p.on('dialog', (d) => d.accept());
   const print = (n) => p.screenshot({ path: path.join(PRINTS, n), fullPage: true });
 
@@ -135,11 +139,30 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       exigir(lote.lote.length === 3 && lote.lote[0].valorUnitario === '1.1999' && lote.lote[0].valorMinimo === '1.1', 'lote: ' + JSON.stringify(lote));
       await print('04-salva-pronta.png');
     });
+    await passo('proposta pronta abre a janela do vigia com o e-mail e liga o vigia (P6)', async () => {
+      await p.locator('dialog.lp-vigia-janela').waitFor({ timeout: 10000 });
+      exigir(await p.inputValue('dialog.lp-vigia-janela [name="email_aviso_chat"]') === 'teste@exemplo.test', 'e-mail não veio preenchido');
+      exigir(/Proposta salva/.test(await p.textContent('#aviso')), 'aviso da proposta sumiu com a janela');
+      // Processo sem data da sessão: a janela também pede a data (sem ela o banco não sabe quando ligar o vigia).
+      await p.fill('dialog.lp-vigia-janela [name="data_sessao"]', '2026-12-30T09:00');
+      await print('04b-janela-vigia.png');
+      await p.click('dialog.lp-vigia-janela button[type="submit"]');
+      await p.locator('#ed-vigia:not([hidden])').waitFor({ timeout: 10000 });
+      exigir(emailVigia === 'teste@exemplo.test' && patchVigia?.chat_vigiar === true, 'vigia: ' + JSON.stringify({ emailVigia, patchVigia }));
+      exigir(/Vigia do chat ligado/.test(await p.textContent('#ed-vigia')), 'selo do vigia');
+      exigir(await p.getAttribute('#ed-vigia a', 'href') === 'painel.html#chat-pregoeiro', 'link do chat');
+      await print('04c-vigia-ligado.png');
+      patchVigia = null;
+      // O convite do aviso no celular (confirm aceito acima) abre a gaveta por cima: clica direto no botão.
+      await p.evaluate(() => document.getElementById('btn-salvar').click());
+      await p.waitForTimeout(1500);
+      exigir(!patchVigia && !(await p.locator('dialog.lp-vigia-janela').count()), 'salvar de novo mexeu no vigia já ligado');
+    });
     await passo('lista Minhas propostas mostra a proposta pronta', async () => {
       await p.goto(`${SITE}/propostas.html`);
       await p.locator('#lista-corpo table').waitFor({ timeout: 15000 });
       const t = await p.textContent('#lista-corpo');
-      exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t), 'lista: ' + t);
+      exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t) && /🔔 Ligado/.test(t), 'lista: ' + t);
       await print('05-lista.png');
     });
     await passo('celular 375: cartões legíveis', async () => {
