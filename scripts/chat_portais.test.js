@@ -345,3 +345,17 @@ test("leitor: o log mostra só o domínio e o status, nunca o caminho do process
   } finally { console.log = original; }
   assert.deepEqual(logs, ["[chat-portais] www.portaldecompraspublicas.com.br HTTP 200"]);
 });
+
+test("pregão encerrado (homologado nos itens ou revogado) sai da leitura do chat", async () => {
+  const lidos = [];
+  const rest = async (caminho) => {
+    const corpo = caminho.startsWith("operacao_monitor_processos?select") ? [
+      { processo_id: "p1", organizacao_id: "o1", empresa_id: "e1", link_portal: LINK, situacao: "Divulgada no PNCP", itens: { 1: "Homologado" } },
+      { processo_id: "p2", organizacao_id: "o1", empresa_id: "e1", link_portal: LINK, situacao: "Revogada", itens: null }]
+      : caminho.startsWith("operacao_processos?") ? [{ id: "p1", url_origem: LINK, operacao_empresas: { cnpj: null } }, { id: "p2", url_origem: LINK, operacao_empresas: { cnpj: null } }] : [];
+    return { json: async () => corpo };
+  };
+  const c = await rodar({ rest, ler: async (u) => { lidos.push(u); return HTML; }, agora: () => AGORA });
+  assert.equal(c.links, 0);
+  assert.deepEqual(lidos, []);
+});

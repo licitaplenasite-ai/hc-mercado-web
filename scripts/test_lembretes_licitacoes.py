@@ -262,3 +262,70 @@ def test_remetente_recusado_diz_qual_endereco_confirmar():
             raise AssertionError("não falhou")
         except urllib.error.HTTPError as e:
             assert "avisos@licitaplena.com.br" in str(e) and "confirme" in str(e)
+
+
+# ---------- Pregão encerrado: paramos de vigiar o chat ----------
+
+AGORA_FIM = utc(2026, 12, 23, 15)
+
+
+def _enc(pid, empresa="e1", vigiar=True, usuario="u1", sessao="2026-12-20T13:00:00+00:00", motivo="licitação homologada"):
+    return {"processo_id": pid, "empresa_id": empresa, "encerramento_propostas": sessao, "chat_encerrado_motivo": motivo,
+            "operacao_processos": {"objeto": "Papel A4", "numero": "90001/2026", "orgao": "TRE-AM", "criado_por": usuario,
+                                   "organizacao_id": "o1", "empresa_id": empresa, "chat_vigiar": vigiar, "data_sessao": None}}
+
+
+def test_planejar_encerrados_agrupa_por_empresa_e_fecha_sem_email_o_que_nao_era_vigiado():
+    linhas = [_enc("p1"), _enc("p2"), _enc("p3", empresa="e2"), _enc("p4", vigiar=False),
+              _enc("p5", sessao="2026-11-01T13:00:00+00:00"), _enc("p6", usuario=None)]
+    envios, fechar = lic.planejar_encerrados(linhas, {}, AGORA_FIM, 30)
+    assert {k: [l["processo_id"] for l in v] for k, v in envios.items()} == {"e1": ["p1", "p2"], "e2": ["p3"]}
+    assert sorted(fechar) == ["p4", "p5", "p6"]
+
+
+def test_planejar_encerrados_empresa_ja_avisada_hoje_espera_amanha_e_teto():
+    linhas = [_enc("p1"), _enc("p2", empresa="e2"), _enc("p3", empresa="e3")]
+    envios, _ = lic.planejar_encerrados(linhas, {"dia": "2026-12-23", "empresas": ["e1"]}, AGORA_FIM, 2)
+    assert list(envios) == ["e2"], "e1 já recebeu hoje; teto 2 com 1 já usado deixa só 1 vaga"
+    # Outro dia: o estado de ontem não segura ninguém.
+    envios, _ = lic.planejar_encerrados(linhas, {"dia": "2026-12-22", "empresas": ["e1"]}, AGORA_FIM, 30)
+    assert list(envios) == ["e1", "e2", "e3"]
+
+
+def test_avisar_vigia_encerrado_envia_um_por_empresa_e_nao_repete():
+    linhas = [_enc("p1"), _enc("p2")]
+    avisados, gravado, enviados = set(), {}, []
+
+    def falso(caminho, metodo="GET", corpo=None, headers_extra=None):
+        if caminho.startswith("/rest/v1/operacao_monitor_processos?chat_encerrado_em"):
+            return [l for l in linhas if l["processo_id"] not in avisados]
+        if caminho.startswith("/rest/v1/dados_robo?chave"):
+            return [{"dado": gravado.get("dado")}] if gravado else []
+        if caminho.startswith("/rest/v1/dados_robo"):
+            gravado.update(corpo)
+            return None
+        if caminho.startswith("/rest/v1/operacao_monitor_processos?processo_id=in."):
+            ids = caminho.split("in.(")[1].split(")")[0].split(",")
+            ganhos = [i for i in ids if i not in avisados]
+            avisados.update(ids)
+            return [{"processo_id": i} for i in ganhos]
+        return []
+
+    with patch.object(lic, "_requisicao_supabase", side_effect=falso), \
+            patch.object(lic, "ainda_tem_acesso", return_value=True), \
+            patch.object(lic, "buscar_cliente", return_value={"empresa": "ACME", "email": "a@b.com"}), \
+            patch.object(lic, "email_do_chat", return_value="a@b.com"), \
+            patch.dict(os.environ, {"VIGIA_ENCERRAR_EMAIL": "1"}):
+        enviar = lambda *a: enviados.append(a)  # noqa: E731
+        assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=enviar) == 1
+        assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=enviar) == 0
+    assert len(enviados) == 1
+    assert enviados[0][2] == "Paramos de vigiar o chat de 2 pregões encerrados"
+    assert "motivo: licitação homologada" in enviados[0][3]
+    assert gravado["dado"] == {"dia": "2026-12-23", "empresas": ["e1"]}
+
+
+def test_avisar_vigia_encerrado_desligado_nao_toca_em_nada():
+    with patch.object(lic, "_requisicao_supabase") as req, patch.dict(os.environ, {"VIGIA_ENCERRAR_EMAIL": "0"}):
+        assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=lambda *a: None) == 0
+    req.assert_not_called()
