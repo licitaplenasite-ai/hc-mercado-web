@@ -792,7 +792,7 @@ async function coletarOportunidadesAbertas(caminhoArquivo) {
           fonteOrcamentaria: extrairFonteOrcamentaria(item),
           situacaoCompraNome: item.situacaoCompraNome || null,
           // Selo "Atualizada em dd/mm" no cartão (selos-mudanca.js).
-          dataAtualizacao: item.dataAtualizacaoGlobal || item.dataAtualizacao || null,
+          dataAtualizacao: item.dataAtualizacao || null,
           valorTotalEstimado: item.valorTotalEstimado ?? null,
           valorTotalHomologado: item.valorTotalHomologado ?? null,
           numeroCompra: item.numeroCompra || null,

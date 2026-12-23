@@ -7620,7 +7620,7 @@
       const listaEl = alvo.querySelector(".lista-boletim");
       ligarAcoesBoletim(listaEl, resultados, () => renderizar(modoFiltro));
       // Selos PRORROGADA/SUSPENSA/REABERTA/ATUALIZADA EM (selos-mudanca.js): uma leitura em lote do monitor por lista.
-      void window.LicitaSelosMudanca?.aplicarNaLista(listaEl, resultados, window.__sbClient);
+      window.LicitaSelosMudanca?.aplicarNaLista(listaEl, resultados, window.__sbClient)?.catch(() => {});
       habilitarEnriquecimentoDetalhesPncp(listaEl, resultados);
       listaEl.querySelectorAll(".btn-sem-interesse").forEach((btn) => btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
