@@ -277,10 +277,10 @@ def _enc(pid, empresa="e1", vigiar=True, usuario="u1", sessao="2026-12-20T13:00:
 
 def test_planejar_encerrados_agrupa_por_empresa_e_fecha_sem_email_o_que_nao_era_vigiado():
     linhas = [_enc("p1"), _enc("p2"), _enc("p3", empresa="e2"), _enc("p4", vigiar=False),
-              _enc("p5", sessao="2026-11-01T13:00:00+00:00"), _enc("p6", usuario=None)]
+              _enc("p5", sessao="2026-11-01T13:00:00+00:00"), _enc("p6", usuario=None), _enc("p7", sessao=None)]
     envios, fechar = lic.planejar_encerrados(linhas, {}, AGORA_FIM, 30)
     assert {k: [l["processo_id"] for l in v] for k, v in envios.items()} == {"e1": ["p1", "p2"], "e2": ["p3"]}
-    assert sorted(fechar) == ["p4", "p5", "p6"]
+    assert sorted(fechar) == ["p4", "p5", "p6", "p7"], "p7 sem data nenhuma: fecha sem e-mail"
 
 
 def test_planejar_encerrados_empresa_ja_avisada_hoje_espera_amanha_e_teto():
@@ -325,7 +325,10 @@ def test_avisar_vigia_encerrado_envia_um_por_empresa_e_nao_repete():
     assert gravado["dado"] == {"dia": "2026-12-23", "empresas": ["e1"]}
 
 
-def test_avisar_vigia_encerrado_desligado_nao_toca_em_nada():
-    with patch.object(lic, "_requisicao_supabase") as req, patch.dict(os.environ, {"VIGIA_ENCERRAR_EMAIL": "0"}):
-        assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=lambda *a: None) == 0
-    req.assert_not_called()
+def test_avisar_vigia_encerrado_desligado_por_padrao_nao_toca_em_nada():
+    for env in ({"VIGIA_ENCERRAR_EMAIL": "0"}, {}):
+        with patch.object(lic, "_requisicao_supabase") as req, patch.dict(os.environ, env):
+            if not env:
+                os.environ.pop("VIGIA_ENCERRAR_EMAIL", None)
+            assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=lambda *a: None) == 0
+        req.assert_not_called()

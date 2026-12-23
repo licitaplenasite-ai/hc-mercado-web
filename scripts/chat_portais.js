@@ -236,7 +236,7 @@ async function selecionar(rest, inicio, vigia) {
     `${trechoDosIds(await idsComSessaoNoCrm(rest, ate, desde))})`;
   // Licitação encerrada (homologada, deserta, fracassada, revogada, anulada) sai do vigia: mesma regra do monitor.
   const candidatos = (await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal," +
-    `encerramento_propostas,situacao,itens:retrato->itens&${filtro}&limit=2000`)).json()).filter((l) => !encerramentoDoVigia(l.situacao, l.itens));
+    `encerramento_propostas,situacao,itens:retrato->itens,itens_completos:retrato->itens_completos&${filtro}&limit=2000`)).json()).filter((l) => !encerramentoDoVigia(l.situacao, l.itens, l.itens_completos !== false));
   if (!candidatos.length) return { monitor: candidatos, procs: [] };
   const procs = await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
     "&select=id,url_origem,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();

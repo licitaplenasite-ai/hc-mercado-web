@@ -150,7 +150,7 @@ function mudancasDoSerpro(lidas, { idCompra, servico = "chat", cnpj = null, empr
 function naJanela(l, cursor, agora) {
   const inicio = inicioDaSessao(l.encerramento_propostas, l.data_sessao);
   if (!Number.isFinite(inicio) || !/^\d{17}$/.test(l.id_compra || "") || !MODALIDADES.has(l.id_compra.slice(6, 8))) return false;
-  if (ENCERRADA.test(l.situacao || "") || encerramentoDoVigia(l.situacao, l.itens)) return false; // itens: retrato do monitor
+  if (ENCERRADA.test(l.situacao || "") || encerramentoDoVigia(l.situacao, l.itens, l.itens_completos !== false)) return false; // itens: retrato do monitor
   if (agora < inicio - ANTES_MS || agora > inicio + DEPOIS_MS) return false;
   const ultima = Math.max(inicio, Date.parse(cursor?.visto_em || "") || 0);
   return agora - ultima <= HORAS_APOS_MS;
@@ -179,7 +179,7 @@ const estadoVazio = () => ({ mes: null, compras: {}, cursores: {}, historico: {}
 async function selecionarJanela(rest, cursores, inicio) {
   const ate = encodeURIComponent(iso(inicio + ANTES_MS)), desde = encodeURIComponent(iso(inicio - DEPOIS_MS));
   const crm = await idsComSessaoNoCrm(rest, ate, desde);
-  const monitor = await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,id_compra,situacao,itens:retrato->itens,encerramento_propostas,chat_lido_em" +
+  const monitor = await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,id_compra,situacao,itens:retrato->itens,itens_completos:retrato->itens_completos,encerramento_propostas,chat_lido_em" +
     `&id_compra=not.is.null&or=(and(encerramento_propostas.lte.${ate},encerramento_propostas.gte.${desde})${trechoDosIds(crm)})&order=chat_lido_em.asc.nullsfirst&limit=2000`)).json();
   // 1ª peneira só com o PNCP (ou sessão do CRM na janela); a 2ª, depois de ler data_sessao, decide de vez.
   const doCrm = new Set(crm);
