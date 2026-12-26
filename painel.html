@@ -912,7 +912,9 @@
   .kanban-card-prazo.perto { background: rgba(242,137,26,0.18); color: var(--laranja-forte-texto); }
   .kanban-card-prazo.vencido { background: rgba(232,97,122,0.18); color: var(--vermelho-texto); }
   .kanban-card-esteira { margin-left: 4px; }
-  .kanban-card-resultado { margin-top: 8px; padding: 6px 8px; border-radius: 7px; background: rgba(52,193,124,0.12); color: var(--verde-texto); font-size: 11.5px; font-weight: 700; }
+  /* Sem verde (cor do concorrente): paleta ciano do projeto. Escuro é o padrão; html.tema-claro troca o texto para marinho. */
+  .kanban-card-resultado { margin-top: 8px; padding: 6px 8px; border-radius: 7px; border: 1px solid #22D3EE; border-left-width: 3px; background: rgba(34,211,238,0.12); color: #22D3EE; font-size: 11.5px; font-weight: 700; }
+  html.tema-claro .kanban-card-resultado { color: #071B70; }
   .kanban-card-resultado p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   .kanban-card-esteira.lendo { background: rgba(46,141,255,0.12); color: var(--azul-texto); }
   .kanban-card-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
