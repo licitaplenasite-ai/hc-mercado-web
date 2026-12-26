@@ -1597,7 +1597,7 @@ def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=T
     if not automatica:
         return None
     if agora.hour < 5:
-        return "madrugada: rodada atrasada da agenda; a das 6h cobre"
+        return "madrugada: rodada atrasada da agenda; a das 7h cobre"
     if ultima_rodada and agora - ultima_rodada < INTERVALO_MINIMO_RODADAS:
         return "ja houve rodada as " + ultima_rodada.astimezone(FUSO_BRASILIA).strftime("%H:%M")
     return None
@@ -1718,7 +1718,6 @@ def main():
             # Idempotência por empresa/dia: as rodadas do dia acumulam na MESMA edição (numeros unidos) e cada e-mail conta
             # só o que entrou desde o aviso anterior. Marca só depois do envio: falha de envio tenta de novo na próxima.
             chave_envio = "enviado:" + chave_hist
-            enviou = False
             ja = historico.get(chave_envio) if isinstance(historico.get(chave_envio), dict) else {}
             ja_hoje = None if teste or ja.get("dia") != dia.isoformat() else list(ja.get("numeros") or [])
             # Atrasado já avisado em edição anterior não volta; o desta edição continua contando nela (E1, 26/12).
@@ -1742,7 +1741,12 @@ def main():
                 enviar_email(d["email"], d["nome"], novos, nome_filtro(d), filtro_id, cab, abertas, vencendo, len(uniao))
                 if not teste:
                     historico[chave_envio] = {"dia": dia.isoformat(), "numeros": uniao}
-                    enviou = True
+                    historico[chave_hist] = list(set(historico.get(chave_hist, [])) | {e.get("numeroControlePNCP") for e in filtrados})
+                    # Grava já, antes de log, WhatsApp e Prospecta: se o job cair depois daqui, a rodada seguinte não repete o e-mail.
+                    try:
+                        salvar_historico(historico)
+                    except Exception as e:
+                        log("AVISO: historico nao gravado apos o envio (" + str(e) + "); tenta de novo no fim da rodada.")
                 log("E-mail enviado para " + d["email"] + " com " + str(len(novos)) + " edital(is) novo(s).")
                 registrar_log_boletim(d, "enviado" if novos else "sem_novidades", len(novos))
 
@@ -1771,12 +1775,6 @@ def main():
             for e in filtrados:
                 vistos_deste.add(e.get("numeroControlePNCP"))
             historico[chave_hist] = list(vistos_deste)
-            if enviou:
-                # Grava logo após cada envio: se o job cair no meio (timeout de 60 min), a rodada seguinte não repete o e-mail.
-                try:
-                    salvar_historico(historico)
-                except Exception as e:
-                    log("AVISO: historico nao gravado apos o envio (" + str(e) + "); tenta de novo no fim da rodada.")
         except Exception as e:
             log("ERRO ao processar destinatario " + d["nome"] + ": " + str(e))
             registrar_log_boletim(d, "erro", 0, mensagem_erro=str(e))
