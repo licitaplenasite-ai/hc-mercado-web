@@ -163,7 +163,7 @@
     const fresco = !!mostrado;
     if (!mostrado) { const g = ET?.lerDados('prospeccao:dados:' + tipo); if (g && g.dado.chave === chave) mostrado = g.dado.dados; }
     if (mostrado) pintar(tipo, f, mostrado);
-    else $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Carregando…</td></tr>';
+    else $('tabela-corpo').innerHTML = '<tr><td colspan="6"><div class="carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando oportunidades…</div></td></tr>';
     if (fresco) return;
     try {
       const { data: { session } } = await sb.auth.getSession();

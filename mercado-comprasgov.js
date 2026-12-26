@@ -233,13 +233,15 @@
     const marcarUfs = () => { for (const o of ufCampo.options) o.selected = estado.ufs.includes(o.value); ufCampo.dispatchEvent?.(new global.Event('change')); };
     const sugestoesEl = h('div', { classe: 'mercado-sugestoes', role: 'group', 'aria-label': 'Você quis dizer', hidden: true });
     const status = h('p', { classe: 'nota', role: 'status', 'aria-live': 'polite' });
+    // Logo animada enquanto a 1ª consulta não volta; o texto (visível e lido) já sai no status acima.
+    const espera = h('div', { classe: 'carregando-logo', 'aria-hidden': 'true', hidden: true }, h('span', { classe: 'carregando-logo-marca' }));
     const chipsEl = h('div', { classe: 'mercado-chips', role: 'group', 'aria-label': 'Produto do catálogo', hidden: true });
     const filtros = h('div', { classe: 'mercado-filtros', hidden: true });
     const resumoEl = h('div', { classe: 'mercado-resumo', 'aria-live': 'polite' });
     const marcasEl = h('div', { classe: 'mercado-marcas-caixa' });
     const lista = h('div', { classe: 'mercado-compras' });
     const form = h('form', { classe: 'mercado-busca', role: 'search' }, h('label', { for: campo.id, texto: 'Produto' }), h('div', { classe: 'mercado-linha' }, campo, ufCaixa, botao));
-    alvo.replaceChildren(form, sugestoesEl, status, chipsEl, filtros, resumoEl, marcasEl, lista,
+    alvo.replaceChildren(form, sugestoesEl, status, espera, chipsEl, filtros, resumoEl, marcasEl, lista,
       h('p', { classe: 'nota', texto: 'Fonte: Pesquisa de Preços e Catálogo do Compras.gov (dados abertos), de todos os estados: compras homologadas no Compras.gov, principalmente de órgãos federais e dos estaduais e municipais que usam o sistema. Quando ele traz pouco, entram também resultados homologados publicados no PNCP por estados e municípios (marcados "PNCP"; essa fonte não informa marca). Preço homologado pago pelo órgão: serve de referência, não é o seu custo. Marca e modelo são o que o fornecedor vencedor declarou.' }));
     if (variosEstados) global.criarSeletorUfs(ufCampo); // só depois de o campo estar na página: o menu entra ao lado dele
     // "geladeira" -> o catálogo do governo chama de "Refrigerador doméstico": diz o que foi buscado e oferece as outras opções.
@@ -495,7 +497,7 @@
       const termoBusca = String(t || '').trim();
       if (termoBusca.length < 2) { status.textContent = 'Digite ao menos 2 letras do produto.'; return; }
       if (estado.buscando) return;
-      estado.buscando = true; botao.disabled = true; estado.geracao += 1; status.textContent = 'Buscando no Compras.gov… pode levar alguns segundos.';
+      estado.buscando = true; botao.disabled = true; estado.geracao += 1; status.textContent = 'Buscando no Compras.gov… pode levar alguns segundos.'; espera.hidden = false;
       try {
         const q = new URLSearchParams({ termo: termoBusca });
         if (estado.ufs.length) q.set('uf', estado.ufs.join(','));
@@ -517,11 +519,11 @@
           status.textContent = estado.ufs.length && !estado.falhas ? `Nenhuma compra deste produto em ${estado.ufs.join(', ')}. Tire o filtro de estado para ver as compras do Brasil todo.` : mensagemBusca(0, 0, estado.falhas);
           desenhar(); return;
         }
-        estado.buscando = false; botao.disabled = false;
+        estado.buscando = false; botao.disabled = false; espera.hidden = true;
         await escolherProduto(catalogos[0].codigo); // o servidor já põe primeiro o produto principal mais comprado
       } catch (e) {
         status.textContent = e.message || 'Não foi possível buscar agora.';
-      } finally { estado.buscando = false; botao.disabled = false; }
+      } finally { estado.buscando = false; botao.disabled = false; espera.hidden = true; }
     }
     function baixarPlanilha() {
       const linhas = linhasPlanilha(estado.visiveis || []);
