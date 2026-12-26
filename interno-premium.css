@@ -425,6 +425,8 @@
   .filtros-abrir { display: none; align-items: center; gap: 8px; justify-self: start; min-height: var(--filtro-controle); }
   .layout-filtros.recolhido > .filtros-abrir { display: inline-flex; }
   .filtros-contagem { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--destaque); color: var(--destaque-texto); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; }
+  /* z-index 1 (peso zero via :where): elemento sticky sem z-index faz o navegador criar camada por overlap a cada cartão (ver #menu-principal). A gaveta sobrescreve. */
+  :where(.filtros-coluna) { z-index: 1; }
   .filtros-coluna {
     position: sticky; top: 72px; max-height: calc(100vh - 88px); max-height: calc(100dvh - 88px);
     display: flex; flex-direction: column; min-width: 0; box-sizing: border-box;

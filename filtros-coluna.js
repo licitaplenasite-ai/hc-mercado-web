@@ -130,9 +130,16 @@
       var b = ev.target.closest && ev.target.closest(".filtros-coluna-rodape button, .filtros-coluna-corpo form button[type=submit]");
       if (b && gaveta) setTimeout(function () { abrirGaveta(false); }, 0);
     });
-    if (limparBtn) limparBtn.addEventListener("click", function () { campos(corpo).forEach(limpar); marcar(); });
-    corpo.addEventListener("input", marcar);
-    corpo.addEventListener("change", marcar);
+    // Limpar dispara input/change em cada campo; recontar a cada um relia os ~5.500 municípios (585 ms em CPU lenta).
+    var limpando = false;
+    var marcarSeLivre = function () { if (!limpando) marcar(); };
+    if (limparBtn) limparBtn.addEventListener("click", function () {
+      limpando = true;
+      try { campos(corpo).forEach(limpar); } finally { limpando = false; }
+      marcar();
+    });
+    corpo.addEventListener("input", marcarSeLivre);
+    corpo.addEventListener("change", marcarSeLivre);
     var mudou = function () { if (!ESTREITO.matches && gaveta) abrirGaveta(false, true); sincronizar(); };
     if (ESTREITO.addEventListener) ESTREITO.addEventListener("change", mudou);
     // Troca de tela com a gaveta aberta: fecha sem mexer no foco (a tela nova cuida dele).
