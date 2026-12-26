@@ -46,7 +46,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am`, `csc_am` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am`, `pcp`, `csc_am` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -196,13 +196,6 @@ amurc (BA) e amunes (ES) seguem sem matéria em 12/2026. UFs que continuam fora,
 | BA | nenhuma | Sem diário único das associações (UPB não publica diário); cada município usa um fornecedor. Coberto só pelo Querido Diário |
 | SE, TO, AC, AP | nenhuma | Sites das associações (FAMES, ATM, AMAC, AMAP) sem diário próprio; municípios publicam em diários individuais ou no do Estado |
 
-Diários de associações (`coletar_diarios_municipais.js` + AAM + DOM/SC): 16 UFs com diário ativo — AL, AM, CE, GO,
-MG, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. Em diariomunicipal.com.br, amm-mt (MT), appm (PI), ms (MS),
-sergipe (SE), bahia e amurc (BA) seguem sem nenhum pregão de 01/11 a 03/12/2026 (conferido em 03/12): as
-associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda sem adaptador:
-`amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
-robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
-único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
 
 ## Tribunais de Contas avaliados e não ligados — PR, RS, SP, PE, MT, MS, PB (26/12/2026)
 
