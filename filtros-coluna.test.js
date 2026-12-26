@@ -14,6 +14,10 @@ function opcao(valor, defaultSelected = false) { return { value: valor, defaultS
 function select(opcoes, multiple = false) {
   const el = { tagName: "SELECT", type: multiple ? "select-multiple" : "select-one", multiple, options: opcoes, eventos: [] };
   if (!multiple && !opcoes.some((o) => o.defaultSelected) && opcoes[0]) opcoes[0].selected = true; // como o navegador
+  Object.defineProperty(el, "selectedIndex", { // como o DOM: índice da 1ª marcada; atribuir marca só ela
+    get: () => opcoes.findIndex((o) => o.selected),
+    set: (i) => opcoes.forEach((o, j) => { o.selected = j === i; }),
+  });
   el.dispatchEvent = (ev) => el.eventos.push(ev.type);
   return el;
 }

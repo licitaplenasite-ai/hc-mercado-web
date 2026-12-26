@@ -24,8 +24,14 @@
     var algumInicial = Array.prototype.some.call(el.options, function (o) { return o.defaultSelected; });
     return Array.prototype.map.call(el.options, function (o, i) { return algumInicial ? o.defaultSelected : (!el.multiple && i === 0); });
   }
+  // Select simples: só compara índices (sem montar vetor do tamanho da lista de ~5.500 municípios a cada clique).
+  function indiceInicial(el) {
+    for (var i = 0; i < el.options.length; i++) if (el.options[i].defaultSelected) return i;
+    return el.options.length ? 0 : -1;
+  }
   function preenchido(el) {
     if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+    if (el.tagName === "SELECT" && !el.multiple) return el.selectedIndex !== indiceInicial(el);
     if (el.tagName === "SELECT") {
       var ini = iniciais(el);
       return Array.prototype.some.call(el.options, function (o, i) { return o.selected !== ini[i]; });
@@ -36,6 +42,7 @@
     // Só avisa quem mudou: o change no estado intocado remontava as ~5.500 opções de município à toa.
     if (!preenchido(el)) return;
     if (el.type === "checkbox" || el.type === "radio") el.checked = el.defaultChecked;
+    else if (el.tagName === "SELECT" && !el.multiple) el.selectedIndex = indiceInicial(el);
     else if (el.tagName === "SELECT") {
       var ini = iniciais(el);
       Array.prototype.forEach.call(el.options, function (o, i) { o.selected = ini[i]; });
