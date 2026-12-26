@@ -52,6 +52,7 @@ const ADAPTADORES = {
   detran_am: require("./fontes/detran_am"),
   pcp: require("./fontes/pcp"),
   csc_am: require("./fontes/csc_am"),
+  contrata_mais_brasil: require("./fontes/contrata_mais_brasil"),
 };
 
 const SIMULAR = process.env.SIMULAR === "1";
