@@ -146,6 +146,11 @@
   }
   .boletim-topo { background: var(--marca-claro-2); }
   .boletim-numero { border-radius: 999px; }
+  /* Rolagem travando (dono, 26/12): o menu lateral é sticky e, sem z-index, pinta antes da lista; cada cartão
+     (position: relative) que vem depois virava uma camada própria (83 camadas refeitas a cada quadro, trace em
+     _historico/perf-rolagem-20261226). Com z-index o menu pinta por último e a lista volta a ser uma camada só.
+     :where() não tem peso: a gaveta do celular (z-index 300) continua valendo. */
+  :where(#menu-principal) { z-index: 1; }
 
   /* Cartões de número (Dashboard, Processos, fases): número em Fraunces; fio royal→ciano que cresce no hover. */
   .dash-card, .metrica, .fase { position: relative; overflow: hidden; }

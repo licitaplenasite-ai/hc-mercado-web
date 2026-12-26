@@ -11,6 +11,9 @@
   background: var(--surface-default); border-right: 1px solid var(--border-default);
   position: sticky; top: var(--altura-header, 0px); align-self: flex-start;
   height: calc(100vh - var(--altura-header, 0px)); overflow-y: auto;
+  /* Rolagem travando (26/12): sticky sem z-index pinta antes do conteúdo e cada cartão posicionado que vem depois
+     virava uma camada própria no navegador (83 camadas refeitas a cada quadro). Com z-index ele pinta por último. */
+  z-index: 1;
 }
 #menu-principal button, #menu-principal a {
   display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px;
