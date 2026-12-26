@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="ie=edge" />
+  <title>Contrata+Brasil - Oportunidades</title>
+  <!-- Fonte Rawline-->
+  <link rel="stylesheet"
+    href="https://cdngovbr-ds.estaleiro.serpro.gov.br/design-system/fonts/rawline/css/rawline.css" />
+  <!-- Fonte Raleway-->
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css?family=Raleway:300,400,500,600,700,800,900&amp;display=swap" />
+  <!-- Design System de Governo-->
+  <link rel="stylesheet" href="https://storage.googleapis.com/contrata-mais-brasil-prod/%40govbr-ds/core/dist/core.min.css" />
+  <!-- Fontawesome-->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.11.2/css/all.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.1/css/all.min.css"
+    integrity="sha512-5Hs3dF2AEPkpNAR7UiOHba+lRSJNeM2ECkwxUIxC1Q/FLycGTbNapWXB4tP889k5T5Ju8fs4b1P5z/iB4nMfSQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.1/css/brands.min.css"
+    integrity="sha512-7rXIvd/xj1FnI2zKQjjXzDFxC4twqBByp8yxOgEQJs4C/aNzNyoQsOO7VxH0RgYNhbAYLJLwzqslaP50KTTHIQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.1/css/fontawesome.min.css"
+    integrity="sha512-lauN4D/0AgFUGvmMR+knQnbOADyD/XuQ8VF18I8Ll0+TLvsujshyxvU+uzogmQbSq6qJd5jnUdYtK8ShxXMlSg=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.1/css/regular.min.css"
+    integrity="sha512-mWnSnCSy+/uyx3fBqLP9Qyq3fDnIolDxqjN/8kqv5Z6Lw3T02XC+X6MqHHbIwtdwT2K/KFstAT/a1EYrSuOTMQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.1/css/solid.min.css"
+    integrity="sha512-bdqdas3Yr82pkTg5i0X1gcAT3tBXz/8H3J1ec7RyEKAvr/YiSCJNV2dnkukmL8CicjKb9rxmd+ILK8Kg2o2wvQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <!-- Toastify -->
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+  <!-- Vue -->
+  <!--  -->
+  <!-- Axios -->
+  <link rel="shortcut icon" type="image/png" href="https://storage.googleapis.com/contrata-mais-brasil-prod/favicon.ico" />
+  <!--Jquery-->
+  <!-- Google tag (gtag.js) -->
+</head>
+<body>
+  <div class="template-base">
+    <nav class="br-skiplink" role="menubar"><a class="br-item" href="#main-content" role="menuitem" accesskey="1">Ir
+        para o conteúdo <span aria-hidden="true">(1/4)</span> <span aria-hidden="true"
+          class="br-tag text ml-1">1</span></a><a class="br-item" href="#header-navigation" role="menuitem"
+        accesskey="2">Ir para o menu <span aria-hidden="true">(2/4)</span> <span aria-hidden="true"
+          class="br-tag text ml-1">2</span></a><a class="br-item" href="#main-searchbox" role="menuitem"
+        accesskey="3">Ir para a busca <span aria-hidden="true">(3/4)</span> <span aria-hidden="true"
+          class="br-tag text ml-1">3</span></a><a class="br-item" href="#footer" role="menuitem" accesskey="4">Ir para o
+        rodapé <span aria-hidden="true">(4/4)</span> <span aria-hidden="true" class="br-tag text ml-1">4</span></a>
+    </nav>
+    <!-- Inclui o conteúdo do header-->
+<div class="d-flex flex-column mb-4">
+  <header class="br-header flex-column" id="header" data-sticky="data-sticky">
+    <div class="container-lg">
+      <div class="header-top">
+        <div class="header-logo">
+          <a href="https://www.gov.br/pt-br">
+            <img src="https://storage.googleapis.com/contrata-mais-brasil-prod/images/govbr-logo-large.png" alt="logo" />
+          </a>
+          <span class="br-divider vertical mx-2"></span>
+          <a href="https://www.gov.br/contratamaisbrasil/pt-br" target="_blank">
+            <img src="https://storage.googleapis.com/contrata-mais-brasil-prod/images/mgi.jpeg" alt="logo" />
+          </a>
+        </div>
+        <div class="header-actions">
+          <div class="header-links dropdown">
+            <button class="br-button circle small" type="button" data-toggle="dropdown"
+              aria-label="Abrir Acesso Rápido"><i class="fas fa-ellipsis-v" aria-hidden="true"></i>
+            </button>
+            <div class="br-list">
+              <div class="header">
+                <div class="title">Acesso Rápido</div>
+              </div>
+                <a class="br-item" href="https://www.gov.br/pt-br/orgaos-do-governo">Órgãos do Governo</a>
+                <a class="br-item" href="https://www.gov.br/acessoainformacao/pt-br">Acesso à Informação</a>
+                <a class="br-item" href="http://www4.planalto.gov.br/legislacao">Legislação</a>
+                <a class="br-item" href="https://www.gov.br/governodigital/pt-br/acessibilidade-e-usuario/acessibilidade-digital">Acessibilidade</a>
+            </div>
+          </div>
+          <div class="header-search-trigger">
+            <button class="br-button circle" type="button" aria-label="Abrir Busca" data-toggle="search"
+              data-target=".header-search"><i class="fas fa-search" aria-hidden="true"></i>
+            </button>
+          </div>
+          <span class="br-divider vertical mx-half mx-sm-1"></span>
+          <!-- # TODO Implementar Notificação -->
+             <!-- 
+          <div class="header-notifications dropdown">
+            <button 
+                class="br-button circle small" 
+                type="button" 
+                data-toggle="dropdown"
+                aria-label="Abrir Notificações">
+                <i class="fas fa-bell" aria-hidden="true"></i>
+            </button>
+            <div class="br-notification">
+                <div class="notification-header" data-toggle="collapse" data-target=".notification-body" >
+                  <div class="title">Notificações</div>
+                  <button class="br-button circle small" type="button" aria-label="Fechar Notificações"
+                    data-toggle="dropdown"><i class="fas fa-times" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="notification-body">
+                      <div class="br-list">
+                            <div class="br-item">
+                              <span class="text-base message">Sem novas notificações.</span>
+                            </div>
+                      </div>
+                </div>
+            </div>
+          </div>
+        -->
+          <div class="header-notifications dropdown">
+              <button 
+                  class="br-button circle small" 
+                  type="button" 
+                  id="btn-toggle-notificacoes"
+                  data-toggle="dropdown"
+                  aria-label="Abrir Notificações">
+                  <i class="fas fa-bell" aria-hidden="true"></i>
+              </button>
+              <div class="br-notification">
+                <div class="notification-header">
+                    <div class="title">Notificações</div>
+                    <button class="close-notification" aria-label="Fechar notificações">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="notification-body" style="max-height: 300px; overflow-y: auto;">
+                  <div class="br-list">
+                      <div class="br-item">
+                        <span class="text-base message">Sem notificações recentes.</span>
+                      </div>
+                  </div>
+                </div>
+                <div class="notification-footer">
+                  <a href="/notificacoes/historico/" class="text-small">Ver todas</a>
+                  <a id="marcar-todas-notificacoes-lidas" href="/notificacoes/marcar-todas-como-lidas/" class="text-small">Marcar todas como lidas</a>
+                </div>
+              </div>
+          </div>
+          <div class="header-login">
+              <div class="header-sign-in">
+                <a class="br-sign-in small primary" style="background-color: hsla(104, 88%, 31%, 1); color: #fff;" href="/auth/start/" data-trigger="login"><i class="fas fa-user"
+                  aria-hidden="true"></i><span class="d-sm-inline">
+                    <!-- Entrar com o gov.br -->
+                    Entrar na plataforma
+                  </span>
+                </a>
+              </div>
+          </div>
+        </div>
+      </div>
+      <div class="header-bottom">
+        <div class="header-menu">
+          <div class="header-menu-trigger" id="header-navigation">
+            <button class="br-button small circle" type="button" aria-label="Menu" data-toggle="menu"
+              data-target="#main-navigation" id="navigation"><i class="fas fa-bars" aria-hidden="true"></i>
+            </button>
+          </div>
+          <a class="header-info" href="https://www.gov.br/contratamaisbrasil/pt-br" target="_blank">
+            <div class="header-title">Contrata+Brasil</div>
+          </a>
+        </div>
+      </div>
+    </div>
+<nav class="nav-container ">
+  <div class="container-lg nav-space">
+    <div class="header-login">
+            <div class="header-sign-in">
+                <a class="br-sign-in small text-white" style="background-color: hsla(104, 88%, 31%, 1); color: #fff;" href="/auth/start/?returnUrl=/oportunidades/%3Faba%3DTODAS%26status_oportunidade%3Dabertas%26ramo%3DALIMENTOS" data-trigger="login">
+                    <span class="d-sm-inline text-white">Entrar na plataforma</span>
+                </a>
+            </div>
+    </div>
+    <div class="nav-vr"></div>
+    <ul class="nav-items">
+        <!-- É um Visitante -->
+          <li class="nav-item
+        secondary">
+            <a class="" href="/">Início</a>
+        </li>
+        <li class="nav-item primary text-white nav-item-active">
+            <a class="" href="/oportunidades/">Todas as oportunidades</a>
+        </li>
+        <li class="nav-item secondary"><a target="_blank" href="https://www.gov.br/contratamaisbrasil/pt-br/area-do-agente-publico">Área do Agente Público</a></li>
+        <li class="nav-item secondary"><a target="_blank" href="https://www.gov.br/contratamaisbrasil/pt-br/area-do-fornecedor">Área do Fornecedor</a></li>
+      <!--Items Gerais-->
+         <li class="nav-item secondary"><a target="_blank" href="https://www.gov.br/contratamaisbrasil/pt-br/central-de-conteudo">Saiba Mais</a></li>
+        <li class="nav-item secondary"><a target="_blank" href="https://www.gov.br/contratamaisbrasil/pt-br/canais-de-atendimento">Canais de Atendimento</a></li>
+    </ul>
+  </div>
+</nav>
+  </header>
+</div>
+    <main class="d-flex flex-fill mb-5 justify-content-center" id="main">
+      <div class="container-lg d-flex">
+        <!-- Inclui o conteúdo do menu-->
+<div class="br-menu" id="main-navigation">
+  <div class="menu-container">
+    <div class="menu-panel">
+      <div class="menu-header">
+        <div class="menu-title d-flex align-items-center" style="gap: 1rem;">
+          <img src="https://storage.googleapis.com/contrata-mais-brasil-prod/images/govbr-logo-large.png" alt="Logo Gov.br" style="height: 28px;"/>
+          <a href="/">
+            <img src="https://storage.googleapis.com/contrata-mais-brasil-prod/images/mgi.jpeg" alt="Logo Contrata+" style="height: 28px;"/>
+          </a>
+        </div>
+        <div class="menu-close">
+          <button class="br-button circle" type="button" aria-label="Fechar o menu" data-dismiss="menu"><i
+              class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+      <nav class="menu-body" role="tree">
+        <!-- Início -->
+        <a class="menu-item divider d-none" href="/" role="treeitem">
+          <span class="icon">
+            <i class="fa-solid fa-house" aria-hidden="true"></i>
+          </span>
+          <span class="content">Inicio</span>
+        </a>
+      </nav>
+      <div style="height: 100%;"></div>
+      <div class="menu-footer">
+        <div class="row">
+          <div class="col"></div>
+          <a href="/auth/start/?returnUrl=/oportunidades/%3Faba%3DTODAS%26status_oportunidade%3Dabertas%26ramo%3DALIMENTOS" class="br-sign-in primary small my-3"  style="background-color: hsla(104, 88%, 31%, 1); color: #fff;" type="button" data-trigger="login">
+            <!-- <i class="fas fa-user"aria-hidden="true"></i> -->
+            <span class="d-sm-inline">
+              Entrar na plataforma
+              <!-- Entrar com o gov.br -->
+            </span>
+          </a>
+          <div class="col"></div>
+        </div>
+        <div class="menu-info">
+          <div class="text-center text-down-01">Todo o conteúdo deste site está publicado sob a licença <strong>Creative
+              Commons Atribuição-SemDerivações 3.0</strong></div>
+        </div>
+      </div>
+    </div>
+    <div class="menu-scrim" data-dismiss="menu" tabindex="0"></div>
+  </div>
+</div>
+        <div class="col-lg-12 col-md-12 mb-5 ">
+          <!-- Inclui o conteúdo do breadcrumb-->
+<nav class="br-breadcrumb">
+  <ol class="crumb-list" role="list">
+    <li class="crumb home"><a class="br-button circle" href="/"><span class="sr-only">Página inicial</span><i class="fas fa-home"></i></a></li>
+      <li class="crumb" data-active="active"><i class="icon fas fa-chevron-right" style="overflow: hidden; max-width: 50vw"></i><span tabindex="0" aria-current="page">Oportunidades</span>
+      </li>
+  </ol>
+</nav>
+          <!-- 
+<div class="br-tab small mb-3">
+  <nav class="tab-nav">
+    <ul class="d-flex justify-content-center">
+      <li class="tab-item active" title="O que é o Mercado Gov" id="li_o_mercado">
+        <button type="button" data-panel="panel-1-small"><span class="name">O Mercado Gov</span></button>
+      </li>
+      <li class="tab-item" title="Todos" id="li_pub_alvo">
+        <button type="button" data-panel="panel-2-small"><span class="name">Público alvo</span></button>
+      </li>
+      <li class="tab-item" title="Notícias" id="li_como_se_inscrever">
+        <button type="button" data-panel="panel-3-small"><span class="name">Como se inscrever</span></button>
+      </li>
+      <li class="tab-item" title="Serviços" id="li_numeros">
+        <button type="button" data-panel="panel-4-small"><span class="name">Números</span></button>
+      </li>
+    </ul>
+  </nav>
+</div> -->
+          <div class="main-content pl-sm-3 px-3 mt-3" id="main-content">
+            <!-- Conteúdo da página-->
+<div class="container-lg my-4">
+    <h1 class="titulo-busca">Que oportunidade você procura?</h1>
+    <form method="get" id="form-busca" class="painel-busca">
+        <input type="hidden" name="aba" value="TODAS">
+        <div class="linha-busca">
+            <div class="campo-busca" id="campo-catalogo">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <span class="etiquetas-catalogo-lista" id="catalogo-etiquetas"></span>
+                <label class="sr-only" for="campo-busca">
+                    O que você vende
+                </label>
+                <input id="campo-busca" name="query" type="text" autocomplete="off"
+                       role="combobox" aria-expanded="false" aria-autocomplete="list"
+                       aria-controls="catalogo-sugestoes"
+                       value=""
+                       placeholder="O que você vende?">
+                <ul class="lista-sugestoes-catalogo" id="catalogo-sugestoes" role="listbox"
+                    hidden aria-label="Sugestões do catálogo"></ul>
+            </div>
+            <button class="br-button primary botao-buscar" type="submit">Buscar</button>
+        </div>
+        <div class="linha-filtros">
+            <button class="botao-avancada" type="button" id="abrir-busca-avancada"
+                    aria-controls="gaveta-filtros" aria-expanded="false">
+                <i class="fas fa-sliders" aria-hidden="true"></i>
+                Busca avançada
+            </button>
+            <div class="filtros-campos">
+            <label class="filtro">
+                <span class="sr-only">Tipo de fornecimento</span>
+                <select name="ramo" id="filtro-ramo">
+                    <option value="">Serviço ou alimentos</option>
+                    <option value="SERVICOS" >Serviço</option>
+                    <option value="ALIMENTOS" selected>Alimentos</option>
+                </select>
+            </label>
+            <label class="filtro">
+                <span class="sr-only">Estado</span>
+                <select name="uf" id="filtro-uf">
+                    <option value="">Estado</option>
+                    <option value="AC" >Acre</option>
+                    <option value="AL" >Alagoas</option>
+                    <option value="AP" >Amapá</option>
+                    <option value="AM" >Amazonas</option>
+                    <option value="BA" >Bahia</option>
+                    <option value="CE" >Ceará</option>
+                    <option value="DF" >Distrito Federal</option>
+                    <option value="ES" >Espírito Santo</option>
+                    <option value="GO" >Goiás</option>
+                    <option value="MA" >Maranhão</option>
+                    <option value="MT" >Mato Grosso</option>
+                    <option value="MS" >Mato Grosso do Sul</option>
+                    <option value="MG" >Minas Gerais</option>
+                    <option value="PA" >Pará</option>
+                    <option value="PB" >Paraíba</option>
+                    <option value="PR" >Paraná</option>
+                    <option value="PE" >Pernambuco</option>
+                    <option value="PI" >Piauí</option>
+                    <option value="RJ" >Rio de Janeiro</option>
+                    <option value="RN" >Rio Grande do Norte</option>
+                    <option value="RS" >Rio Grande do Sul</option>
+                    <option value="RO" >Rondônia</option>
+                    <option value="RR" >Roraima</option>
+                    <option value="SC" >Santa Catarina</option>
+                    <option value="SP" >São Paulo</option>
+                    <option value="SE" >Sergipe</option>
+                    <option value="TO" >Tocantins</option>
+                </select>
+            </label>
+            <div class="filtro filtro-local" id="campo-municipio">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <label class="sr-only" for="entrada-municipio">Cidade no Brasil</label>
+                <input id="entrada-municipio" name="municipio" type="text"
+                       autocomplete="off" role="combobox" aria-expanded="false"
+                       aria-autocomplete="list" aria-controls="municipio-sugestoes"
+                       value="" placeholder="Cidade no Brasil">
+                <ul class="lista-sugestoes-catalogo" id="municipio-sugestoes" role="listbox"
+                    hidden aria-label="Sugestões de município"></ul>
+            </div>
+            </div>
+            <a class="limpar-filtros" href="/oportunidades/">Limpar filtros</a>
+        </div>
+    </form>
+    <p class="resumo-busca">
+        <strong>23 oportunidades</strong>
+        encontradas
+    </p>
+    <section class="secao-oportunidades">
+        <nav class="abas-oportunidades" aria-label="Recorte das oportunidades">
+            <a class="aba is-active"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;aba=TODAS"
+               aria-current="page">
+                <span class="aba-nome">Todas</span>
+                <span class="aba-contagem">23</span>
+            </a>
+            <a class="aba "
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;aba=FECHAM_LOGO"
+               >
+                <span class="aba-nome">Expiram em até 48 horas</span>
+                <span class="aba-contagem">3</span>
+            </a>
+            <a class="aba "
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;aba=ABERTAS_HOJE"
+               >
+                <span class="aba-nome">Abertas hoje</span>
+                <span class="aba-contagem">0</span>
+            </a>
+        </nav>
+<div class="row space-y-24 lista-oportunidades"
+     id="lista-oportunidades">
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Gêneros alimentícios – hortifrutigranjeiros para IFC Santa Rosa do Sul
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag blue">
+                                LEI DE LICITAÇÕES
+                            </span>
+                            <span class="expira-data">
+                                Expira em 28/12/2026
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 14.133</span></div>
+                    </div>
+                    <span class="br-avatar" title="INST.FED.DE EDUC., CIENC. E TEC. CATARINENSE">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">&quot;Segundo a lei 11.947/2009 que trata sobre o Programa Nacional de Alimentação Escolar, no seu Art. 3o cita  que : A alimentação escolar é direito dos alunos da educação básica pública e dever do Estado e será promovida e incentivada com vistas no atendime [...]</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 28/12
+                    </div>
+                    <input type="hidden" value="2026-12-28T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/1785/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Alimentação escolar - Pref. Mun. de Santa Maria/RS
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag orange">
+                                PNAE
+                            </span>
+                            <span class="expira-data">
+                                Expira em 13/01/2027
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 11.947</span></div>
+                    </div>
+                    <span class="br-avatar" title="PREFEITURA MUNICIPAL DE SANTA MARIA/RS">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">Chamada Pública nº 01/2027: Aquisição de gêneros alimentícios diretamente da Agricultura Familiar, destinada ao atendimento do Programa Nacional de Alimentação Escolar/PNAE/FNDE.</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 13/01
+                    </div>
+                    <input type="hidden" value="2027-01-13T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/838/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Chamada Pública Agricultura Familiar - IFMS Campus Naviraí
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag orange">
+                                PNAE
+                            </span>
+                            <span class="expira-data">
+                                Expira em 31/01/2027
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 11.947</span></div>
+                    </div>
+                    <span class="br-avatar" title="INST.FED.DE EDUC.,CIENC.E TEC DO MAT.G.DO SUL">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">Considerando a necessidade contínua de oferta de alimentação escolar, prevista no Plano de Desenvolvimento Institucional (PDI) e do Plano de Ação da Comissão de Permanência e Êxito (PEIPEE);
+Considerando a Lei nº 15.226/2025 que ampliou o percentual mí [...]</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 31/01
+                    </div>
+                    <input type="hidden" value="2027-01-31T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/1773/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Aquisição de gêneros alimentícios de Agricultura Familiar
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag green">
+                                PAA
+                            </span>
+                            <span class="expira-data">
+                                Expira em 20/01/2027
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 14.628</span></div>
+                    </div>
+                    <span class="br-avatar" title="ACADEMIA DA FORCA AEREA">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">A presente Chamada Pública para aquisição de alimentos, sob a responsabilidade da Academia da Força Aérea (AFA),
+por intermédio da Seção de Subsistência (SSUB), tem como finalidade preparar e fornecer alimentação a todo o efetivo
+da referida Guarnição,  [...]</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 20/01
+                    </div>
+                    <input type="hidden" value="2027-01-20T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/1761/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Aquisição de frios
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag green">
+                                PAA
+                            </span>
+                            <span class="expira-data">
+                                Expira em 18/01/2027
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 14.628</span></div>
+                    </div>
+                    <span class="br-avatar" title="ESCOLA APRENDIZES DE MARINHEIROS/PE">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">A presente aquisição de gêneros alimentícios, compreendendo queijo mussarela e queijo prato, tem por finalidade atender às necessidades do Setor de Municiamento da Escola de Aprendizes-Marinheiros de Pernambuco (EAMPE), visando à confecção dos cardápios d [...]</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 18/01
+                    </div>
+                    <input type="hidden" value="2027-01-18T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/1771/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-12 col-md-6 col-lg-4 demanda-card">
+        <div class="br-card oportunidades services h-fixed hover">
+            <div class="card-header pb-1">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-column space-y-12">
+                        <div class="text-weight-semi-bold text-up-01 titulo-servico">
+                            Aquisição de alimentos pelo Programa de Alimentos - PAA
+                        </div>
+                        <div class="d-flex align-items-center linha-categoria" style="gap: 16px">
+                            <span class="categoria br-tag green">
+                                PAA
+                            </span>
+                            <span class="expira-data">
+                                Expira em 20/01/2027
+                            </span>
+                        </div>
+                        <div><span class="lei-categoria">Lei n° 14.628</span></div>
+                    </div>
+                    <span class="br-avatar" title="50º BATALHÃO DEINFANTARIA DE SELVA">
+                        <span class="content">
+                            <i class="fa-solid fa-utensils"></i>
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div class="card-content overflow-hidden">
+                <p class="text-break">A aquisição de alimentos da agricultura familiar pelo 50º BIS justifica-se pelo cumprimento do Decreto nº 8.473/2015, que estabelece a obrigatoriedade de órgãos federais destinarem no mínimo 30% dos recursos para compra de alimentos desse setor, aliando a [...]</p>
+            </div>
+            <div class="card-footer">
+                <div class="d-flex justify-content-between gap-3 actions align-items-center">
+                    <div class="d-flex align-items-center br-button medium timer feedback expira-em"
+                         role="status" data-status="PUBLICADO">
+                        Expira em 20/01
+                    </div>
+                    <input type="hidden" value="2027-01-20T23:59:59.999999-03:00" class="timer_limit">
+                    <a class="br-button primary medium mais-detalhes"
+                       href="/alimentos/oportunidade/1416/detalhar">Mais detalhes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<nav class="br-pagination" aria-label="Paginação de oportunidades">
+    <ul>
+        <li>
+            <a class="page active"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;page=1"
+               aria-label="Página 1">1</a>
+        </li>
+        <li>
+            <a class="page"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;page=2"
+               aria-label="Página 2">2</a>
+        </li>
+        <li>
+            <a class="page"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;page=3"
+               aria-label="Página 3">3</a>
+        </li>
+        <li>
+            <a class="page"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;page=4"
+               aria-label="Página 4">4</a>
+        </li>
+        <li>
+            <a class="br-button circle" aria-label="Próxima página"
+               href="?aba=TODAS&amp;status_oportunidade=abertas&amp;ramo=ALIMENTOS&amp;page=2">
+                <i class="fas fa-angle-right" aria-hidden="true"></i>
+            </a>
+        </li>
+    </ul>
+</nav>
+    </section>
+</div>
+<div class="gaveta-fundo" id="gaveta-fundo" hidden></div>
+<aside class="gaveta-filtros" id="gaveta-filtros" hidden
+       role="dialog" aria-modal="true" aria-labelledby="gaveta-titulo">
+    <header class="gaveta-topo">
+        <h2 id="gaveta-titulo">Busca avançada</h2>
+        <button class="gaveta-fechar" type="button" id="fechar-busca-avancada"
+                aria-label="Fechar busca avançada">
+            <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+    </header>
+    <form method="get" class="gaveta-form">
+        <input type="hidden" name="aba" value="TODAS">
+        <input type="hidden" name="query" value="">
+        <div class="gaveta-campo">
+            <label for="av-ramo">Tipo de oportunidade</label>
+            <select id="av-ramo" name="ramo">
+                <option value="">Serviço ou alimentos</option>
+                <option value="SERVICOS" >Serviço</option>
+                <option value="ALIMENTOS" selected>Alimentos</option>
+            </select>
+        </div>
+        <div class="gaveta-campo">
+            <label for="av-uf">Estado</label>
+            <select id="av-uf" name="uf">
+                <option value="">Todos os estados</option>
+                <option value="AC" >Acre</option>
+                <option value="AL" >Alagoas</option>
+                <option value="AP" >Amapá</option>
+                <option value="AM" >Amazonas</option>
+                <option value="BA" >Bahia</option>
+                <option value="CE" >Ceará</option>
+                <option value="DF" >Distrito Federal</option>
+                <option value="ES" >Espírito Santo</option>
+                <option value="GO" >Goiás</option>
+                <option value="MA" >Maranhão</option>
+                <option value="MT" >Mato Grosso</option>
+                <option value="MS" >Mato Grosso do Sul</option>
+                <option value="MG" >Minas Gerais</option>
+                <option value="PA" >Pará</option>
+                <option value="PB" >Paraíba</option>
+                <option value="PR" >Paraná</option>
+                <option value="PE" >Pernambuco</option>
+                <option value="PI" >Piauí</option>
+                <option value="RJ" >Rio de Janeiro</option>
+                <option value="RN" >Rio Grande do Norte</option>
+                <option value="RS" >Rio Grande do Sul</option>
+                <option value="RO" >Rondônia</option>
+                <option value="RR" >Roraima</option>
+                <option value="SC" >Santa Catarina</option>
+                <option value="SP" >São Paulo</option>
+                <option value="SE" >Sergipe</option>
+                <option value="TO" >Tocantins</option>
+            </select>
+        </div>
+        <div class="gaveta-campo">
+            <label for="av-municipio">Município</label>
+            <div class="gaveta-autocompletar" id="av-campo-municipio">
+                <input type="text" id="av-municipio" name="municipio"
+                       autocomplete="off" role="combobox" aria-expanded="false"
+                       aria-autocomplete="list" aria-controls="av-municipio-sugestoes"
+                       value=""
+                       placeholder="Todo o Brasil">
+                <ul class="lista-sugestoes-catalogo" id="av-municipio-sugestoes"
+                    role="listbox" hidden aria-label="Sugestões de município"></ul>
+            </div>
+        </div>
+        <div class="gaveta-campo">
+            <label for="av-status">Status</label>
+            <select id="av-status" name="status_oportunidade">
+                <option value="">Status da oportunidade</option>
+                <option value="abertas" selected>Oportunidades abertas</option>
+                <option value="andamento" >Seleção em andamento</option>
+                <option value="concluidas" >Concluídas</option>
+            </select>
+        </div>
+        <div class="gaveta-campo" id="av-campo-categoria"
+             >
+            <label for="av-categoria">Categoria</label>
+            <div class="br-select" multiple="multiple">
+                <div class="br-input">
+                    <input id="av-categoria" type="text" placeholder="Selecione a categoria"/>
+                    <button class="br-button" type="button" aria-label="Exibir lista" tabindex="-1" data-trigger="data-trigger">
+                        <i class="fas fa-angle-down" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="br-list" tabindex="0">
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_oportunidade" value="PAA" id="av-categoria-1"
+                                   />
+                            <label for="av-categoria-1">PAA</label>
+                        </div>
+                    </div>
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_oportunidade" value="PNAE" id="av-categoria-2"
+                                   />
+                            <label for="av-categoria-2">PNAE</label>
+                        </div>
+                    </div>
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_oportunidade" value="LEI DE LICITAÇÕES" id="av-categoria-3"
+                                   />
+                            <label for="av-categoria-3">Lei de Licitações</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="gaveta-campo" id="av-campo-categoria-servico"
+             hidden>
+            <label for="av-categoria-servico">Categoria</label>
+            <div class="br-select" multiple="multiple">
+                <div class="br-input">
+                    <input id="av-categoria-servico" type="text" placeholder="Selecione a categoria"/>
+                    <button class="br-button" type="button" aria-label="Exibir lista" tabindex="-1" data-trigger="data-trigger">
+                        <i class="fas fa-angle-down" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="br-list" tabindex="0">
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_servico" value="reparos" id="av-categoria-servico-1"
+                                   disabled/>
+                            <label for="av-categoria-servico-1">Pequenos reparos e manutenção</label>
+                        </div>
+                    </div>
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_servico" value="escolas" id="av-categoria-servico-2"
+                                   disabled/>
+                            <label for="av-categoria-servico-2">Pequenos reparos e manutenção em escolas</label>
+                        </div>
+                    </div>
+                    <div class="br-item" tabindex="-1">
+                        <div class="br-checkbox">
+                            <input type="checkbox" name="tipo_servico" value="eventos" id="av-categoria-servico-3"
+                                   disabled/>
+                            <label for="av-categoria-servico-3">Serviços em Eventos</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="gaveta-campo">
+            <label for="av-abertura-inicio">Período de abertura de oportunidades</label>
+            <div class="gaveta-periodo">
+                <input type="date" id="av-abertura-inicio" name="abertura_inicio"
+                       value=""
+                       aria-label="Aberta a partir de">
+                <span aria-hidden="true">até</span>
+                <input type="date" id="av-abertura-fim" name="abertura_fim"
+                       value=""
+                       aria-label="Aberta até">
+            </div>
+        </div>
+        <button class="gaveta-aplicar" type="submit">Aplicar filtros</button>
+    </form>
+    <footer class="gaveta-rodape">
+        <a href="/oportunidades/">Quero ver todas as oportunidades</a>
+    </footer>
+</aside>
+          </div>
+        </div>
+      </div>
+    </main>
+    <div class="br-magic-button to-top-button">
+      <button class="br-button circle" type="button" aria-label="Adicionar"><i class="fa-solid fa-circle-arrow-up"></i>
+      </button>
+    </div>
+    <!-- Inclui o conteúdo do footer-->
+    <nav class="br-pagination mb-3" aria-label="paginação" data-total="" data-current="">
+</nav>
+    <!-- Inclui o conteúdo do footer-->
+    <footer class="br-footer pt-3" id="footer">
+    <div class="container-lg">
+      <div class="info">
+        <div class="text-down-01 text-medium pb-3"><strong><a href="/base/termos_de_uso/">Termos de uso do Contrata+Brasil.</a></strong></div>
+      </div>
+    </div>
+</footer>
+    <div class="br-cookiebar default d-none" tabindex="-1"></div>
+  </div>
+  <!--Toastify-->
+  <div id="modal-screen">
+    <div class="modal" id="dynamic-modal" tabindex="-1" role="dialog">
+      <div class="modal-dialog" role="document">
+        <div id="modal-content" class="div br-modal large" aria-modal="true" role="dialog"
+          aria-labelledby="modaltermstitle" style="max-height: 80vh">
+          <div class="br-modal-body" style="padding: 1.5rem !important; margin: 0;">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="d-none" id="loading">
+    <div class="d-flex justify-content-center align-items-center bg-gray-90"
+      style="width: 100vw; height: 100vh; z-index: 1000; position: fixed; top:0; left:0; opacity: 0.5;">
+    </div>
+    <div class="d-flex justify-content-center align-items-center "
+      style="z-index: 10001 !important; width: 100vw; height: 100vh;">
+      <div class="br-loading medium" role="progressbar" aria-label="carregando exemplo indeterminado pequeno"
+        style="position: fixed; top: 50%; left: 50%; color:#fff">
+      </div>
+      <!--TODO: Melhorar apresentação do loading -->
+    </div>
+  </div>
+</body>
+</html>

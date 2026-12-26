@@ -48,6 +48,7 @@ const ADAPTADORES = {
   tce_ce: require("./fontes/tce_ce"),
   caixa_imoveis: require("./fontes/caixa_imoveis"),
   detran_am: require("./fontes/detran_am"),
+  contrata_mais_brasil: require("./fontes/contrata_mais_brasil"),
 };
 
 const SIMULAR = process.env.SIMULAR === "1";

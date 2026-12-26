@@ -27,6 +27,7 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `tce_ce.js` | `tce_ce` | TCE-CE — licitações dos municípios do Ceará | `coletar_fontes_extras.js` |
 | `caixa_imoveis.js` | `caixa_imoveis` | CAIXA — imóveis em Leilão SFI e Licitação Aberta | `coletar_fontes_extras.js` |
 | `detran_am.js` | `detran_am` | DETRAN-AM — leilões de veículos | `coletar_fontes_extras.js` |
+| `contrata_mais_brasil.js` | `contrata_mais_brasil` | Contrata+Brasil (Marketplace do Governo Federal) — demandas abertas de serviços e alimentos, Brasil todo | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
 | `diario_aam.js` (`criar`) | `diario-mun-<slug>` | Diários das associações de municípios no SIGPub (AMUPE, FAMEP, AMM-MG...) | `coletar_diarios_municipais.js` |
 | `diario_sc.js` | `diario-mun-sc` | Diário Oficial dos Municípios de SC (DOM/SC, dados abertos do CIGA, 10 s entre pedidos) | `coletar_diarios_municipais.js` |
@@ -44,7 +45,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am`, `contrata_mais_brasil` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -173,7 +174,10 @@ página. Se voltar a falhar, a mensagem traz o título da página recebida ("Err
 |---|---|---|
 | BEC-SP pregão (`bec_pregao_UI/OC/pesquisa_publica.aspx`) | fora | a pesquisa pública exige captcha: não coletar |
 | BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | a fazer | robots.txt só proíbe `/bec_pregao_ui/Ajax/`; sem captcha, mas é formulário ASP.NET com `__VIEWSTATE` cifrado (postback). Adaptador próprio, 3 a 4 dias |
-| Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
+| Licitações-e (BB) | fora | 26/12/2026: a pesquisa pública do site novo (`licitacoes-e2.bb.com.br`, `pesquisar-processo-publico`) exige Cloudflare Turnstile (captcha) antes de cada busca. Não burlamos captcha; só parceria ou API |
+| Caixas Escolares MG (SEE-MG) | fora | 26/12/2026: desde 13/02/2026 toda compra das caixas escolares é feita só no SGD (`caixaescolar.educacao.mg.gov.br`, comunicado da SEE-MG aos fornecedores), que exige login de fornecedor com cadastro aprovado pela Regional; todas as rotas do SGD ficam atrás do login. As páginas "Licitações" das SREs (`sre<cidade>.educacao.mg.gov.br`, WordPress, robots.txt libera) estão vazias (REST `aq-contratacoes` = 0 em 7 SREs). Obras e chamada pública seguem fora do SGD, sem lista central. Só com conta de fornecedor do cliente, o que não fazemos |
+| PE Integrado (`peintegrado.pe.gov.br`) | fora | 26/12/2026: robots.txt 404 e a lista "Licitações em andamento" responde sem captcha (`LicitacoesEmAndamento.aspx/PesquisarLicitacoesEmAndamento`, POST JSON, 166 processos). Mas são órgãos do Estado de PE pela Lei 14.133, que publicam no PNCP (conferido: EMPETUR edital 2079/2026 está no PNCP), e a lista não tem CNPJ para deduplicar: ligar só duplicaria o PNCP |
+| Licitanet (`licitanet.com.br`) | fora | 26/12/2026: HTTP 403 (AWS WAF) para qualquer cliente que não seja navegador, inclusive no robots.txt e de IP no Brasil. Não forjamos navegador |
 | Compras MG | fora | o robots.txt proíbe tudo |
 
 Diários municipais (`coletar_diarios_municipais.js` + AAM + DOM/SC), conferido em 26/12/2026: 18 UFs com diário
