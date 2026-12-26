@@ -373,3 +373,135 @@
   .carregando-logo-marca::before, .carregando-logo-marca::after { animation: none; }
   .carregando-logo-marca { animation: cl-pulso 1.6s ease-in-out infinite; }
 }
+/* ==== Design system: filtros (26/12, dono: "os filtros têm que funcionar e ficar alinhados no computador, celular e
+   iPad; cadê o design system?"). Dois padrões, um para cada tamanho de busca:
+   1) .barra-filtros: barra curta no topo (2 a 5 campos). Rótulo em cima, controles de 40 px, todos começando na mesma
+      linha (a dica abaixo de um campo não empurra os outros), botão na altura dos controles e quebra limpa.
+   2) .layout-filtros + .filtros-coluna: muitos filtros (Encontrar Licitações), coluna lateral à esquerda como no
+      ConLicitação. Cabeçalho "Filtros" com Limpar e recolher, campos empilhados, rodapé fixo com o botão de pesquisar.
+      Recolhida, a escolha fica no navegador (filtros-coluna.js). Abaixo de 900 px de tela útil vira gaveta.
+   O "body" na frente só ganha das regras próprias de cada tela carregadas depois (crm-orgao.css etc.). ==== */
+:root { --filtro-controle: 40px; --filtro-rotulo: 20px; --filtro-espaco: 12px; --filtro-coluna: 300px; }
+@media screen {
+  body .barra-filtros { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--filtro-espaco); min-width: 0; }
+  body .barra-filtros > * { margin-top: 0; margin-bottom: 0; min-width: 0; }
+  body .barra-filtros > [aria-hidden="true"]:empty { display: none; } /* quebra forçada antiga: a barra quebra sozinha */
+  /* Campo = rótulo de 20 px + 6 px + controle, igual em todas as telas: é o que deixa o botão na linha dos controles. */
+  body .barra-filtros > :is(.campo, div, label):has(> label) { display: flex; flex-direction: column; gap: 6px; }
+  body .barra-filtros > * > label { display: block; min-height: var(--filtro-rotulo); line-height: var(--filtro-rotulo); margin: 0; }
+  body .barra-filtros :is(input:not([type=checkbox]):not([type=radio]), select:not([multiple]), .seletor-ufs-controle) {
+    box-sizing: border-box; height: var(--filtro-controle); min-height: var(--filtro-controle); width: 100%; max-width: 100%;
+  }
+  body .barra-filtros > :is(.painel-filtros-recolhivel-cabecalho, .bol-config-intro, p) { flex: 1 1 100%; } /* título, dica e erro: linha inteira */
+  /* Botão solto (ou numa caixa só dele, como a div.acao da Prospecção): altura do controle e texto sem quebrar. */
+  body .barra-filtros > :is(button, .btn, a.btn), body .barra-filtros > div:not(:has(label, input, select, h3)) > :is(button, .btn) {
+    box-sizing: border-box; height: var(--filtro-controle); min-height: var(--filtro-controle);
+    white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+  }
+  /* Tela útil larga: campos dividem a linha (os de texto livre valem o dobro) e o botão começa na linha dos controles. */
+  @media (min-width: 601px) {
+    body .barra-filtros > :is(.campo, div, label, input, select) { flex: 1 1 180px; }
+    body .barra-filtros > :is(.campo-largo, .mk-campo-termo, .campo-termo, .palavras, input[type=search]) { flex: 2 1 260px; }
+    body .barra-filtros > .campo[style*="flex:2"] { flex: 2 1 260px !important; } /* !important: só assim vence o style="flex:2" (base 0 espremia o campo a 80 px) */
+    body .barra-filtros > :is(input:not([type=checkbox]):not([type=radio]), select:not([multiple])) { width: auto; } /* campo solto (Processos, admin) */
+    body .barra-filtros > :is(button, .btn, a.btn) { flex: 0 0 auto; }
+    body .barra-filtros > :is(.painel-filtros-recolhivel-cabecalho, .bol-config-intro, p) { flex: 1 1 100%; } /* depois da regra dos campos: vence a div genérica */
+    body .barra-filtros:has(> * > label) > :is(button, .btn, a.btn) { margin-top: calc(var(--filtro-rotulo) + 6px); } /* só se há rótulo em cima */
+    body .barra-filtros > div:not(:has(label, input, select, h3)):has(> :is(button, .btn)) { flex: 0 0 auto; padding-top: calc(var(--filtro-rotulo) + 6px); }
+  }
+  /* Tela útil estreita: um campo por linha; botões crescem para encher a linha (área de toque grande). */
+  @media (max-width: 600px) {
+    body .barra-filtros > * { flex: 1 1 100%; }
+    body .barra-filtros > .campo[style*="flex:2"] { flex: 1 1 100% !important; }
+    body .barra-filtros > :is(button, .btn, a.btn) { flex: 1 1 auto; }
+    body .barra-filtros > div:not(:has(label, input, select, h3)) > :is(button, .btn) { width: 100%; }
+  }
+
+  /* ---- Coluna lateral de filtros ---- */
+  .layout-filtros { display: grid; grid-template-columns: var(--filtro-coluna) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .layout-filtros.recolhido { grid-template-columns: minmax(0, 1fr); }
+  .layout-filtros.recolhido > .filtros-coluna { display: none; }
+  .filtros-resultado { min-width: 0; }
+  .filtros-abrir { display: none; align-items: center; gap: 8px; justify-self: start; min-height: var(--filtro-controle); }
+  .layout-filtros.recolhido > .filtros-abrir { display: inline-flex; }
+  .filtros-contagem { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--destaque); color: var(--destaque-texto); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; }
+  .filtros-coluna {
+    position: sticky; top: 72px; max-height: calc(100vh - 88px); max-height: calc(100dvh - 88px);
+    display: flex; flex-direction: column; min-width: 0; box-sizing: border-box;
+    background: var(--surface-default); border: 1px solid var(--border-default); border-radius: var(--radius-card);
+    border-top: 3px solid var(--marca-medio); overflow: hidden;
+  }
+  .filtros-coluna-topo { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--border-default); }
+  .filtros-coluna-titulo { margin: 0 auto 0 0; font-family: var(--fonte-titulo); font-size: 18px; line-height: 24px; color: var(--marca-titulo); }
+  .filtros-coluna-titulo:focus { outline: none; }
+  .filtros-limpar { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--marca-texto); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 20px; cursor: pointer; }
+  .filtros-limpar:hover { background: var(--marca-claro); }
+  .filtros-recolher { flex: 0 0 auto; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-default); color: var(--marca-titulo); font-size: 18px; line-height: 1; cursor: pointer; }
+  .filtros-recolher:hover { border-color: var(--marca-medio); background: var(--marca-claro-2); }
+  .filtros-coluna :is(.filtros-limpar, .filtros-recolher):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .filtros-coluna-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
+  .filtros-coluna-rodape { flex: 0 0 auto; padding: 12px 16px; border-top: 1px solid var(--border-default); background: var(--surface-default); }
+  .filtros-coluna-rodape > :is(button, .btn-buscar) { width: 100%; min-height: 44px; margin: 0; }
+  /* Dentro da coluna, o que era linha vira pilha: rótulo em cima, largura cheia; grupos separados por fio. */
+  .filtros-coluna-corpo :is(.painel-filtros, .op-linha, .op-ferramentas, form) { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 12px; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; border-radius: 0; }
+  /* Depois da regra acima de propósito: cada bloco direto da coluna é um grupo com respiro e fio embaixo. */
+  .filtros-coluna .filtros-coluna-corpo > * { margin: 0; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border-default); border-radius: 0; background: none; box-shadow: none; }
+  .filtros-coluna .filtros-coluna-corpo > :last-child { border-bottom: 0; }
+  .filtros-coluna-corpo .op-ferramentas { gap: 16px; }
+  .filtros-coluna-corpo .campo { flex: none !important; width: 100%; min-width: 0; margin: 0; } /* !important: há flex:2 em style="" */
+  .filtros-coluna-corpo .campo label:first-child { text-transform: none; font-size: 13px; font-weight: 600; color: var(--text-primary); letter-spacing: 0; }
+  .filtros-coluna-corpo :is(input:not([type=checkbox]):not([type=radio]), select:not([multiple]), .seletor-ufs-controle) { box-sizing: border-box; width: 100%; height: var(--filtro-controle); min-height: var(--filtro-controle); }
+  .filtros-coluna-corpo :is(.op-linha, form, .op-salvos-form) > :is(button, .btn-buscar, .btn-imprimir) { width: 100%; min-height: var(--filtro-controle); margin: 0; }
+  .filtros-coluna-corpo .painel-filtros > [aria-hidden="true"]:empty { display: none; } /* quebra de linha antiga */
+  /* Grupo recolhível: título em royal com seta à direita (a seta nativa some com display:flex). */
+  .filtros-coluna-corpo details > summary { min-height: 32px; display: flex; align-items: flex-start; gap: 6px; list-style: none; cursor: pointer; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--marca-texto); }
+  .filtros-coluna-corpo details > summary::-webkit-details-marker { display: none; }
+  .filtros-coluna-corpo details > summary .icone-ph { flex-shrink: 0; margin-top: 3px; }
+  .filtros-coluna-corpo details > summary::after { content: ""; flex-shrink: 0; width: 7px; height: 7px; margin: 5px 4px 0 auto; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+  .filtros-coluna-corpo details[open] > summary::after { transform: rotate(-135deg); margin-top: 9px; }
+  .filtros-coluna-corpo details[open] > summary { margin-bottom: 12px; }
+  .filtros-coluna-corpo details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+  .filtros-coluna-corpo .campo-checks { display: flex; flex-direction: column; gap: 8px; }
+  .filtros-coluna-corpo .campo-checks label { display: flex; align-items: flex-start; gap: 8px; text-transform: none; font-size: 14px; color: var(--text-primary); }
+  .filtros-coluna-corpo .campo-checks input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--marca-medio); }
+  /* Campo com filtro preenchido ganha a borda royal: dá para ver de relance o que está valendo. */
+  .filtros-coluna-corpo :is(input.filtro-ativo, select.filtro-ativo, .seletor-ufs.filtro-ativo .seletor-ufs-controle) { border-color: var(--marca-medio); box-shadow: inset 3px 0 0 var(--destaque); }
+  .filtros-fundo { position: fixed; inset: 0; z-index: 9998; background: rgba(var(--escuro-fundo-rgb), 0.55); }
+  .filtros-fundo[hidden] { display: none; }
+
+  /* Tela útil abaixo de 900 px (iPad ao lado do menu, iPad em pé, celular): a coluna vira gaveta pela esquerda,
+     aberta pelo botão "Filtros"; no celular ocupa a largura toda. Media query e não container query: a contenção de
+     container prenderia a gaveta (position: fixed) dentro da seção. */
+  @media (max-width: 899px) {
+    .layout-filtros, .layout-filtros.recolhido { grid-template-columns: minmax(0, 1fr); }
+    .layout-filtros > .filtros-abrir, .layout-filtros.recolhido > .filtros-abrir { display: inline-flex; }
+    .layout-filtros > .filtros-coluna, .layout-filtros.recolhido > .filtros-coluna {
+      display: flex; position: fixed; z-index: 9999; top: 0; bottom: 0; left: 0; width: min(380px, 100%); max-height: none;
+      border-radius: 0; border: 0; border-top: 3px solid var(--marca-medio); box-shadow: var(--shadow-overlay);
+      visibility: hidden; transform: translateX(-105%);
+    }
+    .layout-filtros > .filtros-coluna.gaveta-aberta { visibility: visible; transform: none; }
+    .filtros-coluna-rodape { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    html.filtros-gaveta-aberta, html.filtros-gaveta-aberta body { overflow: hidden; }
+  }
+  @media (max-width: 899px) and (prefers-reduced-motion: no-preference) {
+    .layout-filtros > .filtros-coluna { transition: transform 0.2s ease, visibility 0.2s; }
+  }
+}
+@media print { .filtros-coluna, .filtros-abrir, .filtros-fundo { display: none !important; } .layout-filtros { display: block; } }
+
+/* Topo: nome comprido não empurra o "Sair" para fora (26/12, ao vivo no iPad 820 px: "Harreson Coelho de Moraes" +
+   "HCM LTDA" + "Dono (ilimitado)" faziam o cabeçalho passar 52 px da tela e a PÁGINA inteira rolar de lado).
+   Os botões não encolhem; pílulas e nome encolhem com reticências. Entre 769 e 1279 px o nome por extenso sai (as
+   iniciais continuam no botão da conta, que abre nome e e-mail). */
+@media screen {
+  header .header-acoes, .topo-conta { min-width: 0; flex-shrink: 1; }
+  header .header-acoes > :is(button, a, .header-icone-btn, .header-sair) { flex-shrink: 0; }
+  header .header-acoes .header-badge, .topo-conta .header-badge { min-width: 0; max-width: 180px; flex-shrink: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  header .header-usuario-nome, .topo-conta .header-usuario-nome { min-width: 0; flex-shrink: 1; }
+}
+@media screen and (min-width: 769px) and (max-width: 1279px) {
+  header .header-usuario-nome, .topo-conta .header-usuario-nome { display: none; }
+}
+/* Estado vazio com botão de texto longo ("Cadastrar em Minhas empresas e documentos") passava da tela de 320 px. */
+@media screen { .vazio :is(.btn, a.btn) { white-space: normal; max-width: 100%; text-align: center; } }
