@@ -183,20 +183,16 @@
       .map((l) => (l.fonte === 'orgao' ? 'orgao' : l.periodo));
   }
   // Selo da origem dos dados. vivo = resposta do /api/orgao-pncp nesta visita (ou { erro }), null se não consultou.
-  const NOMES_FONTE = { orgao: 'cadastro', abertas: 'licitações abertas', contratos: 'contratos de alguns trimestres', atas: 'atas' };
+  // Falha do PNCP (erro, falharam, gravado=false) não aparece ao cliente: vai para o painel do admin.
   function avisoPncp(ficha, vivo, agora) {
     const hora = (ms) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
     const ems = (ficha?.pncp || []).map((l) => Date.parse(l.em)).filter(Number.isFinite);
     const ultimo = ems.length ? Math.max(...ems) : null;
     const minutos = ultimo == null ? null : Math.round((agora - ultimo) / 6e4);
-    const base = ultimo == null ? 'Dados coletados pelo robô do LicitaPlena.'
+    const base = ultimo == null ? 'Dados públicos do PNCP.'
       : `Inclui o PNCP consultado ${minutos < 1 ? 'agora' : minutos < 60 ? `há ${minutos} min` : `em ${hora(ultimo)}`}, guardado para a sua equipe e para os próximos acessos.`;
-    if (vivo?.erro) return { tipo: 'atencao', texto: `${vivo.erro} ${base}` };
     const avisos = [];
     if (vivo?.pendentes) avisos.push('Parte do PNCP ainda está chegando: a ficha se completa sozinha em instantes.');
-    const falhou = (vivo?.falharam || []).map((f) => NOMES_FONTE[f] || f);
-    if (falhou.length) avisos.push(`O PNCP não respondeu a tempo: ${falhou.join(', ')}. Tente de novo mais tarde.`);
-    if (vivo && vivo.gravado === false) avisos.push('A consulta ao PNCP não pôde ser guardada agora.');
     return { tipo: avisos.length ? 'atencao' : ultimo == null ? 'neutro' : 'ok', texto: [base, ...avisos].join(' ') };
   }
 

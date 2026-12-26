@@ -34,7 +34,7 @@
 <script src="fetch-sessao.js"></script>
 <script src="resumo-modelo.js?v=0d37a39ef41d"></script>
 <script src="resumo-email.js?v=bac81f5d9b2d"></script>
-<script src="capag.js?v=167fac74e421"></script>
+<script src="capag.js?v=00a4da59bdd3"></script>
 <script src="defesa-licitante.js?v=0fc91f5a970b"></script>
 <script src="empresa-documento-leitura.js"></script>
 <script src="empresa-identificacao-ui.js?v=782a6b926bae"></script>
@@ -1503,12 +1503,12 @@
 <link rel="stylesheet" href="busca-extra.css">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
 <script src="contatos-resumo.js?v=1" defer></script>
-<script src="decisoes-resumo.js?v=1" defer></script>
+<script src="decisoes-resumo.js?v=20261226a" defer></script>
 <script src="monitor-processo-ui.js" defer></script>
 <script src="fornecedor-ia-ui.js" defer></script>
 <script src="ajuda-ui.js" defer></script>
 <script src="visualizador-pdf-ui.js" defer></script>
-<script src="chat-ia-ui.js?v=20261203b" defer></script>
+<script src="chat-ia-ui.js?v=20261226a" defer></script>
 <script src="avisos-celular.js" defer></script>
 <script src="aviso-chat.js" defer></script>
 <script src="perfil-app.js" defer></script>
@@ -2814,7 +2814,7 @@
         const token = await obterTokenSessao();
         const resp = await fetch("/api/juridico-peca", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ tipo, contexto }) });
         const corpo = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(corpo.erro || "A IA não respondeu.");
+        if (!resp.ok) throw new Error(corpo.erro || "Não consegui responder agora. Tente de novo.");
         return corpo.rascunho || null;
       },
       listarProcessos: async () => {
@@ -3661,7 +3661,7 @@
           oferecerNovaAnalise(dados.erro || "Não foi possível concluir a análise dos documentos. Tente novamente para retomar.");
           return;
         }
-        mostrarPertoDaPergunta(escreverMensagemIA(dados.erro || `Não consegui responder agora (código ${resp.status}). Tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.`, "msg-erro"));
+        mostrarPertoDaPergunta(escreverMensagemIA(dados.erro || `Não consegui responder agora. Tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.`, "msg-erro"));
         return;
       }
       if (modo === "resumo" && !dados.modoDegradado) salvarCacheLocalResumo(edital, dados);
@@ -3695,7 +3695,7 @@
       if (modo === "resumo") {
         oferecerNovaAnalise(e.message === "SESSAO_AUSENTE" ? "Sessão expirada. Faça login novamente para retomar a análise." : e.message === "SESSAO_INDISPONIVEL" ? "Não foi possível validar sua sessão agora. Tente novamente em instantes." : "Não foi possível concluir a análise agora. Tente novamente para retomar a leitura dos documentos.", e.message === "SESSAO_AUSENTE" || e.message === "SESSAO_INDISPONIVEL");
       } else {
-        mostrarPertoDaPergunta(escreverMensagemIA(e.message === "SESSAO_AUSENTE" ? "Sua sessão expirou. Entre de novo para perguntar ao edital." : "Não consegui falar com o servidor (internet instável ou demora). Tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.", "msg-erro"));
+        mostrarPertoDaPergunta(escreverMensagemIA(e.message === "SESSAO_AUSENTE" ? "Sua sessão expirou. Entre de novo para perguntar ao edital." : "Não consegui responder agora. Confira a internet e tente de novo em 1 minuto; se continuar, abra o edital pelo botão Baixar Edital.", "msg-erro"));
       }
     } finally {
       if (geracao === iaGeracaoModal) {
@@ -3902,7 +3902,7 @@
       }
       painelLista.innerHTML = montarHtmlArquivosCategorizados(dados.arquivos || [], partes);
     } catch (e) {
-      painelLista.innerHTML = `<p class="itens-vazio">Erro ao buscar os arquivos. Tenta de novo em alguns segundos.</p>`;
+      painelLista.innerHTML = `<p class="itens-vazio">Não foi possível mostrar os arquivos agora. Tente de novo em alguns segundos.</p>`;
     } finally {
       if (botao) { botao.disabled = false; botao.textContent = textoOriginal; }
     }
@@ -4991,9 +4991,9 @@
     if (erro?.code === "P0001" && texto) return texto + (erro.hint ? ` ${erro.hint}` : "");
     if (erro?.code === "42501" || /row-level security|permission denied/i.test(texto)) return "seu usuário não tem permissão para acompanhar editais nesta empresa. Peça acesso a quem administra a conta.";
     if (erro?.code === "PGRST301" || /JWT|sess[aã]o/i.test(texto)) return "sua sessão expirou. Atualize a página e entre de novo.";
-    if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(texto)) return "sem conexão com o servidor. Confira a internet e tente de novo.";
+    if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(texto)) return "sem conexão. Confira a internet e tente de novo.";
     if (typeof erro?.code !== "string" && texto) return texto; // Error da própria tela (sem code do banco)
-    return `o banco recusou a gravação${erro?.code ? ` (código ${erro.code})` : ""}. Tente de novo em instantes.`;
+    return "não foi possível salvar agora. Tente de novo em instantes.";
   }
   async function empresaOperacionalParaDossie(empresaId = null) {
     if (!contextoOperacionalPromise) {
@@ -5868,7 +5868,7 @@
           sb.rpc("resumo_inteligencia_mercado", { p_termos: [termo], p_dias: 365, p_uf: null }),
           sb.from("historico_itens").select("numero_item,historico_participacoes(fornecedor_chave,marca,marca_declarada)").ilike("descricao", `%${termo.replace(/[%_]/g, "")}%`).limit(200),
         ]);
-        if (mercado.error && hist.error) throw new Error("A Inteligência de Mercado não respondeu. Preencha à mão.");
+        if (mercado.error && hist.error) throw new Error("Sem sugestão de preço agora. Preencha à mão.");
         const r = LicitaFunilMetas.resumoNicho(hist.data || []);
         return { ...r, volume_anual: Math.round(Number(mercado.data?.[0]?.valor_nacional) || 0) };
       },
@@ -6791,12 +6791,9 @@
   // o que também é o que permite a busca por período (Publicado de/até) ser retroativa de verdade.
   // Aviso quando parte da lista veio da última consulta guardada no servidor (PNCP fora do ar ou lento).
   // parcial: a busca parou no teto de pedidos (PEDIDOS_PNCP_POR_BUSCA).
-  function avisoPncpGuardado(guardadoEm, parcial) {
-    const avisoParcial = parcial ? '<div class="aviso">Resultado parcial: a busca passou do limite de consultas ao PNCP. Refine estados ou termos.</div>' : "";
-    const d = guardadoEm ? new Date(guardadoEm) : null;
-    if (!d || isNaN(d)) return avisoParcial;
-    const quando = d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    return avisoParcial + `<div class="aviso">O PNCP não respondeu agora: parte da lista vem da última consulta guardada, de ${escapeHtml(quando)}.</div>`;
+  function avisoPncpGuardado(parcial) {
+    // Lista vinda da consulta guardada (guardadoEm) aparece sem aviso: falha de fonte só no painel do admin.
+    return parcial ? '<div class="aviso">Mostrando parte dos resultados. Escolha menos estados ou termos mais específicos para ver tudo.</div>' : "";
   }
   // Páginas da busca já lidas nesta sessão (5 min): "Carregar mais" relê a busca sem pedir de novo o que já veio.
   const paginasBuscaPncp = new Map();
@@ -7375,7 +7372,7 @@
         localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens }));
       } catch (e) { /* cache local é apenas otimização */ }
     } catch (e) {
-      painel.innerHTML = `<p class="itens-vazio">Erro ao buscar os itens. Tenta de novo em alguns segundos.</p>`;
+      painel.innerHTML = `<p class="itens-vazio">Não foi possível mostrar os itens agora. Tente de novo em alguns segundos.</p>`;
     }
     painel.style.display = "block";
     painel.dataset.carregado = "1";
@@ -7814,7 +7811,8 @@
     const { data, error } = empresaId && organizacaoId
       ? await window.__sbClient.from("boletim_filtros_empresa").upsert({ empresa_id: empresaId, organizacao_id: organizacaoId, filtro }, { onConflict: "empresa_id" }).select("filtro").maybeSingle()
       : await window.__sbClient.from("clientes").update({ boletim_filtro: filtro }).eq("id", window.__clienteIdAtual).select("boletim_filtro").maybeSingle();
-    if (error || !data) throw new Error(error?.message || "O filtro não foi salvo na conta. Tente novamente.");
+    if (error) console.warn("Filtro do boletim não salvo:", error);
+    if (error || !data) throw new Error("O filtro não foi salvo na conta. Tente novamente.");
     window.__filtroBoletimAtual = { id: donoFiltroBoletim(), filtro };
     try {
       localStorage.setItem(chaveFiltroBoletimConta(), JSON.stringify(filtro));
@@ -8345,10 +8343,9 @@
   function frescorBaseBoletim(base) {
     const cobertura = Object.values(base?.coberturaPorUf || {});
     const datas = (cobertura.length ? cobertura : [{ atualizadoEm: base?.atualizadoEm }]).map((dado) => Date.parse(dado?.atualizadoEm || ""));
-    const desatualizada = datas.some((t) => !Number.isFinite(t) || Date.now() - t > BOL_FRESCOR_MS);
     const validas = datas.filter(Number.isFinite);
     const descricao = validas.length ? `lista atualizada em ${new Date(Math.min(...validas)).toLocaleString("pt-BR")}` : "lista sem data confirmada de atualização";
-    return ` · ${descricao}${desatualizada ? ' · Pode haver editais mais novos: clique em "Atualizar boletim" para buscar agora.' : ""}`;
+    return ` · ${descricao}`;
   }
 
   function precisaAtualizarBoletim(base, cache, ultimaTentativa = 0) {
@@ -8520,9 +8517,7 @@
       let resultados = filtrarResultadosDoBoletim(resultadosBrutos);
       if (resp.falhaConexao) resultados = combinarResultadosDoBoletim(resultados, resultadosAnteriores);
       metaEl.textContent = metaBoletim(ufs, palavras);
-      let avisoHtml = (resp.falhaConexao
-        ? '<div class="aviso">O portal do governo não respondeu agora. Mostramos também a última lista que já tínhamos; ela pode não ter os editais mais novos.</div>'
-        : "") + avisoPncpGuardado(resp.guardadoEm, resp.parcial);
+      let avisoHtml = avisoPncpGuardado(resp.parcial);
 
       resultados = combinarResultadosDoBoletim(resultados, await buscarExtrasSistemaS(ufs, palavras))
         .filter((r) => ufEstaSelecionada(r.uf, ufs));
@@ -8535,7 +8530,7 @@
           metaEl.textContent = metaBoletim(ufs, palavras, " · a atualização não trouxe novos resultados; mantendo a última edição disponível");
           return;
         }
-        alvo.innerHTML = avisoHtml + '<div class="aviso">Nenhuma oportunidade encontrada para o seu filtro na coleta mais recente.</div>';
+        alvo.innerHTML = avisoHtml + '<div class="aviso">Nenhuma oportunidade para o seu filtro por enquanto.</div>';
               bolResultadosCompletos = [];
               if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
         return;
@@ -9146,7 +9141,7 @@
       const { data: { session } } = await window.__sbClient.auth.getSession();
       const resp = await fetch("/api/monte-busca-ia", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: JSON.stringify({ descricao }) });
       const dados = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(dados.erro || "A IA não respondeu agora.");
+      if (!resp.ok) throw new Error(dados.erro || "Não consegui sugerir agora. Tente de novo.");
       iaCaixas("op-ia-palavras", dados.palavras || []);
       iaCaixas("op-ia-variacoes", dados.variacoes || []);
       iaCaixas("op-ia-exclusoes", dados.exclusoes || []);
@@ -9249,7 +9244,7 @@
         resultados = mesclarComCacheRobo(resultados, cache.registros, ufs, palavras);
       }
       if (cache?.limiteAtingido) {
-        avisoFonte = `<div class="aviso">O complemento da base salva está limitado a ${LIMITE_OPORTUNIDADES_SUPABASE.toLocaleString("pt-BR")} registros. Algumas oportunidades podem não aparecer nesse complemento; a busca ao vivo no PNCP é independente.</div>`;
+        avisoFonte = `<div class="aviso">Muitos resultados: a lista está limitada a ${LIMITE_OPORTUNIDADES_SUPABASE.toLocaleString("pt-BR")} oportunidades. Escolha menos estados ou termos mais específicos para ver tudo.</div>`;
       }
 
       resultados = resultados
@@ -9327,14 +9322,11 @@
       if (seq !== opBuscaSeq) return;
       if (anterior && falhaConexao) {
         // Uma resposta parcial do PNCP não substitui a lista completa já exibida.
-        definirNotaResultadoOportunidades(alvo, `Resultado da busca das ${horaAnterior} · o PNCP não respondeu agora; tente "Buscar oportunidades" em instantes.`);
+        definirNotaResultadoOportunidades(alvo, `Resultado da busca das ${horaAnterior}.`);
         return;
       }
 
-      let avisoConexao = avisoFonte + avisoPncpGuardado(resp.guardadoEm, resp.parcial);
-      if (falhaConexao) {
-        avisoConexao += '<div class="aviso">A API pública do PNCP não respondeu (está lenta ou fora do ar no momento). Os resultados abaixo podem estar incompletos — tente novamente em alguns instantes.</div>';
-      }
+      const avisoConexao = avisoFonte + avisoPncpGuardado(resp.parcial);
       if (!falhaConexao) salvarResultadoOportunidades(chaveFiltro, resultados, avisoConexao);
       const ids = (lista) => lista.map(idOportunidade).sort().join("|");
       if (anterior && resultados.length && ids(resultados) === ids(anterior.resultados) && avisoConexao === (anterior.aviso || "")) {
@@ -9815,7 +9807,8 @@
       vivo.lidas += (dados.itens || []).length;
       vivo.proxima = M.proximaPagina(vivo.proxima, dados.paginas, vivo.catalogos.length);
     } catch (e) {
-      atual.avisos = [String((e && e.message) || e)];
+      console.warn("[mercado] carregar mais falhou:", e);
+      atual.avisos = [];
     }
     vivo.carregando = false;
     if (mkAtual === atual) renderPesquisaMercado(document.getElementById("mk-resultado"), atual);
@@ -9941,10 +9934,8 @@
           vivoItens.map(M.dePrecoAoVivo),
         ], desdeIso);
         const avisos = [];
-        if (contratos.erro || homologados.erro || !atas) avisos.push("Parte das compras já guardadas não carregou agora; os números podem estar incompletos. Tente de novo em instantes.");
+        // Falha de fonte (contratos, atas, Compras.gov ao vivo) não vira aviso ao cliente: mostra o que carregou.
         if (!aoVivo) avisos.push("Mostrando as compras já guardadas. Buscando os preços e as marcas ao vivo no Compras.gov…");
-        else if (aoVivo.erro) avisos.push("A Pesquisa de Preços do Compras.gov não respondeu agora; os preços e as marcas mostram só o que já estava guardado.");
-        else if (aoVivo.guardadoEm) avisos.push(`O Compras.gov não respondeu agora: os preços ao vivo são da última consulta guardada, de ${new Date(aoVivo.guardadoEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}.`);
         // A contagem é estimativa do Postgres ("planned"): só avisa corte quando a amostra realmente encheu.
         if (contratos.truncado && contratos.registros.length >= 1000) avisos.push(`Foram achados mais de ${contratos.registros.length.toLocaleString("pt-BR")} contratos; a tela usa os mais recentes. Para um retrato mais fiel, escolha um estado ou um período menor.`);
         const catalogos = (aoVivo && aoVivo.catalogos) || [];
@@ -9970,7 +9961,7 @@
       renderPesquisaMercado(alvo, atual);
       mkGuardar();
     } catch (e) {
-      if (seq === mkBuscaSeq) alvo.innerHTML = `<div class="aviso">Não foi possível pesquisar agora: ${escapeHtml(String(e && e.message || e))}</div>`;
+      if (seq === mkBuscaSeq) alvo.innerHTML = `<div class="aviso">Não foi possível pesquisar agora. Tente de novo em instantes.</div>`;
     } finally {
       if (seq === mkBuscaSeq) btn.disabled = false;
     }
@@ -10285,18 +10276,17 @@
   document.getElementById("cv-buscar").addEventListener("click", executarBuscaConvenios);
 
   // ---- Raio-X financeiro de fornecedor (via Netlify Function, token fica no servidor) ----
-  function renderizarRaioXFornecedor(dados) {
+  function renderizarRaioXFornecedor(dados, status) {
     const alvo = document.getElementById("fn-resultado");
     // Sem nenhum documento (inclui a resposta de erro, que não traz totalDocumentos): só o aviso, sem cartões "undefined".
+    // Só sessão (401) e limite (429) mostram o motivo do servidor; falha do portal fica neutra (vai para o admin).
     if (dados.erro && !dados.totalDocumentos) {
-      alvo.innerHTML = `<div class="aviso">${escapeHtml(dados.erro)}</div>`;
+      const motivo = status === 401 || status === 429 ? dados.erro : "Não foi possível consultar agora. Tente de novo em alguns instantes.";
+      alvo.innerHTML = `<div class="aviso">${escapeHtml(motivo)}</div>`;
       return;
     }
 
     let html = "";
-    if (dados.erro) {
-      html += `<div class="aviso">${escapeHtml(dados.erro)} Os dados abaixo podem estar incompletos.</div>`;
-    }
 
     html += `<div class="cartoes">
       <div class="cartao"><h3>Total pago (governo federal)</h3><div class="valor">${formatarValor(dados.totalPago)}</div></div>
@@ -10358,10 +10348,10 @@
         headers: { Authorization: `Bearer ${token}` },
       });
       const dados = await resp.json();
-      renderizarRaioXFornecedor(dados);
+      renderizarRaioXFornecedor(dados, resp.status);
     } catch (e) {
       console.warn("raio-x financeiro:", e);
-      alvo.innerHTML = '<div class="aviso">Não foi possível consultar o Portal da Transparência agora. Tente de novo em alguns instantes.</div>';
+      alvo.innerHTML = '<div class="aviso">Não foi possível consultar agora. Tente de novo em alguns instantes.</div>';
     }
   });
 

@@ -48,7 +48,7 @@ test("mensagemErro traduz os erros do banco", () => {
   assert.match(Q.mensagemErro({ code: "P0001", message: "Limite de 20 atingido" }), /até 20/);
   assert.match(Q.mensagemErro({ code: "42501", message: "new row violates row-level security" }), /só de leitura/);
   assert.match(Q.mensagemErro({ semPermissao: true }), /só de leitura/);
-  assert.match(Q.mensagemErro({ message: "rede caiu" }), /rede caiu/);
+  assert.equal(Q.mensagemErro({ message: "rede caiu" }), "Não foi possível salvar. Tente de novo.", "texto cru do banco não aparece");
 });
 
 test("htmlQuadro escapa texto, liga o processo e marca prazo vencido", () => {

@@ -64,10 +64,9 @@
   function linhaPrazo(p) {
     const s = p?.situacao;
     if (s === "sem_fonte" || !p) return "Prazo médio de pagamento em dias: sem dado público de datas de pagamento para este ente (hoje há para órgãos federais e municípios de SP).";
-    if (s === "fila_cheia") return "Prazo médio de pagamento: a fila de cálculo está cheia agora. Tente de novo mais tarde.";
-    const temNumero = p.coletado_em && (p.amostra_24m > 0 || p.amostra_36m > 0 || s === "pronto");
-    if (!temNumero) return s === "falhou" ? "Prazo médio de pagamento: a fonte pública não respondeu no último cálculo. Nova tentativa em 1 dia."
-      : "Prazo médio de pagamento: calculando com dados públicos. Abra o resumo de novo em algumas horas.";
+    // Fila cheia ou cálculo que falhou aparecem como "calculando": falha de fonte só no painel do admin.
+    const temNumero = s !== "fila_cheia" && p.coletado_em && (p.amostra_24m > 0 || p.amostra_36m > 0 || s === "pronto");
+    if (!temNumero) return "Prazo médio de pagamento: calculando com dados públicos. Abra o resumo de novo em algumas horas.";
     const janela = (d, n) => (d != null ? `${d} dias (${n} pagamentos)` : `amostra pequena (${n} pagamentos), sem média`);
     return `Prazo médio entre a entrega atestada (liquidação) e o pagamento: em 24 meses, ${janela(p.dias_24m, p.amostra_24m)}; em 36 meses, ${janela(p.dias_36m, p.amostra_36m)}.`
       + (s === "pendente" ? " Atualizando." : "");
@@ -80,8 +79,8 @@
     try {
       const resp = await requisitar(`/api/pagometro?prazo=${encodeURIComponent(chave)}`);
       p = await resp.json().catch(() => null);
-      if (!resp.ok || !p?.situacao) throw new Error(p?.erro || "O prazo de pagamento não respondeu agora.");
-    } catch (e) { bloco.textContent = e.message; return; }
+      if (!resp.ok || !p?.situacao) throw new Error(p?.erro || "prazo de pagamento sem resposta");
+    } catch (e) { console.warn("Pagômetro (prazo):", e); bloco.textContent = ""; return; }
     bloco.textContent = linhaPrazo(p) + (FONTES_PRAZO[p.fonte] && p.coletado_em && p.situacao !== "falhou" ? ` Fonte: ${FONTES_PRAZO[p.fonte]}${p.nome ? `, ${p.nome}` : ""}; calculado em ${dataBr(p.coletado_em)}.` : "");
     bloco.className = "pagometro-prazo";
   }
@@ -119,8 +118,8 @@
     try {
       const resp = await requisitar(`/api/pagometro?ente=${encodeURIComponent(ente.id)}`);
       r = await resp.json().catch(() => null);
-      if (!resp.ok || !r?.semaforo) throw new Error(r?.erro || "O Pagômetro não respondeu agora.");
-    } catch (e) { corpo.replaceChildren(texto(e.message)); return prazo; }
+      if (!resp.ok || !r?.semaforo) throw new Error(r?.erro || "Pagômetro sem resposta");
+    } catch (e) { console.warn("Pagômetro:", e); corpo.replaceChildren(texto("Sem dados do Pagômetro para mostrar agora.")); return prazo; }
     const [rotulo, cor, fundo] = SELOS[r.semaforo] || SELOS.sem_dados;
     const selo = doc.createElement("span");
     selo.className = "pagometro-selo";

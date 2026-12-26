@@ -263,7 +263,7 @@
     const caixa = el(doc, 'div', { class: 'acn-cabecalho' });
     const c = cad || cadastroDaFicha(ficha);
     if (!c) {
-      caixa.append(el(doc, 'p', { class: 'dica-clique', texto: `CNPJ ${cnpjFormatado(cnpj)} — dados cadastrais da Receita indisponíveis agora (a base aberta não respondeu ou o CNPJ não existe nela).` }));
+      caixa.append(el(doc, 'p', { class: 'dica-clique', texto: `CNPJ ${cnpjFormatado(cnpj)} — dados cadastrais não encontrados.` }));
       return caixa;
     }
     const cnaes = [c.cnae_principal && `${c.cnae_principal.codigo} — ${c.cnae_principal.descricao || ''} (principal)`, ...(c.cnaes_secundarios || []).map((x) => `${x.codigo} — ${x.descricao || ''}`)].filter(Boolean);
@@ -293,8 +293,8 @@
   const ROTULO_NIVEL = { alto: 'Alto', medio: 'Atenção', info: 'Info' };
   function blocoAlertas(doc, alertas, sanc, hoje, LicitaSancoes) {
     const caixa = secao(doc, 'acn-alertas', 'Alertas');
-    if (sanc && sanc.erro) caixa.append(el(doc, 'p', { class: 'aviso', texto: 'Não foi possível consultar agora a lista de empresas punidas pelo governo (CEIS/CNEP). Tente de novo mais tarde.' }));
-    else if (sanc && LicitaSancoes) { const selo = LicitaSancoes.montarSelo(doc, sanc, hoje); if (selo) caixa.append(selo); }
+    // Consulta CEIS/CNEP que falhou não vira aviso ao cliente: só some o selo e o "Nenhum alerta".
+    if (sanc && !sanc.erro && LicitaSancoes) { const selo = LicitaSancoes.montarSelo(doc, sanc, hoje); if (selo) caixa.append(selo); }
     if (alertas.length) {
       caixa.append(el(doc, 'ul', { class: 'ficha-lista' }, alertas.map((x) => el(doc, 'li', { class: x.nivel === 'alto' ? 'aviso' : null, 'data-nivel': x.nivel },
         el(doc, 'strong', { texto: `${ROTULO_NIVEL[x.nivel]}: ` }), x.texto))));
@@ -364,13 +364,13 @@
 
   // Pagamentos do governo federal (/api/despesas-fornecedor, o mesmo do Raio-X Financeiro), dentro da própria análise.
   function conteudoPagamentos(doc, d) {
-    if (!d || (d.erro && !d.totalDocumentos)) return el(doc, 'p', { class: 'aviso', texto: 'Não foi possível consultar o Portal da Transparência agora. Tente de novo mais tarde.' });
+    if (!d || (d.erro && !d.totalDocumentos)) return el(doc, 'p', { class: 'aviso', texto: 'Nenhum pagamento para mostrar agora.' });
     if (!d.totalDocumentos) return el(doc, 'p', { texto: 'Nenhum pagamento do governo federal a esta empresa nos últimos 4 anos. Ela pode vender só para estados e municípios, que não aparecem nesta fonte.' });
     const anos = Object.keys(d.porAno || {}).sort().reverse();
     const docs = Array.isArray(d.documentos) ? d.documentos : [];
     return el(doc, 'div', {},
       el(doc, 'div', { class: 'cartoes' }, cartao(doc, d.parcial ? 'Total recebido (pelo menos)' : 'Total recebido', moeda(Number(d.totalPago))), anos.map((a) => cartao(doc, `Em ${a}`, moeda(Number(d.porAno[a]))))),
-      d.erro || d.parcial ? dica(doc, 'Parte da consulta não respondeu ou passou do limite: o total pode ser maior.') : null,
+      d.erro || d.parcial ? dica(doc, 'A lista mostra parte dos pagamentos: o total pode ser maior.') : null,
       rolavel(doc, el(doc, 'table', {}, el(doc, 'tr', {}, ['Data', 'Órgão que pagou', 'Unidade', 'Valor'].map((t) => el(doc, 'th', { texto: t }))),
         docs.map((x) => el(doc, 'tr', {}, el(doc, 'td', { texto: dataBr(x.data) }), el(doc, 'td', { texto: x.orgao || '—' }), el(doc, 'td', { texto: x.unidadeGestora || '—' }), el(doc, 'td', { texto: moeda(Number(x.valor)) }))))),
       d.totalDocumentos > docs.length ? dica(doc, `Mostrando os ${docs.length} pagamentos mais recentes de ${d.totalDocumentos}.`) : null);
@@ -414,8 +414,8 @@
     if (!coleta || coleta.situacao === 'completo') return null;
     // Histórico já salvo: só relendo os meses recentes ao fundo; o que aparece já é o histórico guardado.
     if (coleta.historico_salvo && !coleta.erro) return el(doc, 'p', { class: 'la-atualizado', role: 'status', texto: 'Mostrando o histórico salvo desta empresa. Licitações recentes entram sozinhas nas próximas horas.' });
-    // Erro (ex.: cota diária de consultas, 429): diz que pode faltar coisa, sem o detalhe técnico.
-    if (coleta.erro) return el(doc, 'div', { class: 'aviso acn-coleta', role: 'status', texto: 'Não conseguimos buscar licitações novas desta empresa agora; mostrando o que já temos. Tente de novo mais tarde.' });
+    // Erro (ex.: cota diária de consultas, 429): mostra o que já temos, sem aviso (falha só no admin).
+    if (coleta.erro) return null;
     const b = el(doc, 'button', { type: 'button', class: 'btn-imprimir', texto: 'Atualizar' });
     b.addEventListener('click', aoAtualizar);
     return el(doc, 'div', { class: 'aviso acn-coleta', role: 'status' }, 'Ainda estamos juntando o histórico completo desta empresa; volte mais tarde para ver mais disputas. ', b);

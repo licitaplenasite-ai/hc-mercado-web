@@ -62,9 +62,6 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 .tabela small.adesao b{color:var(--text-primary)}
 .tabela small.adesao.esgotada,.tabela small.adesao.esgotada b{color:var(--attention-text)}
 .vazio{padding:24px;text-align:center}
-#cobertura{margin:4px 0 12px;font-size:13px;color:var(--text-secondary)}
-#cobertura summary{cursor:pointer;color:var(--action-text);font-weight:600}
-.cobertura-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px 12px;list-style:none;padding:8px 0 0;margin:0}
 .aviso{display:none;margin:12px 0;border:1px solid;border-radius:var(--radius-card);padding:12px 16px}
 .aviso.erro{display:block;color:var(--error-text);border-color:var(--error-border);background:var(--error-bg)}
 .aviso.info{display:block;color:var(--info-text);border-color:var(--info-border);background:var(--info-bg)}
@@ -134,8 +131,6 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   </div>
   <p class="nota explica">Confira sempre o documento oficial pelo link de cada linha. Atas: só as que permitem adesão e seguem vigentes por mais de 30 dias; o período não se aplica a elas. Nas atas do Compras.gov, "já aderido" mostra as adesões informadas pelo portal (conferidas a cada poucos dias); nas demais atas o portal não informa saldo nem adesões. Com palavras na busca, o que só cita o termo na especificação do item fica recolhido.</p>
   <p id="contador"></p>
-  <p class="nota" id="cobertura-texto"></p>
-  <details id="cobertura" hidden></details>
   <div class="tabela-wrap"><table class="tabela"><thead id="tabela-cabecalho"></thead><tbody id="tabela-corpo"></tbody></table></div>
 </main>
 </div>
@@ -143,7 +138,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 <script src="prospeccao-ui.js"></script>
 <script src="menu-lateral.js"></script>
 <script src="ajuda-ui.js" defer></script>
-<script src="chat-ia-ui.js?v=20261203b" defer></script>
+<script src="chat-ia-ui.js?v=20261226a" defer></script>
 <script src="avisos-celular.js" defer></script>
 <script src="aviso-chat.js" defer></script>
 </body>

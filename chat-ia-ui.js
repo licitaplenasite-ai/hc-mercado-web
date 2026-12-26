@@ -140,7 +140,7 @@
     if (status === 403) return "A Plena não está incluída no seu plano atual.";
     if (status === 429) return texto(erro, 300) || "Você chegou ao limite de perguntas de hoje. Amanhã libera de novo.";
     if (status === 409 && emEdital) return "Os documentos deste edital ainda estão sendo preparados. Aguarde a leitura terminar e pergunte de novo.";
-    if (status >= 500 || !status) return "A Plena está indisponível agora. Tente de novo em alguns minutos.";
+    if (status >= 500 || !status) return "A Plena não conseguiu responder agora. Tente de novo em alguns minutos.";
     return texto(erro, 300) || "Não consegui responder agora. Tente de novo.";
   }
 
@@ -333,7 +333,7 @@
         return criar("li", {}, linkOficial(f.url) ? criar("a", { href: f.url, target: "_blank", rel: "noopener noreferrer", textContent: rotulo }) : rotulo);
       })));
     }
-    if (m.modo === "base") caixa.append(criar("p", { className: "lp-dica", textContent: "A IA está indisponível agora: esta resposta veio dos guias e dos dados do LicitaPlena." }));
+    if (m.modo === "base") caixa.append(criar("p", { className: "lp-dica", textContent: "Esta resposta veio dos guias e dos dados do LicitaPlena." }));
     if (m.aviso) caixa.append(criar("p", { className: "lp-dica", textContent: m.aviso }));
     if (m.naoSei) caixa.append(acoesNaoSei(m.pergunta));
     lista.append(caixa);

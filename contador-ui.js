@@ -186,7 +186,7 @@
     }
     function preencherClasses() {
       const s = el('[data-contador="cclasstrib"]');
-      if (!tabela) { s.replaceChildren(h('option', { value: '', texto: 'Tabela oficial indisponível agora' })); return; }
+      if (!tabela) { s.replaceChildren(h('option', { value: '', texto: 'Tabela oficial não carregou; tente de novo' })); return; }
       const nom = v.tipo === 'bem' ? /NCM/ : /NBS/;
       const linhas = tabela.linhas.filter((l) => nom.test(l.nomenclatura) && /Padrão/.test(l.tipoAliquota));
       s.replaceChildren(h('option', { value: '', texto: 'Escolha' }), ...linhas.map((l) => h('option', { value: l.codigo, texto: `${l.codigo} · ${C().rotuloReducao(l)} · ${l.descricao.slice(0, 70)}` })));
@@ -231,7 +231,7 @@
       const b = ev.currentTarget; b.disabled = true; marcar(n.motivo, 'O Contador está lendo a descrição do item…', 'carregando');
       const { r, j } = await api({ acao: 'classificar', descricao: item.descricao, doEdital: item.origemPncp === true });
       b.disabled = false; if (!vivo) return;
-      if (!r?.ok) { marcar(n.motivo, j?.erro || 'A IA não respondeu agora. Escolha a classificação à mão.', 'erro'); return; }
+      if (!r?.ok) { marcar(n.motivo, j?.erro || 'Sem sugestão automática agora. Escolha a classificação à mão.', 'erro'); return; }
       v.tipo = j.tipo; v.codigo = j.codigo; el('[data-contador="tipo"]').value = j.tipo; el('[data-contador="codigo"]').value = j.codigo;
       preencherClasses(); el('[data-contador="cclasstrib"]').value = j.cClassTrib; escolherClasse(j.cClassTrib);
       marcar(n.motivo, `Sugestão${j.fonte === 'reaproveitada' ? ' (já classificada antes para este texto do edital)' : ' da IA'}: ${j.tipo === 'bem' ? 'NCM' : 'NBS'} ${j.codigo}. ${j.motivo || ''} Confira antes de usar.`, 'ok');
@@ -347,7 +347,7 @@
     void api({ acao: 'tabela' }).then(({ r, j }) => {
       if (!vivo) return;
       if (r?.ok && Array.isArray(j?.linhas)) tabela = j;
-      else marcar(n.classe, j?.erro || 'Tabela oficial indisponível agora. A conta sai sem redução de CBS/IBS.', 'erro');
+      else marcar(n.classe, j?.erro || 'Sem a tabela oficial agora: a conta sai sem redução de CBS/IBS.', 'erro');
       preencherClasses();
     });
     if (resumoSalvo?.precoFinal) marcar(n.salvoEstado, `Salvo antes: preço final R$ ${String(resumoSalvo.precoFinal).replace('.', ',')} (${resumoSalvo.ano}).`, 'ok');

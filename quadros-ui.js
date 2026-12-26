@@ -43,7 +43,8 @@
     if (erro?.code === '23503' && /Processo/.test(msg)) return 'O processo escolhido é de outra empresa.';
     if (/Limite de (\d+)/.test(msg)) return `Limite atingido: até ${msg.match(/Limite de (\d+)/)[1]} neste quadro ou empresa.`;
     if (erro?.code === '42501' || erro?.semPermissao) return 'Seu acesso a esta empresa é só de leitura.';
-    return 'Não foi possível salvar: ' + (msg || 'erro desconhecido') + '.';
+    console.warn('Quadros: não salvo', erro);
+    return 'Não foi possível salvar. Tente de novo.';
   }
 
   // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba (lp_trava_aprovado).
@@ -136,7 +137,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
         sb.from('operacao_processos').select('id,numero,objeto').eq('empresa_id', empresa).neq('status', 'arquivado').order('criado_em', { ascending: false }).limit(300),
       ]);
       if (empresa !== estado.empresaId) return;
-      if (q.error) { aviso('Não foi possível abrir os quadros: ' + q.error.message, 'erro'); return; }
+      if (q.error) { console.warn('Quadros: leitura falhou', q.error); aviso('Não foi possível abrir os quadros. Atualize a página.', 'erro'); return; }
       estado.quadros = q.data || []; estado.processos = p.data || [];
       estado.quadroId = [escolher, estado.quadroId].find((id) => estado.quadros.some((x) => x.id === id)) || estado.quadros[0]?.id || null;
       $('quadro-atual').innerHTML = estado.quadros.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('');
@@ -197,7 +198,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
       if (error) { aviso(mensagemErro(error), 'erro'); return; }
       const colunas = COLUNAS_PADRAO.map((n, i) => ({ ...escopo(), quadro_id: data.id, nome: n, ordem: i + 1 }));
       const r = await sb.from('operacao_quadros_colunas').insert(colunas);
-      if (r.error) aviso('Quadro criado sem as colunas padrão: ' + r.error.message, 'erro');
+      if (r.error) { console.warn('Quadros: colunas padrão', r.error); aviso('Quadro criado sem as colunas padrão. Crie as colunas à mão.', 'erro'); }
       await carregarQuadros(data.id);
     }
     async function renomearQuadro() {
@@ -334,7 +335,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
     (async () => {
       if (!await autenticar()) return;
       const { data: orgId, error } = await sb.rpc('bootstrap_operacao');
-      if (error) { aviso('Não foi possível abrir a sua organização: ' + error.message, 'erro'); return; }
+      if (error) { console.warn('Quadros: organização', error); aviso('Não foi possível abrir a sua organização. Atualize a página.', 'erro'); return; }
       estado.orgId = orgId;
       await carregarEmpresas();
     })();

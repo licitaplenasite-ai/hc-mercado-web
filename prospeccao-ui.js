@@ -91,38 +91,6 @@
   // Filtro de UF: lista (07/12: aceita vários estados) ou o formato antigo de uma sigla. Vazio = todas.
   const listaUfs = (v) => (Array.isArray(v) ? v : v ? String(v).split(',') : []);
 
-  // Uma linha sobre a coleta, sempre visível: com uma UF, a data dela; com várias ou "Todas", quantas já entraram.
-  function textoCobertura(tipo, filtroUf, cob) {
-    if (!cob) return '';
-    if (tipo === 'irp') return cob.BR && cob.BR.concluidaEm ? `IRP do Brasil todo coletada em ${diaBr(cob.BR.concluidaEm)}.` : 'IRP: primeira coleta em andamento.';
-    const ufs = listaUfs(filtroUf);
-    if (ufs.length === 1) {
-      const uf = ufs[0];
-      const c = cob[uf];
-      if (c && c.concluidaEm) return `Última coleta completa de ${uf}: ${diaBr(c.concluidaEm)}${c.emAndamento ? ' (atualização em andamento)' : ''}.`;
-      return `${uf} ainda não tem coleta completa${c && c.emAndamento ? ' (em andamento)' : ''}.`;
-    }
-    const ok = coletadas(cob).filter((u) => !ufs.length || ufs.includes(u));
-    if (!ok.length) return ufs.length ? 'Nenhuma das UFs escolhidas tem coleta completa ainda (em andamento).' : 'Primeira coleta em andamento: ainda nenhuma UF completa.';
-    const maisAntiga = ok.map((u) => cob[u].concluidaEm).sort()[0];
-    if (ufs.length) {
-      return ok.length === ufs.length ? `As ${ufs.length} UFs escolhidas já coletadas; a mais antiga em ${diaBr(maisAntiga)}.`
-        : `${ok.length} de ${ufs.length} UFs escolhidas já coletadas (a mais antiga em ${diaBr(maisAntiga)}); as outras estão em andamento.`;
-    }
-    return ok.length === UFS.length ? `Todas as 27 UFs coletadas; a mais antiga em ${diaBr(maisAntiga)}.` : `${ok.length} de 27 UFs já coletadas (a mais antiga em ${diaBr(maisAntiga)}); as outras estão em andamento.`;
-  }
-
-  // Lista "UF: data" da aba, recolhida num <details> abaixo do contador.
-  function coberturaHtml(tipo, cob) {
-    if (!cob || tipo === 'irp') return '';
-    const itens = UFS.map((uf) => {
-      const c = cob[uf];
-      const quando = c && c.concluidaEm ? diaBr(c.concluidaEm) : (c && c.emAndamento ? 'em andamento' : 'aguardando');
-      return `<li><b>${uf}</b> ${esc(quando)}</li>`;
-    }).join('');
-    return `<summary>Data da última coleta por UF</summary><ul class="cobertura-lista">${itens}</ul>`;
-  }
-
   // Tela vazia nunca parece quebrada: diz por quê e o que fazer, em português simples.
   function mensagemVazio(tipo, f, cob) {
     const nome = NOME_TIPO[tipo];
@@ -135,18 +103,13 @@
     const ufs = listaUfs(f.ufs || f.uf);
     const faltam = cob ? ufs.filter((u) => !(cob[u] && cob[u].concluidaEm)) : [];
     if (faltam.length && faltam.length === ufs.length) {
-      return `Ainda não temos ${nome} de ${ufs.join(', ')}: a coleta está em andamento e fica pronta em até 3 dias. Enquanto isso, veja outra UF ou escolha "Todos os estados".`;
+      return `Ainda não temos ${nome} de ${ufs.join(', ')}. Enquanto isso, veja outra UF ou escolha "Todos os estados".`;
     }
-    if (faltam.length) return `Nada encontrado nas UFs já coletadas; ${faltam.join(', ')} ainda ${faltam.length === 1 ? 'está' : 'estão'} em andamento.${sugestao}${outros}`;
-    if (cob && !ufs.length) {
-      const n = coletadas(cob).length;
-      if (n === 0) return `Ainda não temos ${nome} de nenhuma UF: a primeira coleta está em andamento e fica pronta em até 3 dias.`;
-      if (n < UFS.length) return `Nada encontrado nas ${n} UFs já coletadas; as outras ${UFS.length - n} ainda estão em andamento.${sugestao}${outros}`;
-    }
+    if (cob && !ufs.length && coletadas(cob).length === 0) return `Ainda não temos ${nome} de nenhuma UF.`;
     return `Nada encontrado ${ufs.length ? `em ${ufs.join(', ')}` : 'no Brasil'} com esse filtro.${sugestao || ' Tente uma palavra do seu ramo (ex.: limpeza, expediente, construção).'}${outros}`;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { diasAte, linhaHtml, cabecalhoHtml, corpoHtml, linkOficial, esc, textoCobertura, coberturaHtml, mensagemVazio };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { diasAte, linhaHtml, cabecalhoHtml, corpoHtml, linkOficial, esc, mensagemVazio };
   if (typeof document === 'undefined') return;
 
   const $ = (id) => document.getElementById(id);
@@ -176,11 +139,8 @@
     $('tabela-corpo').innerHTML = linhas.length ? corpoHtml(linhas) : `<tr><td colspan="6" class="vazio">${esc(mensagemVazio(tipo, f, dados.cobertura))}</td></tr>`;
     const soEspec = linhas.filter((l) => l.so_especificacao).length;
     $('contador').textContent = linhas.length
-      ? `${linhas.length}${dados.truncado ? '+ (mostrando os primeiros ' + dados.limite + '; refine o filtro)' : ''} resultado${linhas.length === 1 ? '' : 's'}${soEspec ? ` (${soEspec} só na especificação, recolhido${soEspec === 1 ? '' : 's'})` : ''} · coletado em ${diaBr(dados.coletadoEm)}`
+      ? `${linhas.length}${dados.truncado ? '+ (mostrando os primeiros ' + dados.limite + '; refine o filtro)' : ''} resultado${linhas.length === 1 ? '' : 's'}${soEspec ? ` (${soEspec} só na especificação, recolhido${soEspec === 1 ? '' : 's'})` : ''} · atualizado em ${diaBr(dados.coletadoEm)}`
       : '';
-    $('cobertura-texto').textContent = textoCobertura(tipo, f.ufs, dados.cobertura);
-    $('cobertura').innerHTML = coberturaHtml(tipo, dados.cobertura);
-    $('cobertura').hidden = !$('cobertura').innerHTML;
     aviso('');
   }
 
@@ -221,9 +181,7 @@
       if (minha !== carga || mostrado) return; // com o guardado na tela, falha da conferência não apaga nada
       $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Não deu para consultar agora. Espere um instante e clique em Buscar de novo.</td></tr>';
       $('contador').textContent = '';
-      $('cobertura-texto').textContent = '';
-      $('cobertura').hidden = true;
-      aviso(e.message || 'Não foi possível consultar.', 'erro');
+      console.warn('Prospecção: consulta falhou', e);
     }
   }
 

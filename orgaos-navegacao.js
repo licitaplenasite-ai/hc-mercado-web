@@ -179,7 +179,7 @@
     function erroLista(error) {
       const semBanco = error?.code === 'PGRST202' || /listar_orgaos/.test(error?.message || '');
       $('on-titulo').textContent = '';
-      $('on-lista').innerHTML = `<div class="on-vazio erro" role="alert"><p>${semBanco ? 'A lista de órgãos por estado fica disponível depois da atualização do banco. Enquanto isso, digite o nome, a cidade ou o CNPJ no campo acima.' : 'A lista não respondeu agora. Tente de novo em instantes.'}</p>${semBanco ? '' : '<button type="button" class="btn" id="on-tentar">Tentar de novo</button>'}</div>`;
+      $('on-lista').innerHTML = `<div class="on-vazio erro" role="alert"><p>${semBanco ? 'Digite o nome, a cidade ou o CNPJ do órgão no campo acima.' : 'Não foi possível mostrar a lista agora. Tente de novo em instantes.'}</p>${semBanco ? '' : '<button type="button" class="btn" id="on-tentar">Tentar de novo</button>'}</div>`;
       $('on-tentar')?.addEventListener('click', () => carregar(false));
     }
 
@@ -327,7 +327,6 @@
             <p class="nota">Prefeituras, câmaras, governo do estado, tribunais, universidades, quartéis, hospitais e mais, agrupados por tipo. Não precisa saber o nome, o CNPJ nem a UASG.</p>
             <div class="on-ufs">${Object.keys(UF_NOME).sort().map((u) => `<button type="button" class="on-uf${ufs.includes(u) ? ' meu' : ''}" data-on-uf="${u}" title="${esc(UF_NOME[u])}" aria-label="Órgãos de ${esc(UF_NOME[u])}${ufs.includes(u) ? ' (seu estado de interesse)' : ''}">${u}</button>`).join('')}</div>
             ${ufs.length ? `<p class="nota on-legenda"><span class="on-uf meu" aria-hidden="true">UF</span> seus estados de interesse no cadastro</p>` : ''}</section>
-          ${d?.falha ? `<p class="aviso ${d.falha === 'banco' ? 'info' : 'erro'}" style="display:block">${d.falha === 'banco' ? 'A relação de órgãos por estado fica disponível depois da atualização do banco.' : 'Parte das listas não respondeu agora. Recarregue a página em instantes.'}</p>` : ''}
           <div class="on-blocos">
             <section class="fo-secao on-bloco destaque" aria-labelledby="on-h-abertas"><h2 id="on-h-abertas">Órgãos com mais licitações abertas agora</h2>
               ${ufs.length ? `<h3>${ufs.length === 1 ? 'No seu estado' : 'Nos seus estados'} (${esc(ufs.join(', '))})</h3>${lista(d?.noEstado, `Nenhum órgão de ${esc(nomeUfs)} com licitação aberta nos dados coletados agora.`)}

@@ -11,7 +11,7 @@
     carregando ||= new Promise((ok, falha) => {
       const s = doc.createElement('script');
       Object.assign(s, { src: PDF_LIB.src, integrity: PDF_LIB.integrity, crossOrigin: 'anonymous', referrerPolicy: 'no-referrer' });
-      s.onload = () => (global.PDFLib ? ok(global.PDFLib) : falha(new Error('Gerador de PDF indisponível.')));
+      s.onload = () => (global.PDFLib ? ok(global.PDFLib) : falha(new Error('Não foi possível gerar o PDF agora. Tente de novo.')));
       s.onerror = () => { carregando = null; falha(new Error('Não foi possível carregar o gerador de PDF. Confira a internet e tente de novo, ou baixe o Word.')); };
       doc.head.append(s);
     });

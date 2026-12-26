@@ -411,7 +411,8 @@
         if (error) throw error;
       } catch (e) {
         erro.textContent = /row-level|permission|42501/i.test(e.message || '') ? SO_LEITURA
-          : /codigo_idx|duplicate key/i.test(e.message || '') ? 'Já existe um produto com este código interno.' : `Não foi possível salvar: ${e.message}`;
+          : /codigo_idx|duplicate key/i.test(e.message || '') ? 'Já existe um produto com este código interno.' : 'Não foi possível salvar. Tente de novo.';
+        console.warn('Catálogo: produto não salvo', e);
         botao.disabled = false;
         return;
       }
@@ -451,7 +452,7 @@
       const lote = linhas.map((l) => ({ ...base, id: l.dados.id || global.crypto.randomUUID(), organizacao_id: estado.orgId, empresa_id: estado.empresaId, ...l.dados }));
       botao.disabled = true;
       const { error } = await sb.from('operacao_catalogo_produtos').upsert(lote, { onConflict: 'id' });
-      if (error) { $('.catalogo-importacao').insertAdjacentHTML('beforeend', `<p class="nota" role="alert">Nada foi gravado: ${esc(error.message)}</p>`); botao.disabled = false; return; }
+      if (error) { console.warn('Catálogo: importação não gravada', error); $('.catalogo-importacao').insertAdjacentHTML('beforeend', '<p class="nota" role="alert">Nada foi gravado. Confira a planilha e tente de novo.</p>'); botao.disabled = false; return; }
       $('.catalogo-importacao').innerHTML = ''; estado.importacao = null;
       await carregar();
       status(`Importação concluída: ${lote.length} produto(s) gravado(s).`);

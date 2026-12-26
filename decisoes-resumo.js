@@ -5,7 +5,7 @@
   fetch('/api/decisao-oportunidade').then(r => r.json()).then(r => {
     opcao.disabled = !r.habilitada;
     status.textContent = r.habilitada ? 'O destinatário confirma em uma página. Válido por 7 dias.' : 'Confirmação do cliente aguardando ativação. O envio habitual do resumo continua disponível.';
-  }).catch(() => { status.textContent = 'Confirmação indisponível. Você pode enviar o resumo normalmente.'; });
+  }).catch(() => { status.textContent = 'Você pode enviar o resumo normalmente.'; });
   document.getElementById('decisoes-clientes-atualizar').addEventListener('click', async ev => {
     const botao = ev.currentTarget, lista = document.getElementById('decisoes-clientes-lista');
     botao.disabled = true; lista.textContent = 'Consultando respostas…';

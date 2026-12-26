@@ -59,7 +59,7 @@ test("falha ao atualizar a lista não transforma documento gravado em falha de s
   };
   vm.runInNewContext(`${html.slice(inicio, fim)}\nthis.salvarDocumento = salvarDocumento;`, contexto);
   await contexto.salvarDocumento({ currentTarget: formulario, preventDefault() {} });
-  assert.deepEqual(mensagens, ["Documento salvo com sucesso.", "Documento salvo, mas não foi possível atualizar a lista: rede indisponível"]);
+  assert.deepEqual(mensagens, ["Documento salvo com sucesso.", "Documento salvo. Atualize a página para ver a lista."]);
 });
 
 test("formulário sem arquivo não envia objeto File vazio ao Storage", async () => {

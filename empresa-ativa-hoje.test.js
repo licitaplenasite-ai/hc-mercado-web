@@ -129,11 +129,11 @@ test('empresa salva sem acesso nesta conta não abre vista vazia nem mistura: ca
   assert.deepEqual(botoes(t.el('hoje-lista')), [HCM]);
 });
 
-test('processo que não abre diz o motivo do servidor e o código (antes: só "tente de novo")', async () => {
+test('processo que não abre diz o motivo do servidor, sem código HTTP', async () => {
   const t = criar(memoria({ [CHAVE]: TENDENCIA }), { status: 429, corpo: { erro: 'Limite diário atingido. Tente de novo amanhã.' } });
   await t.ctrl.entrar('x', 'y');
   await t.ctrl.abrirProcesso(TENDENCIA, 'p-tend');
-  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo (código 429): Limite diário atingido. Tente de novo amanhã.');
+  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo: Limite diário atingido. Tente de novo amanhã.');
 });
 
 test('página sem o seletor do Meu dia (harness QA) não prende a vista numa empresa: mostra todas', async () => {

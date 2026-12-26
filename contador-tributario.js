@@ -288,7 +288,7 @@
         ? 'A calculadora oficial diz que este NCM não está na lista dessa classificação. Confira o NCM com o seu fornecedor ou escolha outra classificação.'
         : 'A calculadora oficial recusou os dados deste item. Confira o NCM (ou NBS) e a classificação.';
       case 'NAO_IMPLEMENTADO': return 'A calculadora oficial ainda não calcula este caso. Usamos a conta local.';
-      case 'FALHA_TECNICA': return 'A calculadora oficial teve uma falha. Usamos a conta local.';
+      case 'FALHA_TECNICA': return 'Usamos a conta local.';
       default: return 'Sem conferência na calculadora oficial. Usamos a conta local.';
     }
   }

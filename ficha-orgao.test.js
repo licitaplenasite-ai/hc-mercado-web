@@ -133,13 +133,14 @@ test('PNCP ao vivo só com a consulta guardada velha ou faltando, pulando o que 
 test('aviso da origem dos dados do PNCP', () => {
   const agora = Date.parse('2026-11-24T15:00:00Z');
   const guardada = { pncp: [{ fonte: 'abertas', em: '2026-11-24T14:40:00Z' }, { fonte: 'contratos', em: '2026-11-24T14:30:00Z' }] };
-  assert.deepEqual(F.avisoPncp({ pncp: [] }, null, agora), { tipo: 'neutro', texto: 'Dados coletados pelo robô do LicitaPlena.' });
+  assert.deepEqual(F.avisoPncp({ pncp: [] }, null, agora), { tipo: 'neutro', texto: 'Dados públicos do PNCP.' });
   assert.deepEqual(F.avisoPncp(guardada, null, agora), { tipo: 'ok', texto: 'Inclui o PNCP consultado há 20 min, guardado para a sua equipe e para os próximos acessos.' });
   assert.match(F.avisoPncp({ pncp: [{ fonte: 'abertas', em: '2026-11-23T14:40:00Z' }] }, null, agora).texto, /consultado em 23\/11/);
   const parcial = F.avisoPncp(guardada, { pendentes: 2, falharam: ['contratos', 'atas'], gravado: true }, agora);
   assert.equal(parcial.tipo, 'atencao');
   assert.match(parcial.texto, /ainda está chegando/);
-  assert.match(parcial.texto, /não respondeu a tempo: contratos de alguns trimestres, atas/);
-  assert.match(F.avisoPncp(guardada, { pendentes: 0, falharam: [], gravado: false }, agora).texto, /não pôde ser guardada/);
-  assert.match(F.avisoPncp(guardada, { erro: 'O PNCP não respondeu agora.' }, agora).texto, /^O PNCP não respondeu agora\. Inclui o PNCP/);
+  // Falha do PNCP nunca aparece ao cliente (só no admin).
+  assert.doesNotMatch(parcial.texto, /não respondeu|contratos de alguns trimestres/);
+  assert.equal(F.avisoPncp(guardada, { pendentes: 0, falharam: ['atas'], gravado: false }, agora).tipo, 'ok');
+  assert.doesNotMatch(F.avisoPncp(guardada, { erro: 'O PNCP não respondeu agora.' }, agora).texto, /não respondeu/);
 });

@@ -81,7 +81,7 @@ test("erros viram frase para leigo, nunca código ou nome de variável", () => {
   assert.match(Plena.mensagemDeErro("tempo"), /demorou demais/);
   assert.equal(Plena.mensagemDeErro("cancelado"), "Pergunta cancelada.");
   assert.match(Plena.mensagemDeErro(409, "Os documentos deste edital ainda não estão disponíveis", true), /sendo preparados/);
-  assert.match(Plena.mensagemDeErro(503, "Nenhum provedor de IA configurado (GROQ_API_KEY...)"), /indisponível agora/);
+  assert.match(Plena.mensagemDeErro(503, "Nenhum provedor de IA configurado (GROQ_API_KEY...)"), /não conseguiu responder agora/);
   assert.doesNotMatch(Plena.mensagemDeErro(500, "GEMINI_API_KEY"), /API_KEY/);
   assert.match(Plena.mensagemDeErro(429, "Limite diário atingido."), /Limite diário/);
 });

@@ -119,9 +119,9 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   <div id="fo-conteudo"><p class="fo-carregando">Carregando a ficha do órgão…</p></div>
 </main>
 </div>
-<script src="ficha-orgao.js?v=20261124c"></script>
+<script src="ficha-orgao.js?v=20261226a"></script>
 <script src="seletor-ufs.js"></script>
-<script src="orgaos-navegacao.js?v=20261207b"></script>
+<script src="orgaos-navegacao.js?v=20261226a"></script>
 <script>
 (() => {
   'use strict';
@@ -285,7 +285,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       if (itens.length) status.textContent = `${itens.length === 1 ? '1 órgão encontrado' : itens.length + ' órgãos encontrados'}. Setas para escolher, Enter para abrir.`;
       else if (tipo === 'cnpj') status.textContent = 'CNPJ fora do nosso catálogo: Enter abre a ficha com os dados do PNCP.';
       else if (falhou && b.semCatalogo) status.textContent = 'A busca por parte do nome fica disponível depois da atualização do banco. Enter procura pelo nome completo.';
-      else if (falhou) status.textContent = 'A busca não respondeu agora. Tente de novo em instantes.';
+      else if (falhou) status.textContent = 'Não foi possível buscar agora. Tente de novo em instantes.';
       else status.textContent = `Nada encontrado para "${termo}"${ufs.length ? ' em ' + ufs.join(', ') : ''}. Tente parte do nome, a cidade, a sigla ou o CNPJ${ufs.length ? ', ou tire o filtro de UF' : ''}.`;
     }
     const agendar = () => { clearTimeout(b.timer); erro.textContent = ''; status.textContent = ''; campo.removeAttribute('aria-invalid'); b.timer = setTimeout(() => { b.pendente = pesquisar(); }, 250); };
@@ -481,7 +481,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       <section class="fo-cabeca" aria-labelledby="fo-titulo"><div><span class="fo-rotulo">Ficha do órgão</span><h1 id="fo-titulo">${esc(estado.nome || F.formatarCnpj(estado.cnpj) || 'Órgão')}</h1><p>${esc(subtitulo)}</p></div>
         ${estado.chave && estado.registrosOk && estado.podeEscrever ? `<button type="button" class="fo-acompanhar" id="fo-acompanhar" aria-pressed="${acompanhando ? 'true' : 'false'}">${acompanhando ? '✓ Acompanhando este órgão' : 'Acompanhar este órgão'}</button>` : ''}</section>
       ${unidades.length ? `<div class="fo-unidade"><label for="fo-unidade">Ver</label><select id="fo-unidade"><option value="">Todas as unidades (${unidades.length})</option>${unidades.map((u) => `<option value="${esc(u.uasg)}"${u.uasg === fi.unidade ? ' selected' : ''}>${esc(nomeUnidade(u))}</option>`).join('')}</select>
-        <p class="nota">${unidade ? 'Só desta unidade. Entram os registros que trazem a unidade: contratos antigos coletados pelo robô não trazem e ficam de fora.' : `Somando todas as unidades do órgão (mesma raiz do CNPJ, ${esc(fi.raiz || '')}).${abertaPorOutro ? ` Você abriu pelo CNPJ ${esc(F.formatarCnpj(estado.alvo.cnpj))}, de uma unidade: a ficha mostra o órgão inteiro.` : ''}`}</p></div>` : ''}
+        <p class="nota">${unidade ? 'Só desta unidade. Entram os registros que trazem a unidade: contratos antigos não trazem e ficam de fora.' : `Somando todas as unidades do órgão (mesma raiz do CNPJ, ${esc(fi.raiz || '')}).${abertaPorOutro ? ` Você abriu pelo CNPJ ${esc(F.formatarCnpj(estado.alvo.cnpj))}, de uma unidade: a ficha mostra o órgão inteiro.` : ''}`}</p></div>` : ''}
       ${estado.cnpj ? '<div id="fo-pncp" class="fo-pncp" role="status" aria-live="polite"></div>' : ''}
       ${naoAchou ? `<section class="aviso info fo-nao-achou" style="display:block"><p>${estado.ficha.ambiguo ? `Há ${Number(estado.ficha.orgaos) || 'vários'} órgãos com o nome "${esc(estado.alvo.nome)}" (em cidades ou estados diferentes). Escolha o certo para não misturar os dados.` : `Não achamos um órgão com o nome "${esc(estado.alvo.nome)}".`} O seu histórico, os contatos e as anotações continuam valendo.</p>
         ${estado.sugestoesNome.length ? `<p><b>${estado.ficha.ambiguo ? 'Qual deles?' : 'Você quis dizer:'}</b></p><ul class="fo-lista">${estado.sugestoesNome.map((o) => `<li><div><strong><a href="${esc(F.linkFicha({ cnpj: o.cnpj, nome: o.nome }))}">${esc(o.nome)}</a></strong><small>${esc(F.descreverOrgao(o))}</small></div></li>`).join('')}</ul>` : '<p>Procure pelo nome, a cidade ou o CNPJ em <a href="orgao.html">Órgãos</a>.</p>'}</section>` : ''}
@@ -500,7 +500,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       </div>
       <div id="fo-mesmo-ente"></div>
 
-      <section class="fo-secao" aria-labelledby="fo-h-abertas"><h2 id="fo-h-abertas">Licitações abertas agora</h2><p class="nota">${doPncp('abertas') ? 'Do PNCP (coletadas pelo robô e consultadas ao vivo).' : 'Do PNCP, coletadas pelo robô do LicitaPlena.'}${abertasTotal > abertas.length ? ` Mostrando as ${abertas.length} que fecham primeiro.` : ''} Confira sempre o edital no link oficial.</p>
+      <section class="fo-secao" aria-labelledby="fo-h-abertas"><h2 id="fo-h-abertas">Licitações abertas agora</h2><p class="nota">${doPncp('abertas') ? 'Do PNCP (base do LicitaPlena e consulta ao vivo).' : 'Do PNCP, base do LicitaPlena.'}${abertasTotal > abertas.length ? ` Mostrando as ${abertas.length} que fecham primeiro.` : ''} Confira sempre o edital no link oficial.</p>
         ${tabela(['Objeto', ...(colUnidade ? ['Unidade'] : []), 'Modalidade', 'Valor estimado', 'Propostas até', 'Situação', 'Link'], abertas.map((a) => { const s = F.prazoAberta(a.encerramento, hoje); return `<tr><td><span class="fo-objeto">${esc(a.objeto)}</span></td>${colUnidade ? `<td>${esc(a.unidade || (a.uasg ? 'UASG ' + a.uasg : '—'))}</td>` : ''}<td>${esc(a.modalidade || '—')}</td><td class="num">${esc(dinheiro(a.valor))}</td><td>${esc(data(a.encerramento))}</td><td>${chip(s.classe, s.texto)}</td><td>${linkExterno(F.linkPncp(a.numero_controle_pncp), 'Ver no PNCP')}</td></tr>`; }), doPncp('abertas') ? 'Nenhuma licitação aberta deste órgão no PNCP agora.' : 'Nenhuma licitação aberta deste órgão nos dados coletados.')}
       </section>
 
@@ -511,13 +511,13 @@ input::placeholder{color:var(--text-secondary);opacity:1}
           <div><h3>Itens de maior valor no plano</h3>${barras((pca.principais || []).slice(0, 8), (x) => x.descricao, (x) => Number(x.valor), (x) => compacto(x.valor))}</div></div>
           <h3>Próximos itens do plano</h3>
           ${tabela(['Item', ...(colUnidade ? ['Unidade'] : []), 'Quantidade', 'Valor estimado', 'Data desejada', 'Link'], (pca.proximos || []).map((x) => `<tr><td><span class="fo-objeto">${esc(x.descricao || x.objeto || 'Item sem descrição')}</span>${x.descricao && x.objeto ? `<small>${esc(x.objeto)}</small>` : ''}</td>${colUnidade ? `<td>${esc(x.unidade || '—')}</td>` : ''}<td class="num">${Number(x.quantidade) > 0 ? esc(Number(x.quantidade).toLocaleString('pt-BR')) : '—'}</td><td class="num">${esc(dinheiro(x.valor_total))}</td><td>${esc(data(x.data_ref))}</td><td>${linkExterno(x.link, 'Ver o plano')}</td></tr>`), '')}`
-          : '<p class="nota">Nenhum item do plano de compras deste órgão nos dados coletados. O robô da Prospecção lê o plano dos órgãos que publicam contratos e atas no PNCP; órgão que não publica o PCA no PNCP não aparece aqui.</p>'}
+          : '<p class="nota">Nenhum item do plano de compras deste órgão nos dados coletados. A Prospecção lê o plano dos órgãos que publicam contratos e atas no PNCP; órgão que não publica o PCA no PNCP não aparece aqui.</p>'}
         ${irp.length ? `<h3>Intenções de registro de preços (IRP) abertas</h3><p class="nota">O órgão está montando uma ata e aceita a participação de outros órgãos até a data.</p>
           ${tabela(['Item', 'Quantidade', 'Valor estimado', 'Manifestação até', 'Link'], irp.map((x) => `<tr><td><span class="fo-objeto">${esc(x.descricao || x.objeto || 'Item sem descrição')}</span></td><td class="num">${Number(x.quantidade) > 0 ? esc(Number(x.quantidade).toLocaleString('pt-BR')) : '—'}</td><td class="num">${esc(dinheiro(x.valor_total))}</td><td>${esc(data(x.data_ref))}</td><td>${linkExterno(x.link, 'Ver no PNCP')}</td></tr>`), '')}` : ''}
       </section>
 
       <section class="fo-secao" aria-labelledby="fo-h-como"><h2 id="fo-h-como">Como este órgão compra</h2>
-        <p class="nota">Pelos contratos publicados no PNCP (robô do LicitaPlena, até 2 anos, e consulta ao vivo dos últimos 12 meses), sem contar o mesmo contrato duas vezes.${mesesCheios ? ` Em ${mesesCheios} ${mesesCheios === 1 ? 'trimestre' : 'trimestres'} o PNCP tem mais de 1.500 contratos: entram os 1.500 primeiros.` : ''}</p>
+        <p class="nota">Pelos contratos publicados no PNCP (base do LicitaPlena, até 2 anos, e consulta ao vivo dos últimos 12 meses), sem contar o mesmo contrato duas vezes.${mesesCheios ? ` Em ${mesesCheios} ${mesesCheios === 1 ? 'trimestre' : 'trimestres'} o PNCP tem mais de 1.500 contratos: entram os 1.500 primeiros.` : ''}</p>
         ${cr.quantidade ? `<div class="fo-duas fo-graficos">
           <div><h3>Contratos por mês (últimos 24 meses)</h3>${colunas(porMes, (m) => (m.mes.endsWith('-01') ? nomeMes(m.mes) : MESES[Number(m.mes.slice(5, 7)) - 1]), (m) => Number(m.contratos), (m) => String(m.contratos), `Contratos assinados por mês nos últimos 24 meses. Mês com mais contratos: ${anoMes ? nomeMes(anoMes.mes) + ', ' + anoMes.contratos : 'nenhum'}.`)}</div>
           <div><h3>Meses do ano em que mais contrata</h3>${colunas(MESES.map((nome, i) => (fi.meses_do_ano || []).find((m) => m.mes === i + 1) || { mes: i + 1, contratos: 0 }), (m) => MESES[m.mes - 1], (m) => Number(m.contratos), (m) => String(m.contratos), `Contratos por mês do ano. O mês que mais contrata é ${mesTop ? MESES[mesTop.mes - 1] : 'indefinido'}.`)}
@@ -580,7 +580,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   }
   async function gravar(acao, mensagem) {
     const { error } = await acao;
-    if (error) { aviso('Não foi possível salvar: ' + (error.message || 'tente de novo.'), 'erro'); return false; }
+    if (error) { console.warn('Órgão: não salvo', error); aviso('Não foi possível salvar. Tente de novo.', 'erro'); return false; }
     await lerRegistros(); desenhar(); aviso(mensagem, 'info'); return true;
   }
   const base = () => ({ organizacao_id: estado.orgId, orgao_chave: estado.chave, orgao_nome: (estado.nome || F.formatarCnpj(estado.cnpj)).slice(0, 300) });
@@ -632,7 +632,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 </script>
 <script src="menu-lateral.js"></script>
 <script src="ajuda-ui.js" defer></script>
-<script src="chat-ia-ui.js?v=20261203b" defer></script>
+<script src="chat-ia-ui.js?v=20261226a" defer></script>
 <script src="avisos-celular.js" defer></script>
 <script src="aviso-chat.js" defer></script>
 </body>

@@ -22,7 +22,7 @@
   async function pedir(requisitar, q) {
     const r = await requisitar(`${URL_API}?${new URLSearchParams(q)}`, { method: 'GET' });
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j?.ok) throw new Error(j?.erro || 'A fonte pública não respondeu agora.');
+    if (!r.ok || !j?.ok) throw new Error(j?.erro || 'Não foi possível buscar agora.');
     return j;
   }
   const comprasDe = (j) => (Array.isArray(j?.itens) ? j.itens.filter(Boolean) : []).map(MC.marcaModelo);
@@ -158,7 +158,7 @@
     const pronto = carregar(item, requisitar).then((r) => {
       if (!r.itens.length) { status.textContent = r.erro || `Nenhuma compra encontrada para "${r.termo}" no Compras.gov.`; return r; }
       const fonte = r.origem === 'catmat' ? `pelo código CATMAT ${r.catmat} (item exato)` : `pelo termo "${r.termo}" (sem código CATMAT no item)`;
-      status.textContent = `${r.itens.length} compra(s) encontradas ${fonte}.${r.parcial ? ' Parte da fonte não respondeu: resultado parcial.' : ''}`;
+      status.textContent = `${r.itens.length} compra(s) encontradas ${fonte}.`;
       lista.hidden = false;
       desenhar(r);
       return r;

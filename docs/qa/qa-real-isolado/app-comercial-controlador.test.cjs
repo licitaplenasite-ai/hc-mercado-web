@@ -516,8 +516,8 @@ test('409 ao abrir não é confundido com não autorizado: avisa, não monta e m
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(t.ctrl.estado().tela, 'area');
   assert.equal(t.ctrl.estado().visao, 'hoje');
-  // O aviso traz o código do servidor: sem ele, "tente de novo" não dizia o que houve (bug do dono, 03/12).
-  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo (código 409): erro no servidor. Tente de novo em instantes.');
+  // Código HTTP e "erro no servidor" nunca aparecem ao cliente (26/12); o motivo em português do servidor, se houver, aparece.
+  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo: tente de novo em instantes.');
   assert.equal(t.el('app-aviso').dataset.estado, 'erro');
   assert.equal(montagens(t.mod), 0);
   assert.deepEqual(JSON.parse(JSON.stringify(t.ctrl.estado().autorizados)), ['Empresa B200 · Processo QA-pb200']);
@@ -529,7 +529,7 @@ test('falha de rede ao abrir avisa sem montar; nova tentativa de abrir monta B20
   await t.ctrl.entrar('operador-b@qa.invalid', 'x');
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(montagens(t.mod), 0);
-  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo: sem resposta do servidor. Confira sua internet e tente de novo.');
+  assert.equal(t.el('app-aviso').textContent, 'Não foi possível abrir o processo. Confira sua internet e tente de novo.');
   t.srv.roteador.kit = null;
   await t.ctrl.abrirProcesso('b200', 'pb200');
   assert.equal(montagens(t.mod), 1);

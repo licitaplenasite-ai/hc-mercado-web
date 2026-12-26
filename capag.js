@@ -4,7 +4,7 @@
   const normalizar = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   function consultarCapag(base, edital = {}) {
     const ausente = (motivo) => ({ disponivel: false, motivo });
-    if (!base?.municipios) return ausente("Base CAPAG indisponível no momento.");
+    if (!base?.municipios) return ausente("Nota CAPAG não encontrada agora.");
     const orgao = normalizar(edital.orgao);
     if ((edital.esferaId && edital.esferaId !== "M") || !/^(?:municipio|prefeitura(?: municipal)?)\b/.test(orgao)) return ausente("CAPAG municipal não atribuída a este órgão. A nota do município não é a nota de órgãos federais, câmaras ou entidades independentes.");
     const municipio = normalizar(edital.municipio), uf = String(edital.uf || "").toUpperCase();

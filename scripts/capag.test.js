@@ -147,7 +147,7 @@ test("consulta CAPAG atrasada não altera outro edital e indisponibilidade tem m
   contexto.baseCapagPromise = Promise.resolve(null);
   await contexto.carregarCapagNoResumo({}, 2);
   assert.equal(contexto.iaCapagAtual.disponivel, false);
-  assert.match(contexto.iaCapagAtual.motivo, /Base CAPAG indisponível/);
+  assert.match(contexto.iaCapagAtual.motivo, /Nota CAPAG não encontrada/);
 });
 
 

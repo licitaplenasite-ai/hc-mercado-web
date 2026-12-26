@@ -160,10 +160,10 @@
       }
       if (r.data_sessao) patch.data_sessao = r.data_sessao;
       const salvo = await sb.rpc('definir_email_aviso_chat', { p_email: r.email });
-      if (salvo.error) { aviso(`Não foi possível guardar o e-mail do aviso: ${salvo.error.message}`, 'erro'); return false; }
+      if (salvo.error) { console.warn('Vigiar chat: e-mail', salvo.error); aviso('Não foi possível guardar o e-mail do aviso. Tente de novo.', 'erro'); return false; }
     }
     const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
-    if (error) { aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}: ${error.message}`, 'erro'); return false; }
+    if (error) { console.warn('Vigiar chat', error); aviso(`Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}. Tente de novo.`, 'erro'); return false; }
     Object.assign(processo, patch);
     aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão, e cada mensagem do pregoeiro chega no seu e-mail.' : 'Vigia desligado para este processo.', 'info');
     if (ligar) convidarCelular();

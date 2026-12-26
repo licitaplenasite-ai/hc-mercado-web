@@ -12,7 +12,7 @@
   const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
   // Tabela ainda não criada no banco (o dono roda o .sql): PostgREST responde 42P01 / PGRST205 / PGRST200.
   const semTabela = (e) => ['42P01', 'PGRST205', 'PGRST200'].includes(e?.code) || /operacao_propostas/.test(String(e?.message || ''));
-  const AVISO_SQL = 'Falta um passo no banco para salvar propostas: peça para rodar o arquivo supabase/operacao_propostas.sql no Supabase. Você já pode ver os itens do edital, mas nada será salvo até lá.';
+  const AVISO_SQL = 'Salvar propostas ainda não está liberado para a sua conta. Você já pode ver os itens do edital; fale com o suporte para liberar.';
 
   function iniciar(sb) {
     const $ = (id) => document.getElementById(id);

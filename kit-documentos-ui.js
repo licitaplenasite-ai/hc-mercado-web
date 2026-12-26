@@ -141,7 +141,7 @@
       <div class="kit-acoes"><button type="button" class="btn primario" data-salvar disabled>Salvar rascunho</button><button type="submit" class="btn" data-preparar disabled>Preparar prévia</button><button type="button" class="btn" data-recarregar hidden>Carregar versão do servidor</button></div></form>
       <section class="kit-previa" aria-label="Revisão da peça"><h4 tabindex="-1" data-titulo-previa>Prévia integral</h4><pre data-previa>Salve o rascunho e prepare a prévia para conferir todo o conteúdo.</pre><div data-fontes></div>
       <label class="kit-revisao"><input type="checkbox" data-revisado disabled> Conferi os dados e o conteúdo para este edital</label>
-      <div class="kit-acoes"><button type="button" class="btn primario" data-exportar disabled>Baixar Word</button><button type="button" class="btn" data-exportar-pdf disabled>Baixar PDF</button><button type="button" class="btn" data-exportar-ficha hidden disabled>Ficha técnica (Word)</button><button type="button" class="btn" data-exportar-ficha-pdf hidden disabled>Ficha técnica (PDF)</button><button type="button" class="btn" data-cancelar-previa disabled>Cancelar revisão</button><button type="button" class="btn" data-preparar-operacao hidden disabled>Preparar cadastro</button></div><div data-leitura hidden><div class="kit-acoes"><button type="button" class="btn" data-iniciar-leitura disabled>Conferir página com extensão</button><button type="button" class="btn" data-cancelar-leitura disabled>Cancelar leitura</button></div><section aria-label="Correspondências dos relatos"><h4>Conferir itens observados</h4><p>Relatos parciais, separados por recibo. Grupo, exigências e completude desconhecidos. Não autoriza cadastro.</p><button type="button" class="btn" data-carregar-relatos disabled>Carregar relatos desta revisão</button><button type="button" class="btn" data-mais-relatos disabled>Recibos anteriores</button><label>Recibo observado<select data-recibo><option value="">Selecione um recibo</option></select></label><div data-pares></div><label><input type="checkbox" data-pares-revisados> Conferi cada correspondência selecionada</label><button type="button" class="btn" data-salvar-pares disabled>Salvar correspondências revisadas</button><p data-pares-status role="status" aria-live="polite"></p></section><p data-canal-status>Canal de leitura indisponível: requer configuração e homologação da extensão.</p></div><pre data-operacao role="status" aria-live="polite" hidden></pre></section></section>`;
+      <div class="kit-acoes"><button type="button" class="btn primario" data-exportar disabled>Baixar Word</button><button type="button" class="btn" data-exportar-pdf disabled>Baixar PDF</button><button type="button" class="btn" data-exportar-ficha hidden disabled>Ficha técnica (Word)</button><button type="button" class="btn" data-exportar-ficha-pdf hidden disabled>Ficha técnica (PDF)</button><button type="button" class="btn" data-cancelar-previa disabled>Cancelar revisão</button><button type="button" class="btn" data-preparar-operacao hidden disabled>Preparar cadastro</button></div><div data-leitura hidden><div class="kit-acoes"><button type="button" class="btn" data-iniciar-leitura disabled>Conferir página com extensão</button><button type="button" class="btn" data-cancelar-leitura disabled>Cancelar leitura</button></div><section aria-label="Correspondências dos relatos"><h4>Conferir itens observados</h4><p>Relatos parciais, separados por recibo. Grupo, exigências e completude desconhecidos. Não autoriza cadastro.</p><button type="button" class="btn" data-carregar-relatos disabled>Carregar relatos desta revisão</button><button type="button" class="btn" data-mais-relatos disabled>Recibos anteriores</button><label>Recibo observado<select data-recibo><option value="">Selecione um recibo</option></select></label><div data-pares></div><label><input type="checkbox" data-pares-revisados> Conferi cada correspondência selecionada</label><button type="button" class="btn" data-salvar-pares disabled>Salvar correspondências revisadas</button><p data-pares-status role="status" aria-live="polite"></p></section><p data-canal-status></p></div><pre data-operacao role="status" aria-live="polite" hidden></pre></section></section>`;
     const el = s => alvo.querySelector(s), form = el('form');
     const cadastro = alvoCadastro(escopo, aoConferirIdentificacao), linkCadastro = el('[data-cadastro]');
     linkCadastro.href = cadastro.href;
@@ -288,13 +288,13 @@
         resposta = await requisitar('/api/kit-documentos', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.accessToken}` }, body: JSON.stringify(body) });
         if (!verificar()) return null;
         resultado = await resposta.json();
-      } catch { erroRede = new Error('Falha de conexão ou resposta inválida. Tente novamente.'); }
+      } catch { erroRede = new Error('Sem conexão. Confira a internet e tente novamente.'); }
       if (!verificar()) return null;
       const atual = await obterSessao();
       if (!verificar()) return null;
       if (!atual || atual.userId !== sessao.userId) { controle.fechar(); alvo.replaceChildren(); return null; }
       if (erroRede) throw erroRede;
-      if (!resposta.ok) { const erro = new Error(resultado.erro || `Serviço indisponível (${resposta.status}).`); erro.status = resposta.status; erro.motivo = resultado.motivo; erro.pendencias = resultado.pendencias || []; throw erro; }
+      if (!resposta.ok) { const erro = new Error(resultado.erro || 'Não foi possível concluir agora. Tente novamente.'); erro.status = resposta.status; erro.motivo = resultado.motivo; erro.pendencias = resultado.pendencias || []; throw erro; }
       return resultado;
     }
     function validarDocumento(d, id) {
@@ -305,7 +305,7 @@
       controle.alterar(); ocupado = false; limparPrevia(mensagemFalha(e)); pendencias(e.pendencias || []);
       if (acao === 'salvar') {
         if (e.status && e.status !== 503) tentativa = null;
-        estado = e.status === 409 ? 'Conflito · alterações locais preservadas' : 'Falha ao salvar · alterações locais preservadas';
+        estado = e.status === 409 ? 'Conflito · alterações locais preservadas' : 'Não salvo · alterações locais preservadas';
       } else estado = e.status === 422 ? 'Rascunho incompleto' : e.status === 409 ? 'Outra pessoa mudou este documento · recarregue para ver a versão atual' : 'Não foi possível concluir · tente de novo';
       if (e.status === 409) el('[data-recarregar]').hidden = false;
       aviso(e.message); atualizar();
@@ -569,7 +569,7 @@
       ocupadoProntas = true; atualizarProntas(); avisoProntas('Gerando o arquivo…');
       try {
         if (formato === 'zip') {
-          if (!global.LicitaZip) throw new Error('Gerador de .zip indisponível. Baixe o Word único.');
+          if (!global.LicitaZip) throw new Error('Não foi possível montar o .zip agora. Baixe o Word único.');
           const arquivos = [];
           for (const id of ids) { const r = await chamar({ acao: 'exportarDeclaracoes', documentoIds: [id] }); if (!r) return; arquivos.push({ nome: nomeSeguro(r.nome, 'declaracao.docx'), bytes: await bytesDoArquivo(r) }); }
           // "Declaração X - HCM LTDA - Pregão 012-2026 - Órgão.docx" -> "Declarações - HCM LTDA - Pregão 012-2026 - Órgão.zip"

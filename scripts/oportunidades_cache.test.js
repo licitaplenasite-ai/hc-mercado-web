@@ -82,13 +82,13 @@ test("primeira busca mostra loading, busca ao vivo e guarda o resultado", async 
   assert.equal(JSON.parse(x.armazenamento.get("hc_oportunidades_resultado")).resultados.length, 1);
 });
 
-test("PNCP fora do ar e servidor devolveu o guardado: a lista sai com o aviso da data", async () => {
+test("PNCP fora do ar e servidor devolveu o guardado: a lista sai sem aviso técnico", async () => {
   const x = criarContexto();
   const busca = x.contexto.buscarOportunidades();
   await tique();
   x.consultas[0].resolve({ encontrados: [registro("A")], falhaConexao: false, guardadoEm: "2026-11-20T15:30:00Z" });
   await busca;
-  assert.match(JSON.parse(x.armazenamento.get("hc_oportunidades_resultado")).aviso, /PNCP não respondeu agora: parte da lista vem da última consulta guardada, de 20\/11/);
+  assert.equal(JSON.parse(x.armazenamento.get("hc_oportunidades_resultado")).aviso, "");
 });
 
 test("reabrir com o mesmo filtro dentro da janela mostra o salvo sem consultar o PNCP", async () => {
@@ -129,7 +129,7 @@ test("PNCP parcial ou fora do ar não substitui a lista salva", async () => {
   await busca;
   assert.deepEqual(x.renderizacoes, [["A", "B"]]);
   assert.equal(x.armazenamento.get("hc_oportunidades_resultado"), salvo);
-  assert.match(x.nota(), /não respondeu/);
+  assert.doesNotMatch(x.nota(), /não respondeu|PNCP/);
 });
 
 test("filtro diferente mostra loading e resposta atrasada da busca anterior é descartada", async () => {

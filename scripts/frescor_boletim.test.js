@@ -66,7 +66,7 @@ test("frescor considera coleta efetiva e ignora tentativa recente", async () => 
   const base = await contexto.carregarBaseDoRoboParaBoletim(["AM"]);
   assert.equal(base.coberturaPorUf.AM.atualizadoEm, "2026-09-03T16:00:00Z");
   assert.match(contexto.frescorBaseBoletim(base), /03\/09\/2026/);
-  assert.match(contexto.frescorBaseBoletim(base), /Atualizar boletim/);
+  assert.doesNotMatch(contexto.frescorBaseBoletim(base), /Atualizar boletim|mais novos/, "base atrasada não vira aviso ao cliente");
 });
 
 test("base sem data ou com uma UF antiga pede recuperação; consulta recente e cooldown evitam repetição", () => {
@@ -112,7 +112,7 @@ test("reentrada durante carregamento não dispara segunda coleta", async () => {
 test("frescor distingue coleta sem data de coleta atual", () => {
   const { contexto } = criarContexto(null);
   assert.match(contexto.frescorBaseBoletim(null), /sem data confirmada/);
-  assert.match(contexto.frescorBaseBoletim({ atualizadoEm: "inválida" }), /Atualizar boletim/);
+  assert.match(contexto.frescorBaseBoletim({ atualizadoEm: "inválida" }), /sem data confirmada/);
   assert.doesNotMatch(contexto.frescorBaseBoletim({ atualizadoEm: agora }), /desatualizada/);
 });
 

@@ -520,7 +520,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     fecharModal("modal-documento");
     aviso("Documento salvo com sucesso.", "info");
     try { await carregarDocumentos(); }
-    catch (e) { aviso("Documento salvo, mas não foi possível atualizar a lista: " + e.message, "erro"); }
+    catch (e) { console.warn("Operação: lista não atualizada", e); aviso("Documento salvo. Atualize a página para ver a lista.", "info"); }
     finally { btn.disabled = false; }
   }
   async function selecionarEmpresaExistente(empresa, form) { estado.empresaId = empresa.id; localStorage.setItem("licitaplena_empresa_operacional_id", empresa.id); form.reset(); fecharModal("modal-empresa"); await carregarEmpresas(); $("empresa-atual").value = empresa.id; await carregarDados(); aviso("Esta empresa já estava cadastrada e foi aberta para você.", "info"); }
@@ -623,7 +623,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
 <script src="zip-simples.js" defer></script>
 <script src="documentos-pastas-ui.js" defer></script>
 <script src="ajuda-ui.js" defer></script>
-<script src="chat-ia-ui.js?v=20261203b" defer></script>
+<script src="chat-ia-ui.js?v=20261226a" defer></script>
 <script src="avisos-celular.js" defer></script>
 <script src="aviso-chat.js" defer></script>
 </body>

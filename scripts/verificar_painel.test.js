@@ -415,7 +415,7 @@ test("aviso do complemento aparece e desaparece mesmo com os mesmos resultados a
   assert.doesNotMatch(elemento("op-resultado").innerHTML, /limitad[ao].*20\.000/i);
   limiteAtingido = true;
   await contexto.buscarOportunidades();
-  assert.match(elemento("op-resultado").innerHTML, /complemento.*limitado.*20\.000/is);
+  assert.match(elemento("op-resultado").innerHTML, /limitada a 20\.000/i);
   assert.doesNotMatch(elemento("op-resultado").innerHTML, /PNCP não respondeu/i);
   assert.equal(contexto.resultadosRadar[0].numeroControlePNCP, "ao-vivo");
   limiteAtingido = false;
@@ -423,14 +423,14 @@ test("aviso do complemento aparece e desaparece mesmo com os mesmos resultados a
   assert.doesNotMatch(elemento("op-resultado").innerHTML, /limitad[ao].*20\.000/i);
 });
 
-test("falha ao vivo e limite do complemento permanecem avisos distintos", async () => {
+test("falha ao vivo não vira aviso ao cliente; o limite do complemento continua", async () => {
   const { contexto, elemento } = contextoConsumidoresOportunidades(() => ({ data: [], error: null }));
   contexto.carregarOportunidadesSupabase = async () => ({ registros: [], limiteAtingido: true });
   contexto.buscarOportunidadesAbertas = async () => ({ encontrados: [], falhaConexao: true });
   await contexto.buscarOportunidades();
   const aviso = elemento("op-resultado").innerHTML;
-  assert.match(aviso, /complemento.*limitado.*20\.000/is);
-  assert.match(aviso, /PNCP não respondeu/i);
+  assert.match(aviso, /limitada a 20\.000/i);
+  assert.doesNotMatch(aviso, /PNCP não respondeu|fora do ar/i);
 });
 
 test("resumo apresenta as seções sem faixa técnica e preserva o diagnóstico interno", () => {

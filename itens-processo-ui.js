@@ -26,7 +26,7 @@
     importandoTodos: 'Importando todos os itens do PNCP… Não feche esta tela.',
     semReferencia: 'Sem referência automática',
     semPrecos: 'Sem preços para esta unidade. Tente outra unidade na Pesquisa de Preços.',
-    erroReferencia: 'A Pesquisa de Preços não respondeu agora. Use Buscar de novo em instantes.',
+    erroReferencia: 'Não foi possível buscar a referência agora. Use Buscar de novo em instantes.',
   };
   // Mesmo texto que o handler importar-item-pncp devolve quando IMPORTACAO_PNCP_LOCAL não está ligada (503).
   const ERRO_DESLIGADA = 'Importação rastreável ainda não habilitada.';

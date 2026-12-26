@@ -303,7 +303,7 @@
         if (usarIA.checked) {
           status.textContent = 'A IA está redigindo fatos e fundamentos…';
           try { rascunho = await ctx.redigirPeca({ tipo: tipo.value, contexto }); }
-          catch (e) { status.textContent = `${e.message || 'A IA não respondeu.'} Montando só com os dados do processo.`; }
+          catch (e) { console.warn('Jurídico: IA', e); status.textContent = 'Montando só com os dados do processo.'; }
         }
         const peca = A.montarPeca({ tipo: tipo.value, processo: d.processo, empresa: d.empresa, perfil: d.perfil, contexto, rascunho,
           dataEvento: A.TIPOS[tipo.value].evento ? data.value : null, hoje: new Date().toLocaleDateString('pt-BR') });

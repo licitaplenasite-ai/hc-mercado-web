@@ -44,8 +44,8 @@ test('frase do prazo: número, amostra pequena, calculando, falha e sem fonte (n
   assert.match(linhaPrazo({ ...pronto, dias_24m: null, amostra_24m: 4 }), /amostra pequena \(4 pagamentos\), sem média/);
   assert.match(linhaPrazo({ ...pronto, situacao: 'pendente' }), /Atualizando\.$/);
   assert.match(linhaPrazo({ situacao: 'pendente', amostra_24m: 0, amostra_36m: 0 }), /calculando/);
-  assert.match(linhaPrazo({ situacao: 'falhou', coletado_em: null }), /não respondeu/);
+  assert.match(linhaPrazo({ situacao: 'falhou', coletado_em: null }), /calculando/);
+  assert.match(linhaPrazo({ situacao: 'fila_cheia' }), /calculando/);
   assert.match(linhaPrazo({ situacao: 'sem_fonte' }), /sem dado público/);
   assert.match(linhaPrazo(null), /sem dado público/);
-  assert.match(linhaPrazo({ situacao: 'fila_cheia' }), /fila/);
 });

@@ -250,7 +250,7 @@ this.tecnico = textoErroTecnico; this.tela = mensagemErroAcompanhamento;`, conte
   assert.match(contexto.tela({ code: "PGRST301", message: "JWT expired" }), /sessão expirou/);
   assert.match(contexto.tela({ code: "", message: "TypeError: Failed to fetch" }), /sem conexão/);
   assert.match(contexto.tela({ code: "P0001", message: "Limite de 3 processos ativos atingido para esta conta", hint: "Plano Teste." }), /Limite de 3.*Plano Teste/);
-  assert.match(contexto.tela({ code: "23505", message: "duplicate key value" }), /código 23505/);
+  assert.equal(contexto.tela({ code: "23505", message: "duplicate key value" }), "não foi possível salvar agora. Tente de novo em instantes.");
   assert.equal(contexto.tela(new Error("Escolha uma empresa antes de acompanhar o edital.")), "Escolha uma empresa antes de acompanhar o edital.");
 });
 

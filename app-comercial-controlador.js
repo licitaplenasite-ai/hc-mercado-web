@@ -533,10 +533,10 @@
       } catch { return { ok: false, falha: true }; }
     }
 
-    // "Não foi possível abrir o processo" + o motivo do servidor e o código, para a pessoa (e o suporte) saber o que houve.
+    // "Não foi possível abrir o processo" + o motivo em português do servidor (ex.: limite do plano); código HTTP nunca aparece ao cliente.
     function textoFalhaAbrir(c) {
-      if (!c || !c.status) return 'Não foi possível abrir o processo: sem resposta do servidor. Confira sua internet e tente de novo.';
-      return 'Não foi possível abrir o processo (código ' + c.status + '): ' + (c.motivo || 'erro no servidor. Tente de novo em instantes.');
+      if (!c || !c.status) return 'Não foi possível abrir o processo. Confira sua internet e tente de novo.';
+      return 'Não foi possível abrir o processo: ' + (c.motivo || 'tente de novo em instantes.');
     }
 
     // Empresas e processos vêm dos mesmos pares autorizados; empresa só aparece se tiver ao menos um processo autorizado.

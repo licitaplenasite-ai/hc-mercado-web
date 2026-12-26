@@ -118,12 +118,12 @@ test('resumoMarcas: vitórias, mediana na unidade dominante, faixa, últimos ór
 });
 
 test('mensagemBusca: zero compras com consulta que falhou pede para tentar de novo, não "nenhuma compra"', () => {
-  assert.match(M.mensagemBusca(0, 0, 1), /não respondeu agora/);
+  assert.match(M.mensagemBusca(0, 0, 1), /Não foi possível buscar agora/);
   assert.match(M.mensagemBusca(0, 0, 0), /^Nenhuma compra para este termo/);
   assert.equal(M.mensagemBusca(5, 3, 0), '5 compra(s) encontradas, 3 com marca declarada.');
-  assert.match(M.mensagemBusca(5, 3, 2), /resultado parcial/);
-  // Fonte fora do ar: o servidor devolveu o guardado e a tela diz de quando é.
-  assert.match(M.mensagemBusca(5, 3, 0, '2026-11-20T15:00:00Z'), /não respondeu agora: mostrando dados guardados de 20\/11\./);
+  assert.equal(M.mensagemBusca(5, 3, 2), '5 compra(s) encontradas, 3 com marca declarada.', 'falha parcial não aparece ao cliente');
+  // Fonte fora do ar: o servidor devolveu o guardado; a tela só diz de quando é, sem falar da falha.
+  assert.match(M.mensagemBusca(5, 3, 0, '2026-11-20T15:00:00Z'), /Atualizado em 20\/11\.$/);
   assert.equal(M.mensagemBusca(5, 3, 0, 'data-ruim'), '5 compra(s) encontradas, 3 com marca declarada.');
   // Pré-consulta da madrugada: resposta na hora, com a data e a hora em que o robô consultou.
   assert.match(M.mensagemBusca(5, 3, 0, '2026-11-24T07:17:00-03:00', 'pre-consulta'), /3 com marca declarada\. Atualizado em 24\/11 às \d{2}:\d{2}\.$/);

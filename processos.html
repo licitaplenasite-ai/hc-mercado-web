@@ -237,7 +237,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
       paginasItens.set(chave,dados);
       paginaAtualItens.set(processo.id,pagina);
       itensOficiais.set(processo.id,dados);
-    }catch(erro){console.warn("Itens oficiais indisponíveis:",erro);falhasItens.set(processo.id,`Não foi possível consultar os itens: ${erro.message}.`);}
+    }catch(erro){console.warn("Itens oficiais indisponíveis:",erro);falhasItens.set(processo.id,"Não foi possível mostrar os itens agora.");}
     finally{consultasItens.delete(processo.id);if($("modal-dossie").classList.contains("aberto")&&$("modal-dossie").dataset.processoId===processo.id)renderizarItensOficiais(processo);}
   }
   // Busca por palavra em todas as páginas do PNCP (edital grande tem milhares de itens). Reaproveita as páginas já lidas.
@@ -265,7 +265,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
         if(!dados.proximaPagina)break;
       }
       itensOficiais.set(processo.id,{itens:achados,busca:termo,paginasLidas,incompleta});
-    }catch(erro){console.warn("Busca nos itens indisponível:",erro);falhasItens.set(processo.id,`Não foi possível buscar nos itens: ${erro.message}.`);}
+    }catch(erro){console.warn("Busca nos itens indisponível:",erro);falhasItens.set(processo.id,"Não foi possível buscar nos itens agora.");}
     finally{consultasItens.delete(processo.id);if($("modal-dossie").dataset.processoId===processo.id)renderizarItensOficiais(processo);}
   }
   sb.auth.onAuthStateChange((_evento,sessao)=>{const usuario=sessao?.user?.id||null;if(usuarioSessao!==undefined&&usuario!==usuarioSessao){++geracaoCarregamento;processoPendente=null;prazoPendente=null;fechar("modal-dossie");}usuarioSessao=usuario;});
@@ -633,7 +633,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
 </script>
 <script src="menu-lateral.js"></script>
 <script src="ajuda-ui.js" defer></script>
-<script src="chat-ia-ui.js?v=20261203b" defer></script>
+<script src="chat-ia-ui.js?v=20261226a" defer></script>
 <script src="avisos-celular.js" defer></script>
 <script src="aviso-chat.js" defer></script>
 <script src="vigiar-chat-ui.js" defer></script>

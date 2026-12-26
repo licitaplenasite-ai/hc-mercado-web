@@ -184,7 +184,7 @@
     if (!d || Number.isNaN(d.getTime())) return '';
     const dia = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     if (origem === 'pre-consulta') return ` Atualizado em ${dia} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
-    return ` O Compras.gov não respondeu agora: mostrando dados guardados de ${dia}.`;
+    return ` Atualizado em ${dia}.`; // fonte fora do ar não vira aviso ao cliente (só no admin)
   }
   // Origem da resposta lida dos cabeçalhos do servidor: só 'guardado' e 'pre-consulta' viram aviso na tela.
   function dadosDaResposta(r) {
@@ -192,8 +192,8 @@
     return origem === 'guardado' || origem === 'pre-consulta' ? { origem, em: r.headers.get('X-Dados-Guardados-Em') } : null;
   }
   function mensagemBusca(total, comMarca, falhas, guardadoEm = null, origem = 'guardado') {
-    if (total) return `${total} compra(s) encontradas, ${comMarca} com marca declarada.${falhas ? ' Parte da fonte não respondeu: resultado parcial.' : ''}${avisoGuardado(guardadoEm, origem)}`;
-    return falhas ? 'A fonte pública não respondeu agora. Tente de novo em instantes.' : 'Nenhuma compra para este termo. Tente um nome mais curto (ex.: "detergente").';
+    if (total) return `${total} compra(s) encontradas, ${comMarca} com marca declarada.${avisoGuardado(guardadoEm, origem)}`;
+    return falhas ? 'Não foi possível buscar agora. Tente de novo em instantes.' : 'Nenhuma compra para este termo. Tente um nome mais curto (ex.: "detergente").';
   }
 
   const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
@@ -456,7 +456,7 @@
         if (estado.ufs.length) q.set('uf', estado.ufs.join(','));
         const r = await requisitar(`/api/comprasgov-marcas-produto?${q}`, { method: 'GET' });
         const j = await r.json().catch(() => null);
-        if (!r.ok || !j?.ok) throw new Error(j?.erro || 'A fonte pública não respondeu agora.');
+        if (!r.ok || !j?.ok) throw new Error(j?.erro || 'Não foi possível buscar agora.');
         // Fonte fora do ar numa página vale mais que "atualizado em": o aviso de dado guardado prevalece.
         const dados = dadosDaResposta(r);
         if (dados && (dados.origem === 'guardado' || !estado.dados)) estado.dados = dados;
@@ -501,7 +501,7 @@
         if (estado.ufs.length) q.set('uf', estado.ufs.join(','));
         const r = await requisitar(`/api/comprasgov-marcas-produto?${q}`, { method: 'GET' });
         const j = await r.json().catch(() => null);
-        if (!r.ok || !j?.ok) throw new Error(j?.erro || 'A fonte pública não respondeu agora. Tente de novo em instantes.');
+        if (!r.ok || !j?.ok) throw new Error(j?.erro || 'Não foi possível buscar agora. Tente de novo em instantes.');
         const itens = (Array.isArray(j.itens) ? j.itens.filter(Boolean) : []).map(marcaModelo);
         // Resposta sem "catalogos": os produtos saem das próprias compras.
         const catalogos = Array.isArray(j.catalogos) && j.catalogos.length ? j.catalogos

@@ -85,7 +85,7 @@ test("falha de banco não aparenta sucesso nem apaga filtro anterior", async () 
   const anterior = { ufs: ["AM"], palavrasRaw: "anterior" };
   const { contexto } = ambiente({ erro: { message: "indisponível" }, cache: { "hc_boletim_filtro:conta-a:conta": JSON.stringify(anterior) } });
   contexto.window.__filtroBoletimEmpresa = null;
-  await assert.rejects(contexto.salvarFiltroBoletim(["AM"], "novo"), /indisponível/);
+  await assert.rejects(contexto.salvarFiltroBoletim(["AM"], "novo"), (e) => /não foi salvo/.test(e.message) && !/indisponível/.test(e.message));
   assert.equal(contexto.lerFiltroBoletim().palavrasRaw, "anterior");
 });
 test("migração: o filtro antigo da conta vira o da empresa ativa, uma vez só", async () => {

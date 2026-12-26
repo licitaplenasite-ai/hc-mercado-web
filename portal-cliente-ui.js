@@ -15,7 +15,7 @@
     invalido: 'Confira o nome do contato (2 a 120 caracteres) e a validade.',
     falha: 'Não foi possível concluir agora. Use Atualizar para tentar de novo.',
     contato: 'Digite o nome do contato, com 2 a 120 caracteres.',
-    linkInseguro: 'O servidor devolveu um link fora do padrão seguro (https). Nada foi exibido; gere outro.',
+    linkInseguro: 'Não foi possível gerar um link seguro. Nada foi exibido; gere outro.',
     copiado: 'Link copiado. Cole na conversa com o cliente.',
     selecionado: 'Não deu para copiar sozinho. O link está selecionado: use Ctrl+C (ou segure e copie no celular).',
     revogarConfirma: 'Revogar este link? O cliente deixa de abrir a proposta por ele.',

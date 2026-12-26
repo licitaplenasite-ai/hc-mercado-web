@@ -198,5 +198,5 @@ test("aviso de coleta: só na primeira coleta; histórico já salvo mostra o sal
   const salvo = texto({ situacao: "parcial", historico_salvo: true });
   assert.doesNotMatch(salvo, /Ainda estamos juntando/);
   assert.match(salvo, /histórico salvo/);
-  assert.match(texto({ erro: "cota" }), /Não conseguimos buscar/);
+  assert.equal(texto({ erro: "cota" }), null, "falha da busca não aparece ao cliente");
 });
