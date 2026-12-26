@@ -134,4 +134,6 @@ test("vigia de cobertura: sem registro explica quando roda; com registro ordena,
   assert.match(q.texto, /Effecti não lida \(HTTP 503\)/);
   assert.doesNotMatch(q.texto, /parado/);
   assert.match(A.quadroCobertura({ em: ha(24 * 41), afazer: [] }, AGORA).texto, /parado/);
+  assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, completo: false } }, AGORA).texto, /lidos só em parte/);
+  assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, reaproveitadoDe: "2026-11-02T09:23:00Z" } }, AGORA).texto, /mantido da rodada de 2026-11-02/);
 });

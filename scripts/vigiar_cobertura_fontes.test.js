@@ -55,13 +55,16 @@ test("hosts do PNCP: conta por host, ignora link vazio ou inválido", () => {
 
 test("lê os links do PNCP página por página, pela chave, sem as linhas das nossas fontes", async () => {
   const pedidos = [];
-  const lotes = [Array.from({ length: 1000 }, (_, i) => ({ chave: `k${String(i).padStart(4, "0")}`, link: "https://a.com.br" })), [{ chave: "z", link: null }]];
+  // Página curta no meio (menos que o limite) não encerra: só a vazia.
+  const lotes = [Array.from({ length: 1000 }, (_, i) => ({ chave: `k${String(i).padStart(4, "0")}`, link: "https://a.com.br" })), [{ chave: "z", link: null }], []];
   const rest = async (url) => { pedidos.push(url); return { json: async () => lotes[pedidos.length - 1] }; };
   const r = await V.lerLinksPncp(rest, 10);
   assert.equal(r.links.length, 1001);
   assert.equal(r.completo, true);
+  assert.equal(pedidos.length, 3);
   assert.match(pedidos[0], /chave=not\.like\.fonte:\*/);
   assert.match(pedidos[1], /chave=gt\.k0999/);
+  assert.match(pedidos[2], /chave=gt\.z/);
   const curto = await V.lerLinksPncp(async () => ({ json: async () => lotes[0] }), 2);
   assert.equal(curto.completo, false);
 });
@@ -118,9 +121,63 @@ test("lista curada: ids únicos, toda bloqueada tem motivo e toda a fazer tem o 
 test("rodada em SIMULAR-like: Effecti fora do ar não derruba, PNCP com erro vira aviso e salva o resultado", async () => {
   let salvo = null;
   const estado = await V.rodar({ agora: Date.parse("2026-12-26T12:00:00Z"), buscar: async () => { throw new Error("rede"); },
-    rest: async () => { throw new Error("HTTP 500"); }, salvar: async (e) => { salvo = e; }, inv: INV });
+    rest: async () => { throw new Error("HTTP 500"); }, salvar: async (e) => { salvo = e; }, lerAnterior: async () => null, inv: INV });
   assert.equal(estado.effecti.ok, false);
   assert.equal(estado.pncp.ok, false);
   assert.ok(salvo.afazer.length > 0);
   assert.equal(salvo.em, "2026-12-26T12:00:00.000Z");
+});
+
+test("PNCP: timeout repete a página com metade do tamanho; segundo timeout ou outro erro sobem", async () => {
+  const pedidos = [];
+  let falhas = 1;
+  const rest = async (url) => {
+    pedidos.push(url);
+    if (falhas-- > 0) throw new Error("Supabase REST -> HTTP 500: canceling statement due to statement timeout (57014)");
+    return { json: async () => (pedidos.length === 2 ? [{ chave: "a", link: "https://x.com.br" }] : []) };
+  };
+  const r = await V.lerLinksPncp(rest, 10);
+  assert.equal(r.links.length, 1);
+  assert.match(pedidos[0], /limit=1000$/);
+  assert.match(pedidos[1], /limit=500$/);
+  assert.match(pedidos[2], /limit=500$/);
+  await assert.rejects(V.lerLinksPncp(async () => { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; }, 10), /timeout/);
+  let chamadas = 0;
+  await assert.rejects(V.lerLinksPncp(async () => { chamadas += 1; throw new Error("HTTP 401"); }, 10), /401/);
+  assert.equal(chamadas, 1);
+});
+
+test("Effecti: robots proíbe ou responde 5xx = não busca a página; 404 segue", async () => {
+  const resposta = (status, texto = "") => ({ ok: status < 300, status, text: async () => texto });
+  const rodarCom = async (robots) => {
+    let effectiPedida = 0;
+    const estado = await V.rodar({ buscar: async (url) => {
+      if (String(url).endsWith("/robots.txt")) return robots;
+      effectiPedida += 1;
+      return resposta(200, '<h2 id="grupo-portais-federais">F</h2><tr><td></td><td>UNESCO</td></tr>');
+    }, rest: null, salvar: null, inv: INV });
+    return { estado, effectiPedida };
+  };
+  const proibido = await rodarCom(resposta(200, "User-agent: *\nDisallow: /portais-aviso-de-licitacao/\n"));
+  assert.equal(proibido.effectiPedida, 0);
+  assert.match(proibido.estado.effecti.erro, /não permite/);
+  const fora = await rodarCom(resposta(503));
+  assert.equal(fora.effectiPedida, 0);
+  assert.match(fora.estado.effecti.erro, /HTTP 503/);
+  const semRobots = await rodarCom(resposta(404));
+  assert.equal(semRobots.effectiPedida, 1);
+  assert.equal(semRobots.estado.effecti.ok, true);
+});
+
+test("PNCP falhou: mantém o bloco e o volume do registro anterior em vez de gravar zerado", async () => {
+  const anterior = { em: "2026-11-02T09:23:00.000Z", pncp: { ok: true, editais: 900, hosts: 1, completo: true, porHost: { "bec.sp.gov.br": 120 } } };
+  const estado = await V.rodar({ buscar: async () => { throw new Error("rede"); }, rest: async () => { throw new Error("HTTP 401"); },
+    salvar: null, lerAnterior: async () => anterior, inv: INV });
+  assert.equal(estado.pncp.editais, 900);
+  assert.equal(estado.pncp.reaproveitadoDe, "2026-11-02T09:23:00.000Z");
+  assert.match(estado.pncp.erroAgora, /401/);
+  assert.equal(estado.afazer.find((i) => i.id === "bec_sp").volume, 120);
+  const semAnterior = await V.rodar({ buscar: async () => { throw new Error("rede"); }, rest: async () => { throw new Error("HTTP 401"); },
+    salvar: null, lerAnterior: async () => null, inv: INV });
+  assert.equal(semAnterior.pncp.ok, false);
 });

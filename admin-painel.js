@@ -156,7 +156,9 @@
     if (!s || !s.em) return { texto: 'Vigia de cobertura: ainda sem registro. Roda no dia 2 de cada mês (ou pelo botão no GitHub).', itens: [], bloqueadas: [], resto: 0 };
     const parado = !((agora - new Date(s.em).getTime()) / 86400000 <= 40);
     const avisos = [s.effecti && s.effecti.ok === false ? `lista da Effecti não lida (${s.effecti.erro || 'erro'})` : '',
-      s.pncp && s.pncp.ok === false ? `links do PNCP não lidos (${s.pncp.erro || 'erro'})` : ''].filter(Boolean);
+      s.pncp && s.pncp.ok === false ? `links do PNCP não lidos (${s.pncp.erro || 'erro'})` : '',
+      s.pncp && s.pncp.reaproveitadoDe ? `links do PNCP falharam nesta rodada; volume mantido da rodada de ${String(s.pncp.reaproveitadoDe).slice(0, 10)}` : '',
+      s.pncp && s.pncp.completo === false ? 'links do PNCP lidos só em parte' : ''].filter(Boolean);
     const avaliar = Array.isArray(s.avaliar) ? s.avaliar.length : 0;
     const municipais = Object.values(s.municipaisPorUf || {}).reduce((t, n) => t + (Number(n) || 0), 0);
     const texto = `Vigia de cobertura ${haQuanto(s.em, agora)}${parado ? ' (parado: devia rodar todo mês, veja "Vigia de cobertura de fontes" no GitHub)' : ''}: `

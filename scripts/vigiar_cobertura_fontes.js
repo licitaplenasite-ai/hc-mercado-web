@@ -24,6 +24,7 @@ const SIMULAR = process.env.SIMULAR === "1";
 const MAX_PAGINAS_PNCP = Number(process.env.MAX_PAGINAS_PNCP || 300);
 const MIN_EDITAIS_HOST = Number(process.env.MIN_EDITAIS_HOST || 3);
 const MAX_HOSTS_NOVOS = Number(process.env.MAX_HOSTS_NOVOS || 30);
+const MAX_HOSTS_GUARDADOS = 500;
 const EFFECTI = "https://www.effecti.com.br/portais-aviso-de-licitacao/";
 const AGENTE = "Mozilla/5.0 (compatible; LicitaPlenaVigia/1.0)";
 const LOG = "[cobertura]";
@@ -173,6 +174,8 @@ function lerEffecti(html) {
 async function buscarEffecti(buscar = globalThis.fetch) {
   const opcoes = () => ({ headers: { "User-Agent": AGENTE }, signal: globalThis.AbortSignal.timeout(30000) });
   const robots = await buscar(new URL("/robots.txt", EFFECTI), opcoes());
+  // Só segue com robots.txt lido (e permitindo) ou inexistente (404); erro do servidor conta como proibido.
+  if (!robots.ok && robots.status !== 404) return { ok: false, erro: `robots.txt HTTP ${robots.status}: página não buscada` };
   if (robots.ok && !robotsPermite(await robots.text(), new URL(EFFECTI).pathname)) return { ok: false, erro: "robots.txt não permite a página" };
   const r = await buscar(EFFECTI, opcoes());
   if (!r.ok) return { ok: false, erro: `HTTP ${r.status}` };
@@ -182,16 +185,28 @@ async function buscarEffecti(buscar = globalThis.fetch) {
 }
 
 // Hosts dos links de origem dos editais do PNCP (sem as linhas "fonte:", que são nossas). Keyset pela chave primária.
+// Para só na página vazia (o PostgREST pode devolver menos que o limite antes do fim). Timeout: repete a página com a
+// metade do tamanho, que fica valendo dali em diante; se falhar de novo, o erro sobe.
+const PAGINA_PNCP = 1000;
+const ehTimeout = (e) => /timeout|timed out|57014|abort/i.test(String(e?.message || e) + String(e?.name || ""));
 async function lerLinksPncp(rest, maxPaginas = MAX_PAGINAS_PNCP) {
   const links = [];
-  let ultima = "", paginas = 0, completo = true;
+  let ultima = "", paginas = 0, completo = true, tamanho = PAGINA_PNCP;
+  const pagina = async (limite) => {
+    const filtro = ultima ? `&chave=gt.${encodeURIComponent(ultima)}` : "";
+    return (await rest(`oportunidades_abertas?select=chave,link:dado->>linkSistemaOrigem&chave=not.like.fonte:*${filtro}&order=chave&limit=${limite}`)).json();
+  };
   for (;;) {
     if (paginas >= maxPaginas) { completo = false; break; }
-    const filtro = ultima ? `&chave=gt.${encodeURIComponent(ultima)}` : "";
-    const lote = await (await rest(`oportunidades_abertas?select=chave,link:dado->>linkSistemaOrigem&chave=not.like.fonte:*${filtro}&order=chave&limit=1000`)).json();
+    let lote;
+    try { lote = await pagina(tamanho); } catch (e) {
+      if (!ehTimeout(e) || tamanho <= 1) throw e;
+      tamanho = Math.ceil(tamanho / 2);
+      lote = await pagina(tamanho);
+    }
     paginas += 1;
+    if (!lote.length) break;
     for (const l of lote) links.push(l.link);
-    if (lote.length < 1000) break;
     ultima = lote[lote.length - 1].chave;
   }
   return { links, completo };
@@ -252,15 +267,26 @@ function priorizar({ inv, effecti, hostsPncp = new Map(), fontes = FONTES }) {
 
 // ---------- rodada ----------
 async function rodar({ agora = Date.now(), buscar = globalThis.fetch, rest = SIMULAR ? null : require("./supabase_dados").restFetch,
-  salvar = SIMULAR ? null : (e) => require("./supabase_dados").salvarBlob("dados_robo", CHAVE, e), inv = lerInventario() } = {}) {
+  salvar = SIMULAR ? null : (e) => require("./supabase_dados").salvarBlob("dados_robo", CHAVE, e),
+  lerAnterior = SIMULAR ? async () => null : () => require("./supabase_dados").buscarBlob("dados_robo", CHAVE), inv = lerInventario() } = {}) {
   const effecti = await buscarEffecti(buscar).catch((e) => ({ ok: false, erro: String(e.message).slice(0, 120) }));
   let pncp = { ok: false, erro: "SIMULAR: sem banco" }, hostsPncp = new Map();
   if (rest) {
     try {
       const { links, completo } = await lerLinksPncp(rest);
       hostsPncp = contarHosts(links);
-      pncp = { ok: true, editais: links.length, comLink: links.filter(Boolean).length, hosts: hostsPncp.size, completo };
-    } catch (e) { pncp = { ok: false, erro: String(e.message).slice(0, 120) }; }
+      // porHost: guardado para a próxima rodada reaproveitar se a leitura do PNCP falhar.
+      const porHost = Object.fromEntries([...hostsPncp].sort((a, b) => b[1] - a[1]).slice(0, MAX_HOSTS_GUARDADOS));
+      pncp = { ok: true, editais: links.length, comLink: links.filter(Boolean).length, hosts: hostsPncp.size, completo, porHost };
+    } catch (e) {
+      const erro = String(e.message).slice(0, 120);
+      // Falhou: mantém o bloco do registro anterior em vez de gravar o volume zerado.
+      const anterior = await Promise.resolve().then(lerAnterior).catch(() => null);
+      if (anterior?.pncp?.porHost) {
+        pncp = { ...anterior.pncp, erroAgora: erro, reaproveitadoDe: anterior.pncp.reaproveitadoDe || anterior.em };
+        hostsPncp = new Map(Object.entries(anterior.pncp.porHost));
+      } else pncp = { ok: false, erro };
+    }
   }
   const r = priorizar({ inv, effecti, hostsPncp });
   const estado = {
