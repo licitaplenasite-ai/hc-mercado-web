@@ -9,41 +9,36 @@
 // demanda futura, dado que nenhuma outra aba do site cobre hoje (o PNCP so mostra a
 // licitacao quando ela ja foi publicada, nao o repasse que a origina).
 //
-// Endpoint: GET /api-de-dados/convenios (aceita uf, dataInicial/dataFinal, direto -
-// nao exige codigoOrgao como o endpoint de licitacoes exigia).
+// Fonte (26/12/2026): ZIP diario do download em lote da CGU (dadosabertos-download.cgu.gov.br, publico, sem chave),
+// o mesmo caminho de scripts/coletar_sancoes_cgu.js. Por que nao a API /convenios: o filtro dataInicial/dataFinal
+// e a "data de referencia" = data de CARGA da base. Em 11/12 o Portal recarregou o cadastro inteiro nessa data
+// (run 52007160492: AC, AL e AM com 100+ paginas num dia so) e em qualquer outro dia a resposta e vazia, por isso
+// o robo deu 0 de 30/09 a 26/12. A API nao filtra por data de publicacao; o CSV traz "DATA PUBLICACAO" e o numero.
+// Fica do ZIP so o convenio publicado nos DIAS_JANELA dias anteriores a data do arquivo.
+// A API (token) so serve para completar o numero de registro antigo (completarNumeros), se o token existir.
 //
 // Uso: node scripts/coletar_convenios.js
-// Variavel de ambiente obrigatoria:
-//   TRANSPARENCIA_TOKEN  -> mesma chave ja usada em coletar_transparencia.js
-// Variaveis opcionais:
-//   RETENCAO_DIAS=730        -> quanto historico manter acumulado (padrao 24 meses)
-//   LIMITE_MINUTOS=13        -> orcamento de tempo total do robo (padrao 13 min)
-//   DIAS_JANELA=45           -> quantos dias para tras varrer em TODA execucao (padrao 45)
+// Variaveis de ambiente:
+//   SUPABASE_SERVICE_ROLE_KEY -> obrigatoria (grava dados_robo / convenios)
+//   TRANSPARENCIA_TOKEN       -> opcional, so para completarNumeros
+//   RETENCAO_DIAS=730         -> quanto historico manter acumulado, pela data de publicacao (padrao 24 meses)
+//   LIMITE_MINUTOS=13         -> orcamento de tempo total do robo (padrao 13 min)
+//   DIAS_JANELA=45            -> convenios publicados ate quantos dias antes da data do arquivo
+//   DIAS_PROCURA_ARQUIVO=30   -> quantos dias para tras procurar o ZIP mais recente (so o ultimo fica no ar)
 
 const TOKEN = process.env.TRANSPARENCIA_TOKEN;
 const RETENCAO_DIAS = parseInt(process.env.RETENCAO_DIAS || "730", 10);
 const LIMITE_MINUTOS = parseFloat(process.env.LIMITE_MINUTOS || "13");
 const LIMITE_MS = LIMITE_MINUTOS * 60 * 1000;
-// A base de convenios do Portal chega com semanas de atraso (em 26/12/2026 o download mais novo era de 11/12).
-// A janela antiga (ultima dataFinal - 3 dias) so olhava dias ainda vazios e deu 0 de 30/09 a 26/12 sem erro.
+// A base chega com semanas de atraso (em 26/12/2026 o ZIP mais novo era de 11/12): a janela conta da data do arquivo.
 const DIAS_JANELA = parseInt(process.env.DIAS_JANELA || "45", 10);
-const PAUSA_MS = 700; // ~85 req/min, abaixo do limite de ~90/min do Portal (token compartilhado)
-const TETO_PAGINAS = 100; // por dia (ou por dia+UF); dia que bate no teto e refeito por UF
-const TAMANHO_PAGINA = 15; // a API devolve 15 por pagina: menos que isso e a ultima
+const DIAS_PROCURA_ARQUIVO = parseInt(process.env.DIAS_PROCURA_ARQUIVO || "30", 10);
 const RETENTAR_NUMERO_DIAS = 7;
-const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
 const BASE_URL = "https://api.portaldatransparencia.gov.br/api-de-dados";
 
 const inicioExecucao = Date.now();
 function tempoRestanteMs() {
   return LIMITE_MS - (Date.now() - inicioExecucao);
-}
-
-function fmtDataBR(d) {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
 }
 
 function paraIso(dataBr) {
@@ -55,21 +50,15 @@ function paraIso(dataBr) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
-function diasUteis(inicio, fim) {
-  let n = 0;
-  for (const d = new Date(inicio); d <= fim; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 !== 0) n += 1;
-  return n;
-}
-
-// Zero calado nunca mais: nenhuma pagina numa janela com mais de 1 dia util, ou nenhuma resposta ok, deixa o job vermelho.
-function deveFalhar({ paginas, diasUteisJanela, respostasOk, respostasFalha }) {
-  if (respostasOk === 0 && respostasFalha > 0) return "todas as respostas da API vieram com erro";
-  if (paginas === 0 && diasUteisJanela > 1) return `0 pagina(s) lida(s) em ${diasUteisJanela} dia(s) util(eis)`;
+// Zero calado nunca mais: sem arquivo, CSV vazio ou nenhum convenio na janela deixa o job vermelho.
+function deveFalhar({ dataArquivo, linhasLidas, naJanela }) {
+  if (!dataArquivo) return `nenhum ZIP de convenios publicado nos ultimos ${DIAS_PROCURA_ARQUIVO} dias`;
+  if (!linhasLidas) return `ZIP de ${dataArquivo} sem nenhuma linha de convenio`;
+  if (!naJanela) return `nenhum convenio publicado nos ${DIAS_JANELA} dias anteriores a ${dataArquivo}`;
   return null;
 }
 
 const NAO_ENCONTRADO = Symbol("nao-encontrado");
-const respostas = { ok: 0, falha: 0 };
 
 // `avisar404`: devolve NAO_ENCONTRADO em vez de null quando o Portal responde 404 (id que sumiu), pra quem precisa distinguir de falha de rede.
 async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
@@ -89,36 +78,33 @@ async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
         continue;
       }
       if (!resp.ok) {
-        if (avisar404 && resp.status === 404) { respostas.ok += 1; return NAO_ENCONTRADO; }
-        respostas.falha += 1;
+        if (avisar404 && resp.status === 404) return NAO_ENCONTRADO;
         // Loga so status e caminho: o token vai no cabecalho e nunca aparece aqui.
         console.error(`[convenios] HTTP ${resp.status} em ${caminho}` + (resp.status === 401 ? " (token TRANSPARENCIA_TOKEN invalido)." : "."));
         return null;
       }
       const texto = await resp.text();
       // /convenios/id responde 200 sem corpo para id que o Portal não detalha: com avisar404, conta como "não encontrado", não falha.
-      if (!texto && avisar404) { respostas.ok += 1; return NAO_ENCONTRADO; }
-      if (!texto) { respostas.falha += 1; console.error(`[convenios] HTTP ${resp.status} sem corpo em ${caminho}.`); return null; }
-      const json = JSON.parse(texto);
-      respostas.ok += 1;
-      return json;
+      if (!texto && avisar404) return NAO_ENCONTRADO;
+      if (!texto) { console.error(`[convenios] HTTP ${resp.status} sem corpo em ${caminho}.`); return null; }
+      return JSON.parse(texto);
     } catch (e) {
       if (i === tentativas - 1) {
-        respostas.falha += 1;
         console.error(`[convenios] Falha em ${caminho}: ${e.name} ${e.message}`.slice(0, 300));
         return null;
       }
       await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
     }
   }
-  respostas.falha += 1;
   console.error(`[convenios] Desisti de ${caminho} apos ${tentativas} tentativas com 429.`);
   return null;
 }
 
 const { buscarBlob, salvarBlob } = require("./supabase_dados");
 
+// Numero do convenio e a chave do Portal e vem no ZIP e na API: o mesmo convenio das duas fontes vira um registro so.
 function chaveConvenio(r) {
+  if (r.numero) return `n:${r.numero}`;
   return r.id || `${r.numeroProcesso}|${r.convenente}|${r.dataPublicacao}`;
 }
 
@@ -154,156 +140,160 @@ async function completarNumeros(registros, pausaMs = 700, agora = Date.now()) {
   return completados;
 }
 
-function paraRegistro(item) {
-  const localidade = item.localidadePessoa || {};
-  const municipioConv = item.municipioConvenente || {};
-  // A API devolve "convenente" e "tipoInstrumento" como OBJETOS (nao strings) -
-  // precisa extrair o campo textual de dentro deles.
-  const tipoInstrumentoDesc = (item.tipoInstrumento && item.tipoInstrumento.descricao) || "";
-  const convenenteNome = (item.convenente && (item.convenente.nome || item.convenente.razaoSocialReceita)) || "";
-  return {
-    id: item.id || null,
-    // Numero SIAFI do convenio: e ele que a pagina publica do Portal usa (/convenios/<numero>); o id da API da 404 la.
-    numero: (item.dimConvenio && item.dimConvenio.numero) || "",
-    numeroProcesso: item.numeroProcesso || "",
-    objeto: (item.dimConvenio && item.dimConvenio.objeto) || tipoInstrumentoDesc || "",
-    situacao: item.situacao || "",
-    tipoInstrumento: tipoInstrumentoDesc,
-    convenente: convenenteNome,
-    orgao: (item.orgao && item.orgao.nome) || "",
-    unidadeGestora: (item.unidadeGestora && item.unidadeGestora.nome) || "",
-    municipio: municipioConv.nomeIBGE || localidade.municipio || "",
-    uf: (municipioConv.uf && municipioConv.uf.sigla) || localidade.uf || "",
-    valor: Number(item.valor || 0),
-    valorLiberado: Number(item.valorLiberado || 0),
-    valorContrapartida: Number(item.valorContrapartida || 0),
-    dataPublicacao: paraIso(item.dataPublicacao),
-    dataInicioVigencia: paraIso(item.dataInicioVigencia),
-    dataFinalVigencia: paraIso(item.dataFinalVigencia),
-    dataUltimaLiberacao: paraIso(item.dataUltimaLiberacao),
-  };
+const { baixarZip, inflarComTeto, lerCsv, valorBr } = require("./coletar_sancoes_cgu");
+const AdmZip = require("adm-zip");
+
+const MAX_BYTES_CSV = 600 * 1024 * 1024; // 20261211_Convenios.csv tem 349 MB
+
+// ZIP traz Convenios.csv e Convenios_OrdensBancarias.csv: so o primeiro interessa.
+function csvConveniosDoZip(buf) {
+  if (buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error("resposta nao e ZIP");
+  const entrada = new AdmZip(buf).getEntries().find((e) => /_Convenios\.csv$/i.test(e.entryName));
+  if (!entrada) throw new Error("ZIP sem *_Convenios.csv (layout da CGU mudou?)");
+  if (entrada.header.size > MAX_BYTES_CSV) throw new Error("CSV grande demais");
+  return inflarComTeto(entrada, MAX_BYTES_CSV);
 }
 
-// Pagina um dia (opcionalmente so uma UF) ate a pagina curta ou o teto.
-// IMPORTANTE: a API /convenios exige "Periodo de no maximo 1 dia" (limite documentado
-// no proprio Swagger). Uma janela maior nao da erro - devolve lista vazia.
-async function varrerDia(diaBr, uf, pausaMs) {
-  const res = { itens: [], paginas: 0, noTeto: false, falhou: false, semTempo: false };
-  for (let pagina = 1; ; pagina++) {
-    if (pagina > TETO_PAGINAS) { res.noTeto = true; break; }
-    if (tempoRestanteMs() < 15000) { res.semTempo = true; break; }
-    if (pausaMs) await new Promise((r) => setTimeout(r, pausaMs));
-    const dados = await fetchApi(`/convenios?dataInicial=${diaBr}&dataFinal=${diaBr}${uf ? `&uf=${uf}` : ""}&pagina=${pagina}`);
-    if (dados === null) { res.falhou = true; break; }
-    if (!Array.isArray(dados)) {
-      console.error(`[convenios] Resposta fora do formato (nao e lista) em ${diaBr}${uf ? ` ${uf}` : ""} pagina ${pagina}: ${JSON.stringify(dados).slice(0, 200)}`);
-      break;
+// O CSV inteiro decodificado de uma vez passa de 300 milhoes de caracteres: le em blocos cortados no fim de linha.
+// shortcut: corta em "\n" fora de aspas assumindo que nenhum campo tem quebra de linha (conferido em 20261211: 0 de 625.724
+// linhas); campo com quebra vira linha invalida e aparece no log.
+function* blocosDeLinhas(buf, tamanho = 8 * 1024 * 1024) {
+  for (let i = 0; i < buf.length;) {
+    let fim = Math.min(i + tamanho, buf.length);
+    if (fim < buf.length) { const nl = buf.indexOf(0x0a, fim); fim = nl < 0 ? buf.length : nl + 1; }
+    yield buf.subarray(i, fim);
+    i = fim;
+  }
+}
+
+// Bytes do CSV (Windows-1252) -> convenios publicados de `desdeIso` em diante, no formato do blob.
+function lerConvenios(bytes, desdeIso) {
+  const decoder = new TextDecoder("windows-1252");
+  let col = null, total = 0, invalidas = 0;
+  const registros = [];
+  for (const bloco of blocosDeLinhas(bytes)) {
+    const linhas = lerCsv(decoder.decode(bloco));
+    if (!col) {
+      const cab = linhas.shift();
+      const idx = (nome) => { const i = cab.indexOf(nome); if (i < 0) throw new Error(`coluna "${nome}" ausente (layout da CGU mudou?)`); return i; };
+      col = {
+        n: cab.length, numero: idx("NÚMERO CONVÊNIO"), uf: idx("UF"), municipio: idx("NOME MUNICÍPIO"), situacao: idx("SITUAÇÃO CONVÊNIO"),
+        processo: idx("NÚMERO PROCESSO DO CONVÊNIO"), objeto: idx("OBJETO DO CONVÊNIO"), orgao: idx("NOME ÓRGÃO CONCEDENTE"),
+        ug: idx("NOME UG CONCEDENTE"), convenente: idx("NOME CONVENENTE"), tipo: idx("TIPO INSTRUMENTO"), valor: idx("VALOR CONVÊNIO"),
+        liberado: idx("VALOR LIBERADO"), publicacao: idx("DATA PUBLICAÇÃO"), inicio: idx("DATA INÍCIO VIGÊNCIA"),
+        fimVig: idx("DATA FINAL VIGÊNCIA"), contrapartida: idx("VALOR CONTRAPARTIDA"), ultimaLib: idx("DATA ÚLTIMA LIBERAÇÃO"),
+      };
     }
-    if (dados.length === 0) break;
-    res.paginas += 1;
-    for (const item of dados) res.itens.push(paraRegistro(item));
-    if (dados.length < TAMANHO_PAGINA) break;
+    for (const l of linhas) {
+      if (l.length !== col.n) { invalidas += 1; continue; }
+      total += 1;
+      const dataPublicacao = paraIso(l[col.publicacao]);
+      if (!dataPublicacao || dataPublicacao < desdeIso) continue;
+      const t = (i) => (l[i] || "").trim();
+      registros.push({
+        id: null,
+        numero: t(col.numero),
+        numeroProcesso: t(col.processo),
+        objeto: t(col.objeto),
+        situacao: t(col.situacao),
+        tipoInstrumento: t(col.tipo),
+        convenente: t(col.convenente),
+        orgao: t(col.orgao),
+        unidadeGestora: t(col.ug),
+        municipio: t(col.municipio),
+        uf: t(col.uf),
+        valor: valorBr(l[col.valor]) || 0,
+        valorLiberado: valorBr(l[col.liberado]) || 0,
+        valorContrapartida: valorBr(l[col.contrapartida]) || 0,
+        dataPublicacao,
+        dataInicioVigencia: paraIso(l[col.inicio]),
+        dataFinalVigencia: paraIso(l[col.fimVig]),
+        dataUltimaLiberacao: paraIso(l[col.ultimaLib]),
+      });
+    }
   }
-  return res;
+  return { registros, total, invalidas };
 }
 
-// Dia que bate no teto (o Portal joga a carga inteira na mesma data de referencia) e refeito UF por UF, cada uma com seu teto.
-async function coletarDia(diaBr, pausaMs = PAUSA_MS) {
-  const geral = await varrerDia(diaBr, null, pausaMs);
-  if (!geral.noTeto) return { ...geral, ufsNoTeto: [] };
-  console.warn(`[convenios] ${diaBr} bateu no teto de ${TETO_PAGINAS} paginas; refazendo por UF.`);
-  const res = { itens: geral.itens, paginas: geral.paginas, noTeto: true, falhou: false, semTempo: false, ufsNoTeto: [] };
-  for (const uf of UFS) {
-    const r = await varrerDia(diaBr, uf, pausaMs);
-    res.itens.push(...r.itens);
-    res.paginas += r.paginas;
-    if (r.noTeto) { res.ufsNoTeto.push(uf); console.warn(`[convenios] ${diaBr} ${uf} tambem bateu no teto de ${TETO_PAGINAS} paginas.`); }
-    if (r.falhou) res.falhou = true;
-    if (r.semTempo) { res.semTempo = true; break; }
-  }
-  return res;
-}
-
-// De hoje para tras: o mais recente primeiro. Falha (null) pula so aquele dia; sem tempo, para a janela.
-async function varrerJanela(hoje, dias, pausaMs = PAUSA_MS) {
-  const out = { novos: [], paginas: 0, diasVarridos: 0, parcial: false, diasNoTeto: [], diasComFalha: [] };
-  for (let i = 0; i <= dias; i++) {
-    const cursor = new Date(hoje);
-    cursor.setDate(cursor.getDate() - i);
-    const diaBr = fmtDataBR(cursor);
-    const r = await coletarDia(diaBr, pausaMs);
-    out.novos.push(...r.itens);
-    out.paginas += r.paginas;
-    if (r.paginas) console.log(`[convenios] ${diaBr}: ${r.paginas} pagina(s), ${r.itens.length} registro(s).`);
-    if (r.noTeto) out.diasNoTeto.push(r.ufsNoTeto.length ? `${diaBr} (UFs no teto: ${r.ufsNoTeto.join(",")})` : diaBr);
-    if (r.falhou) { out.parcial = true; out.diasComFalha.push(diaBr); }
-    if (r.semTempo) { out.parcial = true; break; }
-    out.diasVarridos += 1;
-  }
-  if (out.diasNoTeto.length) console.warn(`[convenios] Dias que bateram no teto: ${out.diasNoTeto.join("; ")}.`);
-  if (out.diasComFalha.length) console.warn(`[convenios] Dias pulados por falha da API: ${out.diasComFalha.join(", ")}.`);
-  return out;
-}
-
-// Varre /convenios pra TODO o Brasil (sem restringir UF) dentro da janela de datas,
-// pra caber no proposito nacional do site (nao so Manaus/AM).
-async function coletarConvenios() {
-  const existentes = await buscarBlob("dados_robo", "convenios");
-  const hoje = new Date();
-
-  const inicio = new Date(hoje.getTime() - DIAS_JANELA * 24 * 60 * 60 * 1000);
-  const dataInicial = fmtDataBR(inicio);
-  const dataFinal = fmtDataBR(hoje);
-
-  const { novos, paginas: paginasVarridas, diasVarridos, parcial } = await varrerJanela(hoje, DIAS_JANELA);
-
+// Funde com o que ja havia e poda pela DATA DE PUBLICACAO (nunca pela de referencia/carga).
+// Sem data de publicacao valida nao da pra provar que esta na retencao: sai (eram os registros da carga de 11/12 via API).
+function fundirEPodar(existentes, novos, hoje, retencaoDias = RETENCAO_DIAS) {
   const mapa = new Map();
-  if (existentes && Array.isArray(existentes.registros)) {
-    for (const r of existentes.registros) mapa.set(chaveConvenio(r), r);
+  for (const r of existentes || []) mapa.set(chaveConvenio(r), r);
+  for (const r of novos) {
+    const antigo = mapa.get(chaveConvenio(r));
+    mapa.set(chaveConvenio(r), { ...antigo, ...r, id: r.id || antigo?.id || null }); // ZIP nao tem o id da API: preserva
   }
-  for (const r of novos) mapa.set(chaveConvenio(r), r);
+  const limite = new Date(hoje.getTime() - retencaoDias * 864e5).toISOString().slice(0, 10);
+  const registros = [];
+  let podados = 0;
+  for (const r of mapa.values()) {
+    const d = paraIso(r.dataPublicacao);
+    if (d && d >= limite) registros.push(r); else podados += 1;
+  }
+  return { registros, podados };
+}
 
-  const limiteRetencao = new Date(hoje.getTime() - RETENCAO_DIAS * 24 * 60 * 60 * 1000);
-  const registros = Array.from(mapa.values()).filter((r) => {
-    if (!r.dataPublicacao) return true;
-    const d = new Date(r.dataPublicacao);
-    return isNaN(d) || d >= limiteRetencao;
-  });
+const isoDe = (aaaammdd) => `${aaaammdd.slice(0, 4)}-${aaaammdd.slice(4, 6)}-${aaaammdd.slice(6)}`;
 
-  const completados = await completarNumeros(registros);
-  console.log(`[convenios] Numero do convenio completado em ${completados} registro(s) antigo(s).`);
+// Procura do dia de hoje (Brasilia) para tras o ZIP mais recente; so ele fica no ar (os outros dao 403).
+async function baixarUltimoZip(hoje, dias = DIAS_PROCURA_ARQUIVO, opcoes = {}) {
+  for (let i = 0; i < dias; i++) {
+    const dia = new Date(hoje.getTime() - 3 * 36e5 - i * 864e5).toISOString().slice(0, 10).replaceAll("-", "");
+    const zip = await baixarZip("Convenios", dia, opcoes);
+    if (zip) return { dia, zip };
+  }
+  return { dia: null, zip: null };
+}
+
+async function coletarConvenios(hoje = new Date()) {
+  const existentes = await buscarBlob("dados_robo", "convenios");
+  const anteriores = existentes && Array.isArray(existentes.registros) ? existentes.registros : [];
+
+  const { dia, zip } = await baixarUltimoZip(hoje);
+  let novos = [], total = 0, invalidas = 0, desde = null;
+  if (zip) {
+    desde = new Date(Date.parse(isoDe(dia)) - DIAS_JANELA * 864e5).toISOString().slice(0, 10);
+    ({ registros: novos, total, invalidas } = lerConvenios(csvConveniosDoZip(zip), desde));
+    console.log(`[convenios] ZIP ${dia}: ${total} linha(s) no cadastro, ${novos.length} publicada(s) desde ${desde}, ${invalidas} invalida(s).`);
+    if (invalidas) console.warn(`[convenios] ${invalidas} linha(s) invalida(s) no CSV (campo com quebra de linha ou layout mudou).`);
+  }
+
+  const { registros, podados } = fundirEPodar(anteriores, novos, hoje);
+  if (TOKEN) {
+    const completados = await completarNumeros(registros);
+    console.log(`[convenios] Numero do convenio completado em ${completados} registro(s) antigo(s).`);
+  }
 
   console.log(
-    `[convenios] Concluido: ${novos.length} vistos nesta execucao (${diasVarridos} dia(s), ${paginasVarridas} pagina(s), parcial=${parcial}). ` +
-    `Total acumulado apos fundir/podar (retencao ${RETENCAO_DIAS}d): ${registros.length} registros.`
+    `[convenios] Concluido: ${novos.length} na janela do ZIP ${dia || "(nenhum)"}. ` +
+    `Total apos fundir/podar (retencao ${RETENCAO_DIAS}d pela data de publicacao): ${registros.length} registros, ${podados} podado(s).`
   );
 
-  const motivoFalha = deveFalhar({ paginas: paginasVarridas, diasUteisJanela: diasUteis(inicio, hoje), respostasOk: respostas.ok, respostasFalha: respostas.falha });
+  const motivoFalha = deveFalhar({ dataArquivo: dia, linhasLidas: total, naJanela: novos.length });
   return { motivoFalha, blob: {
     atualizadoEm: new Date().toISOString(),
-    dataInicial,
-    dataFinal,
+    // Mesmo formato DD/MM/AAAA de antes: dataInicial/dataFinal = janela de publicacao coberta pelo ZIP.
+    dataInicial: desde ? desde.split("-").reverse().join("/") : existentes?.dataInicial || null,
+    dataFinal: dia ? isoDe(dia).split("-").reverse().join("/") : existentes?.dataFinal || null,
+    dataArquivo: dia || existentes?.dataArquivo || null,
     retencaoDias: RETENCAO_DIAS,
-    parcial,
+    parcial: !zip,
     totalRegistros: registros.length,
     registros,
   } };
 }
 
 async function main() {
-  if (!TOKEN) {
-    console.error("ERRO FATAL: variavel TRANSPARENCIA_TOKEN nao configurada.");
-    process.exit(1);
-  }
-
-  console.log(`Iniciando coleta de convenios/repasses. Retencao: ${RETENCAO_DIAS} dias. Orcamento: ${LIMITE_MINUTOS} min.`);
+  if (!TOKEN) console.warn("[convenios] TRANSPARENCIA_TOKEN ausente: coleta segue pelo ZIP, sem completar numeros antigos.");
+  console.log(`Iniciando coleta de convenios/repasses. Janela: ${DIAS_JANELA} dias. Retencao: ${RETENCAO_DIAS} dias.`);
 
   const { blob, motivoFalha } = await coletarConvenios();
-  // Grava mesmo com falha: o blob ja vem fundido com os registros anteriores, nada se perde.
+  // Grava mesmo com falha: o blob ja vem fundido com os registros anteriores.
   await salvarBlob("dados_robo", "convenios", blob);
   console.log("Gravado no Supabase (dados_robo / convenios).");
   if (motivoFalha) {
-    console.error(`ERRO: coleta de convenios sem dado novo - ${motivoFalha}. Respostas ok=${respostas.ok}, com erro=${respostas.falha}.`);
+    console.error(`ERRO: coleta de convenios sem dado novo - ${motivoFalha}.`);
     process.exit(1);
   }
   console.log("Coleta finalizada com sucesso.");
@@ -316,4 +306,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { completarNumeros, deveFalhar, diasUteis, paraIso, coletarDia, varrerJanela };
+module.exports = { completarNumeros, deveFalhar, paraIso, lerConvenios, csvConveniosDoZip, blocosDeLinhas, fundirEPodar, baixarUltimoZip, chaveConvenio };
