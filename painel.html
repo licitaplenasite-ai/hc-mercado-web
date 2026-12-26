@@ -8495,7 +8495,7 @@
       }
       metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}; buscando editais novos`);
     } else {
-      alvo.innerHTML = '<div class="carregando">Carregando a primeira edição do boletim...</div>';
+      alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando a primeira edição do boletim...</div>';
       document.getElementById("bol-calendario").innerHTML = "";
       // Sem uma edição anterior, começa a visão limpa. Depois disso, refreshes passam
       // a reutilizar a edição cacheada e deixam de mostrar a tela em branco.
@@ -8642,7 +8642,7 @@
     // Na hora da troca: para a carga da empresa anterior e tira a lista dela da tela, antes de ler o filtro novo.
     cancelarCargaBoletim();
     if (!window.__bolEdicaoAberta) {
-      document.getElementById("bol-resultado").innerHTML = '<div class="carregando">Carregando o boletim desta empresa...</div>';
+      document.getElementById("bol-resultado").innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando o boletim desta empresa...</div>';
       document.getElementById("bol-calendario").innerHTML = "";
       bolResultadosCompletos = [];
     }
@@ -9263,7 +9263,7 @@
     } else {
       definirNotaResultadoOportunidades(alvo, "");
       btn.disabled = true;
-      alvo.innerHTML = '<div class="carregando">Buscando licitações no PNCP...</div>';
+      alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Buscando licitações no PNCP...</div>';
     }
 
     try {
@@ -9793,7 +9793,7 @@
         linhas: (pca.linhas || []).map((l) => [l.descricao || l.objeto, l.orgao_nome || l.unidade_nome, l.uf, mkData(l.data_ref), l.quantidade || "", l.valor_total || "", l.catmat || "", l.link]),
         html: () => {
           const nota = '<p class="dica-clique">O que os órgãos planejam comprar nos próximos 12 meses, segundo o Plano de Contratações Anual (PCA) que cada órgão publica no Portal Nacional de Contratações Públicas. A lista é atualizada todo dia.</p>';
-          if (pca.estado === "carregando") return `${nota}<div class="carregando">Buscando o que os órgãos planejam comprar...</div>`;
+          if (pca.estado === "carregando") return `${nota}<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Buscando o que os órgãos planejam comprar...</div>`;
           if (pca.estado === "erro") return `${nota}<div class="aviso">${escapeHtml(pca.erro || "Não foi possível consultar a contratação futura agora. Tente de novo em instantes.")}</div>`;
           if (!pca.linhas.length) return `${nota}<p class="dica-clique">Nenhum item planejado com esse termo${normalizarUfs(a.ufs || a.uf).length ? ` em ${escapeHtml(textoUfs(a.ufs || a.uf))}` : ""} nos próximos 12 meses.</p>`;
           return `${nota}${pca.aviso ? `<div class="aviso">${escapeHtml(pca.aviso)}</div>` : ""}${mkTabela(["Item planejado", "Órgão", "UF", "Data prevista", "Qtd.", "Valor estimado", "Fonte"],
@@ -9944,7 +9944,7 @@
     salvarFiltroDiagnostico(termo, ufs, dias);
     const seq = ++mkBuscaSeq;
     btn.disabled = true;
-    if (!silencioso) alvo.innerHTML = '<div class="carregando">Pesquisando contratos e preços pagos pelos órgãos...</div>';
+    if (!silencioso) alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Pesquisando contratos e preços pagos pelos órgãos...</div>';
     try {
       // "refrigerador e computador" são dois produtos (08/12): vírgula, ponto e vírgula ou " e " separam. Antes a frase
       // inteira ia para a busca e não achava quase nada.
@@ -9990,7 +9990,7 @@
       const atual = silencioso ? novo : (mkAtual = novo);
       // Nada guardado: em vez de "Nenhuma compra" provisório, segue o carregando até o ao vivo responder.
       if (silencioso) { /* nada muda na tela até o fim */ } else if (atual.vendas.length) renderPesquisaMercado(alvo, atual);
-      else alvo.innerHTML = '<div class="carregando">Nada guardado ainda para este produto; buscando ao vivo no Compras.gov...</div>';
+      else alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Nada guardado ainda para este produto; buscando ao vivo no Compras.gov...</div>';
       mkCarregarContratacaoFutura(atual);
       const aoVivo = await aoVivoPromessa;
       // Mesmo objeto (aba, filtro e o PCA que já chegou continuam): só entram as vendas e os avisos com o ao vivo.
@@ -10086,7 +10086,7 @@
     // Nome (não é um CNPJ de 14 dígitos): lista as empresas com resultado no PNCP para escolher.
     if (cnpj.length !== 14 && termo.replace(/\d/g, "").trim().length >= 3 && window.LicitaAnaliseCnpj) {
       btn.disabled = true;
-      alvo.innerHTML = '<div class="carregando">Procurando empresas com esse nome...</div>';
+      alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Procurando empresas com esse nome...</div>';
       const r = await requisitarAnaliseCnpj({ acao: "buscar", q: termo }).catch((e) => ({ erro: String(e.message || e) }));
       btn.disabled = false;
       if (r.erro) { alvo.innerHTML = `<div class="aviso">${escapeHtml(r.erro)}</div>`; return; }
@@ -10107,7 +10107,7 @@
     btn.disabled = true;
     alvo.innerHTML = salvo
       ? `<div id="emp-analise-cnpj" inert>${salvo.dado}</div>`
-      : '<div id="emp-analise-cnpj"><div class="carregando">Consultando os dados da empresa...</div></div>';
+      : '<div id="emp-analise-cnpj"><div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Consultando os dados da empresa...</div></div>';
     // Com a análise guardada na tela, a nova é montada fora dela e entra no lugar quando termina.
     const destino = salvo ? Object.assign(document.createElement("div"), { id: "emp-analise-cnpj" }) : document.getElementById("emp-analise-cnpj");
     // Ficha da BrasilAPI: só cabeçalho provisório enquanto o cadastro guardado (/api/analise-cnpj) não chega.
@@ -10166,11 +10166,13 @@
   function linkConvenio(r) {
     if (!r) return null;
     const numero = String(r.numero || "").trim();
-    if (numero) return `https://portaldatransparencia.gov.br/convenios/${encodeURIComponent(numero)}`;
-    const processo = String(r.numeroProcesso || "").trim();
+    // Nº com barra (transferência legal, ex.: "TL.1623/2026"): o servidor do Portal recusa %2F no caminho (HTTP 400).
+    if (numero && !numero.includes("/")) return `https://portaldatransparencia.gov.br/convenios/${encodeURIComponent(numero)}`;
+    // O CSV da CGU traz o processo com pontuação ("59052.040950/2026-51"); o filtro do Portal acha pelos dígitos.
+    const processo = String(r.numeroProcesso || "").replace(/[\s./-]/g, "");
     if (!processo) return null;
     const uf = siglaUf(r.uf);
-    return `https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=${encodeURIComponent(processo)}${uf.length === 2 ? `&uf=${uf}` : ""}`;
+    return `https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=${encodeURIComponent(processo)}${uf.length === 2 ? `&uf=${encodeURIComponent(uf)}` : ""}`;
   }
 
   function formatarDataIso(s) {
@@ -10311,7 +10313,7 @@
       const { atualizadoEm, dataInicial, dataFinal } = cacheConvenios;
       return { atualizadoEm, dataInicial, dataFinal, registros: recortarConvenios(cacheConvenios, ufs, municipioFiltro, palavras) };
     };
-    if (cacheConvenios === null && !E?.lerDados(nome)) document.getElementById("cv-resultado").innerHTML = '<div class="carregando">Carregando convênios...</div>';
+    if (cacheConvenios === null && !E?.lerDados(nome)) document.getElementById("cv-resultado").innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando convênios...</div>';
     let dados;
     if (E) dados = await E.mostrarEAtualizar(nome, buscar, mostrar, { validadeMs: E.VELHO_MS }).catch(() => undefined);
     else { dados = await buscar().catch(() => undefined); if (dados) mostrar(dados); }
@@ -10392,7 +10394,7 @@
       return;
     }
     salvarFiltroRaioX(document.getElementById("fn-cnpj").value);
-    alvo.innerHTML = '<div class="carregando">Consultando pagamentos no Portal da Transparência...</div>';
+    alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Consultando pagamentos no Portal da Transparência...</div>';
     try {
       const token = await obterTokenSessao();
       const resp = await fetch(`/api/despesas-fornecedor?cnpj=${cnpj}`, {
