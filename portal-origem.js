@@ -138,8 +138,12 @@
   // Link vem do órgão (cadastro livre no PNCP) e vira href: só http(s) com host válido.
   function linkDisputa(url) {
     if (typeof url !== "string" || !url.trim() || url.length > 2000) return null;
+    let texto = url.trim();
+    // Auditoria 26/12 (L1): 6,6% dos links do PNCP vêm sem esquema ("app2.licitardigital.com.br/pesquisa/22994") e o botão
+    // sumia; o boletim em Python já prefixa (link_origem_valido). Só quando o começo é um domínio: "javascript:" não passa.
+    if (!/^https?:\/\//i.test(texto) && /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}([/?#]|$)/i.test(texto)) texto = `https://${texto}`;
     try {
-      const u = new URL(url.trim());
+      const u = new URL(texto);
       return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.href : null;
     } catch {
       return null;
@@ -152,9 +156,26 @@
     return { nome: nomePortal(r.usuarioNome || r.plataforma || r.sistema), link: linkDisputa(r.linkSistemaOrigem) };
   }
 
+  // Auditoria 26/12 (L2): ~45% dos editais do PNCP vêm sem linkSistemaOrigem, com " "/"#" ou só a página inicial do
+  // portal (o CE manda "http://comprasgovernamentais.gov.br/"). Mesmo caminho de destinoDisputa: link do processo >
+  // pesquisa do portal com o número > página inicial com a nota de onde procurar > página do edital no PNCP. Nunca botão morto.
+  function destinoPncp(r) {
+    const nome = nomePortal(r.usuarioNome || r.plataforma || r.sistema);
+    const origem = linkDisputa(r.linkSistemaOrigem);
+    const inicial = origem && /^https?:\/\/[^/?#]+\/?$/i.test(origem);
+    if (origem && !inicial) return { nome, url: origem, nota: null };
+    // Portal conhecido: a home/pesquisa cadastrada aqui vale mais que a home genérica (ou antiga) que o órgão mandou.
+    const conhecido = PORTAIS_INFO[nome] ? nome : null;
+    const d = destinoDisputa({ ...r, portal: conhecido, link_disputa: conhecido ? null : origem, urlDisputa: null,
+      linkSistemaOrigem: null, link: null, vinculoRegra: null, fonteId: null });
+    if (d.url) return { nome, url: d.url, nota: d.nota };
+    const pncp = linkPncpDe(r.numeroControlePNCP);
+    return { nome, url: pncp, nota: pncp ? "O órgão não informou o link do processo: veja os dados da disputa no PNCP." : null };
+  }
+
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   // Selo + link prontos para os cartões; vazio quando o registro não tem nenhum dos dois.
-  // Fora do PNCP (r.fonte), o link segue destinoDisputa e a nota diz onde procurar quando o link não é do processo.
+  // Fora do PNCP (r.fonte) o link segue destinoDisputa; no PNCP, destinoPncp. A nota diz onde procurar quando o link não é do processo.
   function htmlPortal(r) {
     // Aviso de diário (scripts/fontes/disputa.js#aplicarDisputa, regra do dono de 03/12/2026): presencial sem portal
     // mostra o selo "Presencial" com endereço/e-mail; eletrônico sem portal no aviso abre o texto completo do diário
@@ -168,7 +189,7 @@
       const link = !texto && linkDisputa(r.link) ? `<a class="portal-link" href="${esc(linkDisputa(r.link))}" target="_blank" rel="noopener noreferrer">Ver aviso completo</a>` : "";
       return `<div class="portal-origem"><span class="portal-selo">Eletrônico — portal não informado no aviso</span>${texto}${link}</div>`;
     }
-    const destino = r && r.fonte ? destinoDisputa(r) : null;
+    const destino = !r || typeof r !== "object" ? null : r.fonte ? destinoDisputa(r) : destinoPncp(r);
     const { nome, link } = destino ? { nome: destino.nome, link: destino.url } : portalDe(r);
     if (!nome && !link) return "";
     const selo = nome ? `<span class="portal-selo">Portal: ${esc(nome)}</span>` : "";

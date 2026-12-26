@@ -7,7 +7,7 @@
 //   POST https://compras.sestsenat.org.br/Portal/WebService/Servicos.asmx/PesquisarProcessos
 //        { dtoProcesso: { tmpTipoMuralProcesso: 0 (mural), tmpTipoMuralVisao: 999 (em andamento), nCdModulo: 0 (todos), ... } }
 //   -> { d: [processo] } com número, edital, unidade (sNmEmpresa), modalidade, objeto, início e fim ("/Date(ms)/").
-//   É o mesmo pedido que a página "Mural" faz. O processo abre no mural por cookie (não há URL própria por processo).
+//   É o mesmo pedido que a página "Mural" faz. O processo abre no mural pelo endereço (linkDoProcesso, abaixo).
 const { textoDoHtml } = require("./html_texto");
 
 const BASE = "https://compras.sestsenat.org.br";
@@ -37,6 +37,14 @@ function localDaUnidade(nome) {
   return m ? { uf: m[2], municipio: m[1].trim() } : { uf: "DF", municipio: "Brasília" };
 }
 
+// Auditoria 26/12 (L3): o mural abre o processo direto com ?nCdModulo=X&nCdProcesso=Y, o mesmo endereço que o portal
+// monta ao clicar na linha (trListaMuralProcesso_Click); conferido no navegador em 26/12/2026 na Itaipu e na FIEMG.
+// Antes o botão levava só ao mural e o cliente tinha de procurar. Sem os dois códigos, fica o mural.
+function linkDoProcesso(mural, p) {
+  const modulo = Number(p && p.nCdModulo), processo = Number(p && p.nCdProcesso);
+  return modulo > 0 && processo > 0 ? `${mural}?nCdModulo=${modulo}&nCdProcesso=${processo}` : mural;
+}
+
 function itemDoProcesso(p) {
   const local = localDaUnidade(p.sNmEmpresa);
   // "008/2026", "PG 068/2026", "PE 005/2026".
@@ -55,7 +63,7 @@ function itemDoProcesso(p) {
     publicacao: dataDotNet(p.tDtInicial),
     encerramento: dataDotNet(p.tDtFinal),
     orgao: { nome: textoDoHtml(p.sNmEmpresa), cnpj: null, uf: local.uf, municipio: local.municipio },
-    linkOficial: FONTE.paginaOficial,
+    linkOficial: linkDoProcesso(FONTE.paginaOficial, p),
     versao: `${p.nCdSituacao}|${p.tDtFinal}|${p.bFlRetificado}|${p.nCdAnexo}`,
   };
 }
@@ -73,4 +81,4 @@ async function listar({ cliente, desdeIso }) {
 const detalhe = async (item) => item;
 const anexos = () => [];
 
-module.exports = { FONTE, ORGAO, listar, detalhe, anexos, dataDotNet, localDaUnidade, itemDoProcesso };
+module.exports = { FONTE, ORGAO, listar, detalhe, anexos, dataDotNet, localDaUnidade, itemDoProcesso, linkDoProcesso };

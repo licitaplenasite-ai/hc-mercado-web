@@ -66,6 +66,9 @@ test("Paradigma WBC (FIRJAN): CNPJ da unidade, situação fechada e janela de pu
   const ss = itens.find((i) => i.idExterno === "SS 04102/2026");
   assert.deepEqual([ss.numero, ss.ano], ["4102", 2026]);
   assert.equal(itens.find((i) => i.idExterno === "SS 04055/2026").aberto, false, "suspenso não recebe proposta");
+  // L3 (26/12): o botão abre o processo no mural, não a lista inteira; sem os códigos, o mural.
+  assert.match(re.linkOficial, /^https:\/\/portaldecompras\.firjan\.com\.br\/Portal\/Mural\.aspx\?nCdModulo=\d+&nCdProcesso=\d+$/);
+  assert.equal(wbc.itemDoProcesso({ sDsObjeto: "x" }, wbc.PORTAIS[1]).linkOficial, "https://portaldecompras.firjan.com.br/Portal/Mural.aspx");
   const linha = paraLinha(wbc.firjan.FONTE, re);
   assert.deepEqual([linha.chave, linha.uf, linha.dado.cnpjOrgao], ["fonte:firjan:RE006272026", "RJ", "03848688006355"]);
 });

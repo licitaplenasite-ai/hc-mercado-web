@@ -65,6 +65,8 @@ test("Itaipu: só 'Em andamento' com prazo futuro abre; processo em espanhol (ma
   const af = itens.find((i) => i.idExterno === "AF 1380A-26");
   assert.deepEqual([af.publicacao, af.encerramento, af.orgao.cnpj, af.orgao.uf], ["2026-11-30T12:00:00", "2026-12-04T10:00:00", "00395988000135", "PR"]);
   assert.equal(itens.find((i) => i.idExterno === "NF 1322-26").aberto, false, "em andamento, mas com prazo vencido");
+  // L3 (26/12): o botão abre o processo no mural, não a lista inteira.
+  assert.match(af.linkOficial, /^https:\/\/compras\.itaipu\.gov\.br\/portal\/Mural\.aspx\?nCdModulo=\d+&nCdProcesso=\d+$/);
   assert.equal(itens.find((i) => i.idExterno === "EF 0482-26").aberto, false, "em homologação parcial");
 });
 

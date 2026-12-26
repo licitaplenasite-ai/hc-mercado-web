@@ -150,6 +150,18 @@ test("feriados nacionais: Natal de sexta vai para a segunda 28/12 e 1º/01/2027 
   assert.match(calendario.html, /data-dia="2026-12-28"[^>]*aria-label="28\/12\/2026: 4 oportunidade\(s\)"/);
 });
 
+// Auditoria 26/12 (E1): o e-mail de quarta avisou o publicado na terça à noite; o link da edição de quarta precisa mostrá-lo.
+test("edital recuperado na edição seguinte aparece no dia da edição que o avisou", () => {
+  const AGORA = Date.parse("2026-12-16T12:00:00-03:00");
+  const ed = (id, publicacao) => ({ id, numeroControlePNCP: id, publicacao, encerramento: "2027-01-30T10:00:00" });
+  const { contexto } = criarCalendario([ed("noite", "2026-12-15T21:40:00"), ed("tarde", "2026-12-15T10:00:00"), ed("jornal", "2026-12-15T11:00:00")], { agora: AGORA });
+  vm.runInContext(`window.__bolEdicoesLista = [{ edicao: "2026-12-15", numeros: ["tarde"] }, { edicao: "2026-12-16", numeros: ["noite"] },
+    { edicao: "2026-12-16", filtro_id: "jornal:j1", numeros: ["jornal", "tarde"] }];`, contexto);
+  const daVisao = (dia) => [...vm.runInContext(`bolListaDaVisao(resultados, "${dia}").map((r) => r.id)`, contexto)].sort();
+  assert.deepEqual(daVisao("2026-12-16"), ["noite"]);
+  assert.deepEqual(daVisao("2026-12-15"), ["jornal", "tarde"], "jornal não move o edital de dia");
+});
+
 test("datas sem horário mantêm o dia de publicação no fuso de Manaus", () => {
   const anterior = process.env.TZ;
   process.env.TZ = "America/Manaus";

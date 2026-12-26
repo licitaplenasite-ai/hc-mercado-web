@@ -7,11 +7,11 @@
 //   POST https://compras.itaipu.gov.br/Portal/WebService/Servicos.asmx/PesquisarProcessos
 //        { dtoProcesso: { tmpTipoMuralProcesso: 0, tmpTipoMuralVisao: 999 (em andamento), ... } }
 //   -> { d: [processo] } (~220, inclusive "Em homologação parcial"). Mesmo pedido da página "Mural".
-//   O processo abre no mural (não há URL própria por processo).
+//   O processo abre no mural pelo endereço ?nCdModulo=X&nCdProcesso=Y (sest_senat.js#linkDoProcesso).
 // shortcut: a margem paraguaia publica no mesmo mural, em espanhol; esses processos saem pelo objeto em espanhol
 // (ESPANHOL abaixo). Se aparecer campo que diga a margem, trocar o filtro.
 const { textoDoHtml, agoraBrasilia } = require("./html_texto");
-const { dataDotNet } = require("./sest_senat");
+const { dataDotNet, linkDoProcesso } = require("./sest_senat");
 
 const BASE = "https://compras.itaipu.gov.br";
 const FONTE = { id: "itaipu", nome: "Itaipu Binacional — Portal de Compras Eletrônicas", portal: "Compras Itaipu (Paradigma)", paginaOficial: `${BASE}/portal/Mural.aspx` };
@@ -43,7 +43,7 @@ function itemDoProcesso(p, agoraIso) {
     publicacao: dataDotNet(p.tDtInicial),
     encerramento,
     orgao: ORGAO,
-    linkOficial: FONTE.paginaOficial,
+    linkOficial: linkDoProcesso(FONTE.paginaOficial, p),
     versao: `${p.nCdSituacao}|${p.tDtFinal}|${p.bFlRetificado}|${p.nCdAnexo}`,
   };
 }

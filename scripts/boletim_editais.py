@@ -646,10 +646,15 @@ def _casar_termos(entrada):
     return json.loads(r.stdout)
 
 
+def _e_diario(e):
+    # Aviso de diario oficial (municipais, Querido Diario, DOU): orgao generico e leitura atrasada em relacao a publicacao.
+    return bool(e.get("fonte")) and bool(re.match(r"^(diario-|qd$|dou$)", e.get("fonteId") or ""))
+
+
 def _texto_edital(e):
     texto = e.get("objetoCompra") or ""
     # Fora do PNCP casa tambem pelo orgao, como o painel (textoBuscaFonte); diario nao: orgao generico ("Secretaria de Saude").
-    if e.get("fonte") and not re.match(r"^(diario-|qd$|dou$)", e.get("fonteId") or ""):
+    if e.get("fonte") and not _e_diario(e):
         texto += " " + ((e.get("orgaoEntidade") or {}).get("razaoSocial") or "")
     # Itens, quando a fonte ja os trouxe (o robo do PNCP ainda nao grava; ai vale o achado da busca do PNCP).
     for item in e.get("itens") or []:
@@ -754,7 +759,9 @@ def buscar_achados_pncp(termos, ufs, orcamento_min=None):
 # permanente" (corta a palavra no radical) e caixa de som com "eventos" no meio da ficha tecnica. Mesma regra do painel
 # (itensBatemComTermos): o termo precisa estar no NOME de um item (comeco da descricao) ou no texto do edital.
 URL_ITENS_PNCP = "https://pncp.gov.br/api/pncp/v1/orgaos/{}/compras/{}/{}/itens?pagina=1&tamanhoPagina=100"
-MAX_CONFERIR_ITENS = int(os.environ.get("MAX_CONFERIR_ITENS", "300"))  # editais lidos por rodada; o resto e descartado
+# Editais com itens lidos por rodada. Passou do teto: o edital nao some, so deixa de ganhar o "achado nos itens" e
+# continua valendo pelo criterio normal (termo no texto do objeto), aqui e em filtrar_por_palavra_chave (R6, 26/12).
+MAX_CONFERIR_ITENS = int(os.environ.get("MAX_CONFERIR_ITENS", "300"))
 LETRAS_NOME_ITEM = 80
 PARTE_MINIMA_ITENS = float(os.environ.get("PARTE_MINIMA_ITENS", "0.2"))  # fatia dos itens que precisa bater com o termo
 
@@ -776,14 +783,19 @@ def conferir_achados(achados, pool, ler_nomes=_nomes_dos_itens):
     textos = {e.get("numeroControlePNCP"): _texto_edital(e) for lista in pool.values() for e in lista if e.get("numeroControlePNCP")}
     nomes = {}
     conferidos = {}
+    sem_conferir = set()
     for termo, numeros in achados.items():
         do_pool = [n for n in numeros if n in textos]
         for n in do_pool:
-            if n not in nomes and len(nomes) < MAX_CONFERIR_ITENS:
-                try:
-                    nomes[n] = ler_nomes(n)
-                except Exception:
-                    nomes[n] = ""  # sem os itens nao da para conferir: fica de fora
+            if n in nomes:
+                continue
+            if len(nomes) >= MAX_CONFERIR_ITENS:
+                sem_conferir.add(n)  # fica so com o texto do objeto (abaixo), sem os itens
+                continue
+            try:
+                nomes[n] = ler_nomes(n)
+            except Exception:
+                nomes[n] = ""  # sem os itens nao da para conferir: vale so o texto do objeto
         no_texto = set(_casar_termos({"termos": [termo], "editais": [{"texto": textos[n]} for n in do_pool]})["indices"])
         # Item solto nao basta: 1 "tenda para eventos" entre 23 itens de EPI e limpeza nao e licitacao de evento (09/12).
         partes = [(i, nome) for i, n in enumerate(do_pool) for nome in nomes.get(n, "").split(" | ") if nome]
@@ -792,6 +804,9 @@ def conferir_achados(achados, pool, ler_nomes=_nomes_dos_itens):
         conferidos[termo] = [n for i, n in enumerate(do_pool)
                              if i in no_texto or (batem.count(i) and batem.count(i) / total.count(i) >= PARTE_MINIMA_ITENS)]
         log("Conferencia dos itens para '" + termo + "': " + str(len(conferidos[termo])) + " de " + str(len(do_pool)) + " edital(is) do pool.")
+    if sem_conferir:
+        log("AVISO: " + str(len(sem_conferir)) + " edital(is) passaram do teto de " + str(MAX_CONFERIR_ITENS)
+            + " na conferencia dos itens; valem so pelo texto do objeto nesta rodada.")
     return conferidos
 
 
@@ -904,10 +919,31 @@ def dias_da_edicao(dia, feriados=None):
     return dias
 
 
-def editais_do_dia(editais, dias, agora):
+# Auditoria 26/12 (E1): o publicado depois da última rodada do dia (17:20 até 23:59; a das 22:20 do GitHub atrasa e é cortada
+# depois da meia-noite), o aviso de diário lido no dia seguinte e a fonte que voltou do ar ficavam fora de qualquer edição.
+# A edição passa a pegar também os dias logo antes dela, mas só o que ainda não foi avisado àquele cliente (histórico de
+# vistos). Continua sendo só edital publicado: o que vence em até 7 dias segue só no bloco Vencendo.
+DIAS_ATRASO_PNCP = 1  # D-1: rodada da noite perdida
+DIAS_ATRASO_DIARIO = 3  # diário municipal é lido 1-2 vezes por dia, com a data do diário, às vezes dias depois
+
+
+def _no_recorte(e, dias, vistos):
+    publicacao = _data_publicacao(e)
+    if publicacao in dias:
+        return True
+    n = e.get("numeroControlePNCP")
+    # Sem número não dá para saber se já foi avisado: não recupera (repetiria todo dia).
+    if vistos is None or publicacao is None or not n or n in vistos:
+        return False
+    inicio = min(dias)  # na segunda, o sábado: a sexta à noite também volta
+    return inicio - timedelta(days=DIAS_ATRASO_DIARIO if _e_diario(e) else DIAS_ATRASO_PNCP) <= publicacao < inicio
+
+
+def editais_do_dia(editais, dias, agora, vistos=None):
     # Sem data de publicação: fica fora do dia (só pode aparecer no Vencendo). Sem prazo: conta como aberto.
+    # vistos=None: só os dias da edição, sem recuperar atrasados.
     return [e for e in _sem_repetidos(editais)
-            if _data_publicacao(e) in dias and ainda_aberto(e, agora) and not vence_em_ate_dias(e, DIAS_VENCENDO, agora)]
+            if _no_recorte(e, dias, vistos) and ainda_aberto(e, agora) and not vence_em_ate_dias(e, DIAS_VENCENDO, agora)]
 
 
 def editais_vencendo(editais, agora):
@@ -1673,15 +1709,16 @@ def main():
             do_filtro = filtrar_por_palavra_chave(filtrar_por_uf_exata(editais, d["ufs"]), d["palavras_chave"], achados)
             extras = {"excluir": d.get("excluir"), "limitar": d.get("limitar")}
             do_filtro = [e for e in do_filtro if _passa_no_jornal(e, extras)]
-            filtrados = editais_do_dia(do_filtro, dias_publicacao, agora_rodada)
-            vencendo = editais_vencendo(do_filtro, agora_rodada)
-            abertas = ainda_abertas(_sem_repetidos(do_filtro), agora_rodada) if deve_mandar_abertas(chave_hist not in historico, agora_rodada) else None
-
             # Idempotência por empresa/dia: as rodadas do dia acumulam na MESMA edição (numeros unidos) e cada e-mail conta
             # só o que entrou desde o aviso anterior. Marca só depois do envio: falha de envio tenta de novo na próxima.
             chave_envio = "enviado:" + chave_hist
             ja = historico.get(chave_envio) if isinstance(historico.get(chave_envio), dict) else {}
             ja_hoje = None if teste or ja.get("dia") != dia.isoformat() else list(ja.get("numeros") or [])
+            # Atrasado já avisado em edição anterior não volta; o desta edição continua contando nela (E1, 26/12).
+            vistos_antes = set(historico.get(chave_hist, [])) - set(ja_hoje or [])
+            filtrados = editais_do_dia(do_filtro, dias_publicacao, agora_rodada, vistos_antes)
+            vencendo = editais_vencendo(do_filtro, agora_rodada)
+            abertas = ainda_abertas(_sem_repetidos(do_filtro), agora_rodada) if deve_mandar_abertas(chave_hist not in historico, agora_rodada) else None
             novos = [e for e in filtrados if e.get("numeroControlePNCP") not in set(ja_hoje or [])]
             uniao = list(ja_hoje or []) + [e.get("numeroControlePNCP") for e in novos if e.get("numeroControlePNCP")]
 
