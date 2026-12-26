@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { coletarFonte, chaveComparacao } = require("./coletar_fontes_extras");
+const { coletarFonte, chaveComparacao, ordemDaRodada, rodarFontes } = require("./coletar_fontes_extras");
 
 const ORGAO = { nome: "ÓRGÃO TESTE", cnpj: "13659617000165", uf: "AM", municipio: "Manaus" };
 const diasAtras = (n) => new Date(Date.now() - 3 * 3600000 - n * 86400000).toISOString().slice(0, 10);
@@ -130,4 +130,21 @@ test("fonte com cota: lê no máximo MAX_DETALHES do adaptador e para no aviso d
   assert.deepEqual(lidos, ["PP-061/2026", "PP-062/2026"]);
   assert.equal(r.pdfsLidos, 2);
   assert.equal(r.linhas.length, 4, "sem detalhe fica com os dados da listagem");
+});
+
+test("sem tempo: fonte não é chamada, fica 'pulada' com as falhas de antes e vai primeiro na rodada seguinte", async () => {
+  const anterior = { fontes: { aadc: { ok: false, falhasSeguidas: 2 }, bll: { ok: true, falhasSeguidas: 0 } } };
+  const chamadas = [];
+  let restante = 60000;
+  const coletar = async (a) => { chamadas.push(a.FONTE.id); restante = 10000; return { publicadas: 3, abertas: 1 }; };
+  const r = await rodarFontes(["faepi", "aadc", "bll"], { anterior, coletar, restanteMs: () => restante });
+  assert.deepEqual(chamadas, ["faepi"]);
+  assert.equal(r.falhas, 0);
+  assert.deepEqual(r.fontes.aadc, { ok: false, falhasSeguidas: 2, pulada: "sem tempo" });
+  assert.equal(r.fontes.bll.pulada, "sem tempo");
+  assert.equal(r.fontes.faepi.ok, true);
+  assert.deepEqual(ordemDaRodada(["faepi", "aadc", "bll"], r), ["aadc", "bll", "faepi"]);
+  // Na rodada seguinte, com tempo, a pulada roda e perde a marca.
+  const r2 = await rodarFontes(["faepi", "aadc"], { anterior: r, coletar: async () => ({ publicadas: 1, abertas: 0 }), restanteMs: () => 600000 });
+  assert.equal(r2.fontes.aadc.pulada, undefined);
 });

@@ -61,3 +61,34 @@ test("TCE-RN: listar() lê detalhe só do que falta na memória e deixa fora o q
   assert.ok(semDetalhe.every((i) => !i.aberto));
   assert.equal(tentativas, 3);
 });
+
+test("TCE-RN: memória junta a antiga (na janela) com a lida agora; rodada parcial não apaga", () => {
+  const antiga = { a: { encerramento: "2026-12-30", publicacao: "2026-12-20T10:00:00" }, velho: { encerramento: "2026-10-01", publicacao: "2026-09-01T10:00:00" } };
+  const m = rn.juntarMemoria(antiga, { b: { encerramento: "2027-01-05", publicacao: "2026-12-24" } }, HOJE);
+  assert.deepEqual(Object.keys(m).sort(), ["a", "b"]);
+});
+
+test("TCE-RN: detalhe sem data não vai à memória; 10 lidos sem data é erro; sessão perto de hoje é relida", async () => {
+  const itens = Array.from({ length: 10 }, (_, i) => ({ idExterno: String(i), aberto: true, objeto: "x", publicacao: "2026-12-20", versao: "v", orgao: { nome: "X", uf: "RN" } }));
+  const semData = { json: async () => ({ ...DETALHE, processamentoView: {} }) };
+  const base = { memoria: {}, tempoRestanteMs: () => Infinity, pausaMs: 0, hojeIso: HOJE };
+  await assert.rejects(rn.completarComDetalhes(itens, { ...base, cliente: semData }), /nenhum com data/);
+  const poucos = await rn.completarComDetalhes(itens.slice(0, 2), { ...base, cliente: semData });
+  assert.deepEqual(poucos.memoria, {});
+  assert.ok(poucos.itens.every((i) => !i.aberto));
+  // Sessão amanhã na memória: relê e pega a remarcação; se a releitura falhar, vale a memória.
+  const memoria = { 0: { encerramento: "2026-12-27T09:00:00", versao: "v", publicacao: "2026-12-20" } };
+  const remarcado = { json: async () => ({ ...DETALHE, processamentoView: { dataAberturaRecebimento: "08/01/2027" } }) };
+  const r = await rn.completarComDetalhes(itens.slice(0, 1), { ...base, memoria, cliente: remarcado });
+  assert.equal(r.itens[0].encerramento, "2027-01-08");
+  assert.equal(r.memoria[0].encerramento, "2027-01-08");
+  const caiu = await rn.completarComDetalhes(itens.slice(0, 1), { ...base, memoria, cliente: { json: async () => { throw new Error("HTTP 500"); } } });
+  assert.equal(caiu.itens[0].encerramento, "2026-12-27T09:00:00");
+  assert.ok(caiu.itens[0].aberto);
+});
+
+test("TCE-RN: link com % solto vira null; data sem hora fica só data", () => {
+  assert.equal(rn.urlArquivo("https://x/a%zz.pdf"), null);
+  assert.equal(rn.urlArquivo("https://x/a b.pdf"), "https://x/a%20b.pdf");
+  assert.equal(rn.dataHora("10/12/2026", ""), "2026-12-10");
+});

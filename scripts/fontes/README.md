@@ -49,7 +49,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `tc_
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `tce_se`, `tce_rn`, `caixa_imoveis`, `detran_am`, `pcp`, `csc_am`, `contrata_mais_brasil` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`17 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `tce_se`, `tce_rn`, `caixa_imoveis`, `detran_am`, `pcp`, `csc_am`, `contrata_mais_brasil` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -111,7 +111,7 @@ Um módulo CommonJS em `scripts/fontes/<id>.js` que exporta:
 | `objeto` | sim | Sem o prefixo do número do processo. |
 | `publicacao` | sim | `AAAA-MM-DDTHH:MM:SS`, hora de Brasília (mesmo formato do PNCP). É o que o boletim usa para "novidade". |
 | `orgao` | sim | `{ nome, cnpj, uf, municipio }`. |
-| `encerramento` | não | Data da sessão ou fim do prazo de proposta, mesmo formato. `null` se o portal não informa. |
+| `encerramento` | não | Data da sessão ou fim do prazo de proposta, mesmo formato. Portal sem hora: só `AAAA-MM-DD` (painel e boletim valem até o fim do dia; não inventar `00:00`). `null` se o portal não informa. |
 | `modalidade`, `processo`, `numero`, `ano`, `srp` | não | `numero` + `ano` + `modalidade` ligam a deduplicação. |
 | `linkOficial` | sim | Página pública do processo/modalidade no portal (vira "Acessar local da disputa"). |
 | `linkEdital` | não | Documento do aviso/edital (vira "Ver edital completo"). Só http(s) do próprio portal. |
@@ -130,10 +130,12 @@ Um módulo CommonJS em `scripts/fontes/<id>.js` que exporta:
 
 ## Operação
 
-- Portais: `.github/workflows/coletar-fontes-extras.yml` (03:37, 09:37, 15:37 e 20:37 UTC, ~30 min antes do boletim).
+- Portais: `.github/workflows/coletar-fontes-extras.yml` (03:17, 09:17, 15:17 e 20:17 UTC, ~30 min antes do boletim).
   Rodar uma fonte só, à mão: Actions > "Coletar fontes fora do PNCP" > Run workflow > `fontes = aadc`.
 - Diários: `coletar-diarios-am.yml` e `coletar-diarios-oficiais.yml` (horários na tabela acima).
-- Situação da última rodada: `dados_robo`, chave `fontes_extras_status` (`{ em, fontes: { aadc: { ok, abertas, publicadas, erro } } }`).
+- Situação da última rodada: `dados_robo`, chave `fontes_extras_status` (`{ em, fontes: { aadc: { ok, abertas, publicadas, erro, falhasSeguidas, pulada } } }`).
+  Com menos de 30 s no orçamento (`LIMITE_MINUTOS`) a fonte não é chamada: fica `pulada: "sem tempo"` com o registro e as
+  `falhasSeguidas` da rodada anterior, e roda primeiro na rodada seguinte (rodízio).
 
 ## Rodar do Brasil (CAIXA e Correios)
 
@@ -180,8 +182,6 @@ página. Se voltar a falhar, a mensagem traz o título da página recebida ("Err
 | BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | fora (26/12/2026) | testado: GET + postback da pesquisa (sem captcha, ~850 KB de `__VIEWSTATE` por pedido, atrás do Incapsula) com "Dispensa em Andamento" devolve 1 oferta de compra, de 29/06/2023, presa em "Prorrogada". A home confirma: "Dispensa Licitação Materiais: 1 oferta de compra". Os órgãos estaduais de SP fazem a dispensa da Lei 14.133 no Compras.gov.br (Dispensa Eletrônica federal, ex.: Aviso 146/2026 da SEMIL), que publica no PNCP. Nada aberto para coletar |
 | BEC-SP convite (`becsp/aspx/DetalheOCItens.aspx?detalhe=7`) | fora (26/12/2026) | modalidade extinta pela Lei 14.133; a lista "em negociação" (74 ofertas) traz só ofertas antigas (ex.: 090149000012022OC00096, de 2022, em "Homologação") |
 | BEC-SP pregão, lista "Negociações em andamento" (`DetalheOCItens.aspx?detalhe=1`) | fora | sem captcha, mas é uma lista por item (28 mil itens, 9,6 mil ofertas): 1 pedido por item para chegar às ofertas; o pregão está fora do escopo (a pesquisa por oferta tem captcha) e o pregão estadual da Lei 14.133 vai ao PNCP |
-| Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
-| BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | a fazer | robots.txt só proíbe `/bec_pregao_ui/Ajax/`; sem captcha, mas é formulário ASP.NET com `__VIEWSTATE` cifrado (postback). Adaptador próprio, 3 a 4 dias |
 | Licitações-e (BB) | fora | 26/12/2026: a pesquisa pública do site novo (`licitacoes-e2.bb.com.br`, `pesquisar-processo-publico`) exige Cloudflare Turnstile (captcha) antes de cada busca. Não burlamos captcha; só parceria ou API |
 | Caixas Escolares MG (SEE-MG) | fora | 26/12/2026: desde 13/02/2026 toda compra das caixas escolares é feita só no SGD (`caixaescolar.educacao.mg.gov.br`, comunicado da SEE-MG aos fornecedores), que exige login de fornecedor com cadastro aprovado pela Regional; todas as rotas do SGD ficam atrás do login. As páginas "Licitações" das SREs (`sre<cidade>.educacao.mg.gov.br`, WordPress, robots.txt libera) estão vazias (REST `aq-contratacoes` = 0 em 7 SREs). Obras e chamada pública seguem fora do SGD, sem lista central. Só com conta de fornecedor do cliente, o que não fazemos |
 | PE Integrado (`peintegrado.pe.gov.br`) | fora | 26/12/2026: robots.txt 404 e a lista "Licitações em andamento" responde sem captcha (`LicitacoesEmAndamento.aspx/PesquisarLicitacoesEmAndamento`, POST JSON, 166 processos). Mas são órgãos do Estado de PE pela Lei 14.133, que publicam no PNCP (conferido: EMPETUR edital 2079/2026 está no PNCP), e a lista não tem CNPJ para deduplicar: ligar só duplicaria o PNCP |
@@ -219,13 +219,6 @@ Testado do Brasil com o User-Agent do robô, um pedido por vez. Nenhum dos sete 
 | TCE-MT | Radar de Controle Público (`radarlicitacao.tce.mt.gov.br`, `radarobraslicitacoes.tce.mt.gov.br`). | As páginas respondem com o desafio JavaScript anti-robô do F5 (`APM_DO_NOT_TOUCH`): não contornar. Sem portal de dados abertos (`www.tce.mt.gov.br/dados-abertos` 404). |
 | TCE-MS | `compras.tce.ms.gov.br` (compras do próprio tribunal), `transparencia.tce.ms.gov.br` (do tribunal) e `portaljurisdicionado.tce.ms.gov.br` (login). | Sem consulta pública de licitações dos municípios. |
 | TCE-PB | Dados abertos: `download.tce.pb.gov.br/dados-abertos/dados-consolidados/licitacoes/licitacoes-2026.zip` (3,9 MB, atualizado todo dia). | Só licitações **homologadas** com a proposta vencedora (40.414 linhas, todas com `data_homologacao`): é resultado, não edital aberto. Serve para histórico/preço vencedor, não para o boletim. |
-Diários de associações (`coletar_diarios_municipais.js` + AAM + DOM/SC): 16 UFs com diário ativo — AL, AM, CE, GO,
-MG, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. Em diariomunicipal.com.br, amm-mt (MT), appm (PI), ms (MS),
-sergipe (SE), bahia e amurc (BA) seguem sem nenhum pregão de 01/11 a 03/12/2026 (conferido em 03/12): as
-associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda sem adaptador:
-`amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
-robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
-único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
 
 ## Tribunais de Contas avaliados (26/12/2026, lote BA/MA/SE/AL/RJ/RN/PA)
 

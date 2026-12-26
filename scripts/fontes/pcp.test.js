@@ -143,3 +143,11 @@ test("poda: recusado sai depois de 7 dias sem aparecer; aceito sai quando o praz
   };
   assert.deepEqual(Object.keys(pcp.podar(t, "2026-12-26")).sort(), ["b", "d", "e"], "sem prazo: 30 dias depois de visto");
 });
+
+test("PCP: página 2 vazia (12 exatos na 1ª) é fim do dia; página 1 sem cartões nem contador é estrutura mudada", async () => {
+  const doze = Array.from({ length: 12 }, (_, i) => cartao(String(100 + i))).join("");
+  const pedir = async (url) => (/pagina=1$/.test(url) ? doze : "<html>nada</html>");
+  const cartoes = await pcp.lerCartoes(pedir, "2026-12-26", () => Infinity);
+  assert.equal(cartoes.size, 12);
+  await assert.rejects(pcp.lerCartoes(async () => "<html>nada</html>", "2026-12-26", () => Infinity), /estrutura mudou/);
+});

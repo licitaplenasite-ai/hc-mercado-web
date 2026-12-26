@@ -25,6 +25,13 @@ const FONTE = {
 };
 const ORGAO = { nome: "Jurisdicionados de Sergipe (SAGRES do TCE-SE)", cnpj: null, uf: "SE", municipio: "" };
 
+// Sessão sem hora no relatório fica só a data ("2026-12-28"): o painel e o boletim a tratam como "até o fim do dia"
+// (instantePrazo do painel.html), em vez de inventar 00:00.
+const diaOuDataHora = (txt) => {
+  const d = dataBr(txt);
+  return d && !/\d{1,2}[:h]\d{2}/.test(String(txt)) ? d.slice(0, 10) : d;
+};
+
 // Página do relatório -> [{ id, unidade, numero, modalidade, objeto, publicacao, sessao }].
 function lerListagem(html) {
   const ini = html.search(/Editais de Licita(?:&#231;|ç)(?:&#245;|õ)es dos Munic/i);
@@ -35,14 +42,17 @@ function lerListagem(html) {
   for (const m of html.slice(ini).matchAll(/<TD([^>]*)>((?:(?!<TD|<\/TD>)[\s\S])*)<\/TD>/gi)) {
     const id = /ViewLicitacao\.aspx\?id=(\d+)/i.exec(m[2]);
     if (id) {
-      const [numero, modalidade, objeto, publicacao, sessao] = celulas.slice(-5);
-      linhas.push({ id: id[1], unidade, numero, modalidade, objeto, publicacao: dataBr(publicacao), sessao: dataBr(sessao) });
+      // Célula vazia fica na posição (sem modalidade, sem sessão...); sem as 5 a linha mudou de forma e é pulada.
+      if (celulas.length < 5) console.log(`[tce_se] Edital ${id[1]} com ${celulas.length} células antes do link (esperado 5); pulado.`);
+      else {
+        const [numero, modalidade, objeto, publicacao, sessao] = celulas.slice(-5);
+        linhas.push({ id: id[1], unidade, numero, modalidade, objeto, publicacao: dataBr(publicacao), sessao: diaOuDataHora(sessao) });
+      }
       celulas = [];
       continue;
     }
     const txt = textoDoHtml(m[2]);
-    if (!txt) continue;
-    if (/COLSPAN="?5/i.test(m[1])) { unidade = txt; celulas = []; } else celulas.push(txt);
+    if (/COLSPAN="?5/i.test(m[1])) { if (txt) { unidade = txt; celulas = []; } } else celulas.push(txt);
   }
   return linhas;
 }

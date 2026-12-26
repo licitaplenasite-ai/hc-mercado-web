@@ -68,19 +68,28 @@ function filtrarLista(lista, modalidade, hojeIso) {
   return lista.filter((r) => r.idEditalInserido && String(r.dataPublicacao).slice(0, 10) >= de && String(r.dataPublicacao).slice(0, 10) <= ate).map((r) => itemDaLista(r, modalidade));
 }
 
-// Lista grande e lenta (até ~15 s): cliente próprio com prazo maior e só 2 tentativas, para não repetir 5 MB à toa.
-const clientePadrao = () => criarCliente({ intervaloMs: 2000, tempoLimiteMs: 90000, tentativas: 2 });
+// Lista grande e lenta (até ~15 s): cliente próprio com prazo maior e 1 tentativa só, para não repetir 5 MB à toa
+// (a modalidade que falhar volta na próxima rodada).
+const clientePadrao = () => criarCliente({ intervaloMs: 2000, tempoLimiteMs: 90000, tentativas: 1 });
 
-// "10/12/2026" + "09:00" -> "2026-12-10T09:00:00"; inválida -> null.
+// "10/12/2026" + "09:00" -> "2026-12-10T09:00:00"; sem hora -> "2026-12-10" (só data: o painel e o boletim valem
+// até o fim do dia, ver instantePrazo do painel.html); inválida -> null.
 function dataHora(data, hora) {
   const d = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(data || "").trim());
   if (!d) return null;
-  const h = /^(\d{1,2}):(\d{2})/.exec(String(hora || "")) || [null, "00", "00"];
-  return `${d[3]}-${d[2]}-${d[1]}T${h[1].padStart(2, "0")}:${h[2]}:00`;
+  const h = /^(\d{1,2}):(\d{2})/.exec(String(hora || ""));
+  return h ? `${d[3]}-${d[2]}-${d[1]}T${h[1].padStart(2, "0")}:${h[2]}:00` : `${d[3]}-${d[2]}-${d[1]}`;
 }
 
-// Link https do arquivo (o caminho vem com espaço e acento).
-const urlArquivo = (url) => (/^https:\/\//i.test(String(url || "")) ? encodeURI(decodeURI(url)) : null);
+// Link https do arquivo (o caminho vem com espaço e acento); "%" solto no caminho (decodeURI falha) -> null.
+function urlArquivo(url) {
+  if (!/^https:\/\//i.test(String(url || ""))) return null;
+  try {
+    return encodeURI(decodeURI(url));
+  } catch {
+    return null;
+  }
+}
 
 // Detalhe da API -> o que fica guardado na memória (sem anexos) + anexos da leitura.
 function resumoDoDetalhe(d) {
@@ -127,14 +136,23 @@ async function salvarMemoria(memoria) {
 }
 
 // Edital sem resumo e sem vez de leitura nesta rodada fica fora (aberto=false) até a próxima: nada vai ao painel sem prazo.
+// Resumo sem data de abertura não entra na memória (relê na próxima). 10 ou mais detalhes lidos e nenhum com data:
+// o campo mudou de nome na API -> erro (a rodada conta falha em vez de esvaziar a fonte calada).
+const MINIMO_LIDOS_PARA_ALARME = 10;
 async function completarComDetalhes(itens, { cliente, memoria, tempoRestanteMs, pausaMs, hojeIso }) {
   const nova = {};
   let lidos = 0;
+  let lidosOk = 0;
+  let comData = 0;
   let falhasSeguidas = 0; // 3 seguidas: a API caiu; para de pedir nesta rodada
   const saida = [];
+  const [ontem, depois] = [somarDias(hojeIso, -1), somarDias(hojeIso, 2)];
   for (const item of [...itens].sort((a, b) => String(b.publicacao).localeCompare(String(a.publicacao)))) {
-    // Publicação nova do edital (versao mudou, ex.: remarcação) relê o detalhe.
-    let r = memoria[item.idExterno] && memoria[item.idExterno].versao === item.versao ? memoria[item.idExterno] : undefined;
+    // Publicação nova do edital (versao mudou) relê o detalhe.
+    const guardado = memoria[item.idExterno] && memoria[item.idExterno].versao === item.versao ? memoria[item.idExterno] : undefined;
+    // Sessão entre ontem e depois de amanhã: relê (remarcação de última hora nem sempre muda a lista).
+    const perto = guardado && guardado.encerramento && guardado.encerramento.slice(0, 10) >= ontem && guardado.encerramento.slice(0, 10) <= depois;
+    let r = perto ? undefined : guardado;
     let anexosLidos;
     if (!r && item.aberto && lidos < MAX_DETALHES_RODADA && falhasSeguidas < 3 && tempoRestanteMs() > 30000) {
       lidos += 1;
@@ -143,17 +161,30 @@ async function completarComDetalhes(itens, { cliente, memoria, tempoRestanteMs, 
         const d = await cliente.json(`${API}/${item.procedimento || 1}/${item.idExterno}`);
         if (!d || typeof d !== "object" || !("descricaoObjeto" in d)) throw new Error("detalhe sem objeto (a API mudou?)");
         ({ resumo: r, anexos: anexosLidos } = resumoDoDetalhe(d));
-        r = { ...r, versao: item.versao };
+        r = { ...r, versao: item.versao, publicacao: item.publicacao };
+        lidosOk += 1;
+        if (r.encerramento) comData += 1;
         falhasSeguidas = 0;
       } catch (e) {
         falhasSeguidas += 1;
         console.log(`[tce_rn] Detalhe de ${item.idExterno} falhou (${e.message}); fica para a próxima rodada.`);
       }
     }
-    if (r) nova[item.idExterno] = r;
+    // Releitura que falhou ou ficou sem vez: vale o que estava guardado.
+    r = r || guardado;
+    if (r && r.encerramento) nova[item.idExterno] = r;
     saida.push(r ? { ...aplicarResumo(item, r, hojeIso), ...(anexosLidos ? { anexos: anexosLidos } : {}) } : { ...item, aberto: false });
   }
+  if (lidosOk >= MINIMO_LIDOS_PARA_ALARME && !comData) throw new Error(`TCE-RN: ${lidosOk} detalhes lidos e nenhum com data de abertura (a API mudou?)`);
   return { itens: saida, memoria: nova };
+}
+
+// Memória da rodada = a antiga ainda na janela de publicação + o que foi lido agora. Rodada parcial (sem tempo para
+// todas as modalidades) não apaga o que já se sabia das outras.
+function juntarMemoria(antiga, nova, hojeIso) {
+  const [de, ate] = [somarDias(hojeIso, -JANELA_DIAS), somarDias(hojeIso, FOLGA_FUTURO_DIAS)];
+  const naJanela = Object.entries(antiga || {}).filter(([, r]) => r && String(r.publicacao).slice(0, 10) >= de && String(r.publicacao).slice(0, 10) <= ate);
+  return { ...Object.fromEntries(naJanela), ...nova };
 }
 
 async function listar({ cliente, hojeIso = agoraBrasilia().slice(0, 10), linhasPncp, clienteLista = clientePadrao(), tempoRestanteMs = () => Infinity, memoria, pausaMs = PAUSA_MS }) {
@@ -166,7 +197,7 @@ async function listar({ cliente, hojeIso = agoraBrasilia().slice(0, 10), linhasP
   const lida = memoria === undefined ? await lerMemoria() : memoria;
   const r = await completarComDetalhes(itens, { cliente, memoria: lida || {}, tempoRestanteMs, pausaMs, hojeIso });
   // Só o que ainda está na janela fica na memória (poda sozinha).
-  if (memoria === undefined && lida) await salvarMemoria(r.memoria);
+  if (memoria === undefined && lida) await salvarMemoria(juntarMemoria(lida, r.memoria, hojeIso));
   return r.itens;
 }
 
@@ -174,4 +205,4 @@ async function listar({ cliente, hojeIso = agoraBrasilia().slice(0, 10), linhasP
 const detalhe = async (item) => item;
 const anexos = (item) => item.anexos || [];
 
-module.exports = { FONTE, ORGAO, MODALIDADES, CHAVE_MEMORIA, listar, detalhe, anexos, filtrarLista, resumoDoDetalhe, aplicarResumo, dataHora, URL_LISTA };
+module.exports = { FONTE, ORGAO, MODALIDADES, CHAVE_MEMORIA, listar, detalhe, anexos, filtrarLista, resumoDoDetalhe, aplicarResumo, dataHora, juntarMemoria, completarComDetalhes, urlArquivo, URL_LISTA };

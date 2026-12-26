@@ -188,23 +188,27 @@ function imprimir(linhas) {
   }
 }
 
-async function main() {
-  const banco = SIMULAR ? null : require("./supabase_dados");
-  if (banco) banco.chaveServico(); // falha cedo, com a instrução de configuração
-  const desdeIso = new Date(Date.now() - RETENCAO_DIAS * 86400000).toISOString().slice(0, 10);
-  const pular = new Set((process.env.FONTES_PULAR || "").split(",").map((s) => s.trim()).filter(Boolean));
-  const pedidas = (process.env.FONTES || Object.keys(ADAPTADORES).join(",")).split(",").map((s) => s.trim()).filter((s) => s && !pular.has(s));
-  const status = { em: new Date().toISOString(), fontes: {} };
-  let falhas = 0;
-  const anterior = banco ? await banco.buscarBlob("dados_robo", "fontes_extras_status").catch(() => null) : null;
-  console.log(`Fontes fora do PNCP: ${pedidas.join(", ")}. Publicações desde ${desdeIso}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""}`);
+// Fontes puladas por falta de tempo na rodada passada vão primeiro (rodízio): assim nenhuma fica sempre de fora.
+function ordemDaRodada(pedidas, anterior) {
+  const pulada = (id) => Boolean(anterior?.fontes?.[id]?.pulada);
+  return [...pedidas.filter(pulada), ...pedidas.filter((id) => !pulada(id))];
+}
 
-  for (const id of pedidas) {
+// Roda as fontes em ordem; com menos de 30 s no orçamento não chama a fonte (ela devolveria 0 e contaria falha):
+// anota "pulada: sem tempo" mantendo o registro anterior (falhasSeguidas inclusive). Devolve { fontes, falhas }.
+async function rodarFontes(pedidas, { anterior, coletar, restanteMs = tempoRestanteMs }) {
+  const fontes = {};
+  let falhas = 0;
+  for (const id of ordemDaRodada(pedidas, anterior)) {
     const adaptador = ADAPTADORES[id];
     if (!adaptador) { console.log(`[${id}] Adaptador desconhecido.`); falhas += 1; continue; }
+    if (restanteMs() < 30000) {
+      console.log(`[${id}] Pulada nesta rodada: sem tempo no orçamento (vai primeiro na próxima).`);
+      fontes[id] = { ...(anterior?.fontes?.[id] || {}), pulada: "sem tempo", falhasSeguidas: Number(anterior?.fontes?.[id]?.falhasSeguidas) || 0 };
+      continue;
+    }
     try {
-      // Cliente próprio por fonte: cada portal tem sua sessão e seu ritmo de 1 pedido por segundo.
-      const r = await coletarFonte(adaptador, { banco, simular: SIMULAR, desdeIso, cliente: criarCliente({ intervaloMs: INTERVALO_MS }) });
+      const r = await coletar(adaptador);
       console.log(`[${id}] ${JSON.stringify({ ...r, linhas: undefined })}`);
       if (r.linhas) imprimir(r.linhas);
       // Portal que respondeu mas não trouxe nenhuma publicação na janela é sinal de estrutura mudada.
@@ -212,16 +216,33 @@ async function main() {
         const f = contarFalha(anterior?.fontes?.[id]);
         if (f.alerta) falhas += 1;
         console.log(`[${id}] AVISO: nenhuma publicação na janela (${f.seguidas}ª rodada seguida); conferir se o portal mudou.`);
-        status.fontes[id] = { ok: false, abertas: r.abertas, publicadas: 0, falhasSeguidas: f.seguidas };
-      } else status.fontes[id] = { ok: true, abertas: r.abertas, publicadas: r.publicadas, falhasSeguidas: 0 };
+        fontes[id] = { ok: false, abertas: r.abertas, publicadas: 0, falhasSeguidas: f.seguidas };
+      } else fontes[id] = { ok: true, abertas: r.abertas, publicadas: r.publicadas, falhasSeguidas: 0 };
     } catch (e) {
       const f = contarFalha(anterior?.fontes?.[id]);
       if (f.alerta) falhas += 1;
       console.error(`[${id}] ERRO (${f.seguidas}ª rodada seguida${f.alerta ? "" : "; ainda não reprova"}): ${e.message}`);
-      status.fontes[id] = { ok: false, erro: String(e.message).slice(0, 300), falhasSeguidas: f.seguidas };
+      fontes[id] = { ok: false, erro: String(e.message).slice(0, 300), falhasSeguidas: f.seguidas };
     }
   }
-  if (!SIMULAR) await banco.salvarBlob("dados_robo", "fontes_extras_status", status);
+  return { fontes, falhas };
+}
+
+async function main() {
+  const banco = SIMULAR ? null : require("./supabase_dados");
+  if (banco) banco.chaveServico(); // falha cedo, com a instrução de configuração
+  const desdeIso = new Date(Date.now() - RETENCAO_DIAS * 86400000).toISOString().slice(0, 10);
+  const pular = new Set((process.env.FONTES_PULAR || "").split(",").map((s) => s.trim()).filter(Boolean));
+  const pedidas = (process.env.FONTES || Object.keys(ADAPTADORES).join(",")).split(",").map((s) => s.trim()).filter((s) => s && !pular.has(s));
+  const anterior = banco ? await banco.buscarBlob("dados_robo", "fontes_extras_status").catch(() => null) : null;
+  console.log(`Fontes fora do PNCP: ${pedidas.join(", ")}. Publicações desde ${desdeIso}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""}`);
+
+  // Cliente próprio por fonte: cada portal tem sua sessão e seu ritmo de 1 pedido por segundo.
+  const { fontes, falhas } = await rodarFontes(pedidas, {
+    anterior,
+    coletar: (adaptador) => coletarFonte(adaptador, { banco, simular: SIMULAR, desdeIso, cliente: criarCliente({ intervaloMs: INTERVALO_MS }) }),
+  });
+  if (!SIMULAR) await banco.salvarBlob("dados_robo", "fontes_extras_status", { em: new Date().toISOString(), fontes });
   // Saída com erro faz o GitHub avisar por e-mail que a fonte parou (o que já foi gravado fica).
   if (falhas) process.exitCode = 1;
 }
@@ -230,4 +251,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô de fontes fora do PNCP:", e); process.exit(1); });
 }
 
-module.exports = { coletarFonte, familia, chaveComparacao };
+module.exports = { coletarFonte, familia, chaveComparacao, ordemDaRodada, rodarFontes };

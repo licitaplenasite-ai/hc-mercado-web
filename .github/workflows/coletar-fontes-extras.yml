@@ -1,7 +1,8 @@
 name: Coletar fontes fora do PNCP
 
-# Portais de órgãos que não publicam no PNCP (AADC, FAEPI, BLL, Sistema S, federações de indústria, Petrobras, Cemig,
-# Itaipu, Banrisul, Correios, TCE-CE, leilões CAIXA e DETRAN-AM; lista em scripts/fontes/README.md).
+# Portais de órgãos que não publicam no PNCP: 29 adaptadores (AADC, FAEPI, BLL, Sistema S, federações de indústria,
+# Petrobras, Cemig, Itaipu, Banrisul, Correios, TCE-CE/SE/RN, leilões CAIXA, DETRAN-AM, Portal de Compras Públicas,
+# CSC/AM e Contrata+Brasil; lista completa em ADAPTADORES de scripts/coletar_fontes_extras.js e em scripts/fontes/README.md).
 # scripts/coletar_fontes_extras.js roda os adaptadores de scripts/fontes/ e grava em oportunidades_abertas
 # (chave "fonte:<id>:..."), que o painel e o boletim já leem. Não escreve no repositório: só no Supabase.
 # Mais ou menos a cada 6 h, sempre ~30 min antes de uma rodada do boletim (boletim-editais.yml: 10:07, 16:13, 21:17 UTC):
@@ -28,8 +29,10 @@ permissions:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    # 23 fontes: primeira rodada (todos os PDFs) mediu ~6 min em 30/11; as seguintes são incrementais e mais curtas.
-    # Cada fonte tem teto de LIMITE_POR_FONTE_MINUTOS; o resto fica para a próxima rodada.
+    # 26 fontes por rodada (29 menos as 3 de FONTES_PULAR); as rodadas são incrementais.
+    # Cada fonte tem teto de LIMITE_POR_FONTE_MINUTOS; o resto fica para a próxima rodada. LIMITE_MINUTOS 25 deixa
+    # ~5 min para checkout, npm ci, um pedido lento que passe do orçamento e o registro final. Fonte sem tempo é pulada
+    # (não conta falha) e vai primeiro na rodada seguinte.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -44,7 +47,7 @@ jobs:
           # CAIXA e Correios bloqueiam IP de fora do Brasil (30/11); rodam só de runner no Brasil (ver scripts/fontes/README.md).
           # SEST SENAT: desde 19/12 responde HTTP 500 a toda rodada do GitHub e responde normal de um IP no Brasil (21/12).
           FONTES_PULAR: "caixa_imoveis,correios,sest_senat"
-          LIMITE_MINUTOS: "22"
+          LIMITE_MINUTOS: "25"
           LIMITE_POR_FONTE_MINUTOS: "3"
           INTERVALO_MS: "1000"
         run: node scripts/coletar_fontes_extras.js

@@ -183,6 +183,8 @@ async function lerCartoes(pedir, hoje, tempoRestanteMs) {
     const dia = somarDias(hoje, -d);
     for (let pagina = 1; pagina <= MAX_PAGINAS_DIA && tempoRestanteMs() > 20000; pagina++) {
       const lidos = lerListagem(await pedir(URL_LISTA(dia, pagina)));
+      // Depois da 1ª página, página sem cartões (e sem o contador) é só o fim do dia (12 exatos na anterior).
+      if (!lidos && pagina > 1) break;
       if (!lidos) throw new Error("Portal de Compras Públicas: listagem sem cartões nem contador (a estrutura mudou?)");
       for (const c of lidos) cartoes.set(c.id, c);
       if (lidos.length < 12) break;
@@ -244,4 +246,4 @@ async function listar({ cliente, tempoRestanteMs = () => Infinity, hojeIso = ago
 const detalhe = async (item) => item;
 const anexos = () => [];
 
-module.exports = { FONTE, ORGAO, MAX_NOVOS, listar, detalhe, anexos, lerListagem, lerProcesso, fimDoObjeto, entra, itemDoProcesso, cruzarComPncp, podar, URL_LISTA };
+module.exports = { FONTE, ORGAO, MAX_NOVOS, listar, detalhe, anexos, lerListagem, lerProcesso, fimDoObjeto, entra, itemDoProcesso, cruzarComPncp, podar, lerCartoes, URL_LISTA };
