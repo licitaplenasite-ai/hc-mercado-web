@@ -99,7 +99,7 @@ test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e ca
   const tela = fs.readFileSync('sistema.html', 'utf8').match(/<nav id="menu-principal"[\s\S]*?<\/nav>/)[0];
   assert.deepEqual(rotulos(casca), rotulos(tela));
   const rotas = [...casca.matchAll(/data-rota="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(new Set(rotas).size, 18); // 18 itens internos (o logo repete o Dashboard)
+  assert.equal(new Set(rotas).size, 19); // 19 itens internos (o logo repete o Dashboard; Minha empresa entrou em 26/12)
   for (const r of rotas) assert.ok(C.urlDaRota(r, O), r);
   assert.ok(casca.includes('<a href="hc.html" target="_blank" rel="noopener" data-hc-site title="Consultoria">'), 'Consultoria');
   assert.match(fs.readFileSync('app.html', 'utf8'), /<script src="voltar-fecha-modal\.js"><\/script>/);

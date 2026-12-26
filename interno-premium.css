@@ -432,3 +432,26 @@
   }
   .crm-vazio strong { color: var(--marca-titulo); }
 }
+
+/* ---- Minha empresa (26/12): faixa da empresa ativa acima do histórico do próprio CNPJ.
+   Sem sombra grande nem animação (rolagem travava com isso em listas). ---- */
+.me-topo {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  margin: 0 0 16px; padding: 14px 18px; border-radius: 12px;
+  background: #071b70; color: #fff; border-left: 4px solid #22d3ee;
+}
+.me-topo[hidden] { display: none; }
+.me-topo-empresa { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.me-topo-empresa strong { font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
+.me-topo-rotulo { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #22d3ee; }
+.me-topo-cnpj { font-size: 0.9rem; color: #d6e2ff; font-variant-numeric: tabular-nums; }
+.me-topo-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.me-topo-acoes a { color: #fff; font-weight: 600; text-underline-offset: 3px; }
+.me-topo-acoes a:focus-visible, .me-topo-acoes button:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+.me-topo-acoes .btn-imprimir { min-height: 40px; background: #3772f8; color: #fff; border: 1px solid #3772f8; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.me-vazio { text-align: center; padding: 28px 20px; }
+.me-vazio-link { display: inline-flex; align-items: center; justify-content: center; margin-top: 8px; text-decoration: none; }
+@media (max-width: 480px) {
+  .me-topo { padding: 12px 14px; }
+  .me-topo-acoes { width: 100%; justify-content: space-between; }
+}
