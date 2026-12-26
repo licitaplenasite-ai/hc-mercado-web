@@ -272,7 +272,8 @@ async function coletarConvenios(hoje = new Date()) {
 
   const motivoFalha = deveFalhar({ dataArquivo: dia, linhasLidas: total, naJanela: novos.length });
   return { motivoFalha, blob: {
-    atualizadoEm: new Date().toISOString(),
+    // Sem ZIP novo: mantém a data anterior, para o painel não dizer "atualizada hoje" com dado parado.
+    atualizadoEm: zip ? new Date().toISOString() : existentes?.atualizadoEm || null,
     // Mesmo formato DD/MM/AAAA de antes: dataInicial/dataFinal = janela de publicacao coberta pelo ZIP.
     dataInicial: desde ? desde.split("-").reverse().join("/") : existentes?.dataInicial || null,
     dataFinal: dia ? isoDe(dia).split("-").reverse().join("/") : existentes?.dataFinal || null,
