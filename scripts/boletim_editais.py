@@ -1941,8 +1941,9 @@ def tipo_da_alteracao(antes, agora):
     prazo_b = _instante_prazo({"dataEncerramentoProposta": fim_b})
     if prazo_a and prazo_b and prazo_a != prazo_b:
         return "Prorrogado" if prazo_b > prazo_a else "Data alterada"
-    # No PNCP toda edição da contratação pelo órgão é uma retificação e muda dataAtualizacao.
-    if atu_a and atu_b and fonte_a == fonte_b and atu_a != atu_b:
+    # No PNCP toda edição da contratação pelo órgão é uma retificação e muda dataAtualizacao. Só no pool: o monitor grava
+    # dataAtualizacaoGlobal, que muda também com resultado e homologação (não é retificação).
+    if atu_a and atu_b and fonte_a == fonte_b == "pncp" and atu_a != atu_b:
         return "Retificado"
     return None
 
@@ -2002,7 +2003,12 @@ def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_for
                 novo[n] = antes  # sumiu e ninguém confere: guarda até o prazo ficar velho
             continue
         estado = estado_do_edital(e, fonte)
-        novo[n] = mesclar_estado(antes, estado)
+        mesclado = mesclar_estado(antes, estado)
+        if fonte == "monitor":
+            prazo = _instante_prazo({"dataEncerramentoProposta": mesclado[0]})
+            if not prazo or prazo < agora - timedelta(days=DIAS_RETRATO):
+                continue  # fora do pool e vencido há mais de 7 dias: o retrato esquece (não cresce sem limite)
+        novo[n] = mesclado
         tipo = tipo_da_alteracao(antes, estado)
         if tipo:
             datas = tipo in ("Prorrogado", "Data alterada")
@@ -2021,6 +2027,12 @@ def _linha_alteracao_texto(a):
     return a["tipo"] + datas + " · " + (a["orgao"] or "Órgão não informado") + " · " + a["objeto"]
 
 
+def _resto_alteracoes(resto):
+    # O painel não lista alterações: o aviso diz quantas ficaram de fora e pede para conferir cada edital.
+    return ("E mais " + str(resto) + (" alteração" if resto == 1 else " alterações")
+            + " em editais que você recebeu; confira cada edital no painel.")
+
+
 def bloco_alteracoes_html(alteracoes):
     if not alteracoes:
         return ""
@@ -2034,9 +2046,9 @@ def bloco_alteracoes_html(alteracoes):
         for a in alteracoes[:LIMITE_ALTERACOES])
     resto = len(alteracoes) - LIMITE_ALTERACOES
     if resto > 0:
-        linhas += ('<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 10px 0;">E mais '
-                   + str(resto) + ' alteração(ões). <a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="color:' + ROYAL
-                   + ';text-decoration:underline;">Ver no painel</a></div>')
+        linhas += ('<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 10px 0;">'
+                   + esc(_resto_alteracoes(resto)) + ' <a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="color:' + ROYAL
+                   + ';text-decoration:underline;">Abrir o painel</a></div>')
     return ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-left:4px solid ' + ROYAL + ';padding:4px 0 4px 14px;">'
             '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 8px 0;">'
             'Alterações em editais que você já recebeu</div>' + linhas + '</div></td></tr>')
@@ -2047,7 +2059,7 @@ def bloco_alteracoes_texto(alteracoes):
         return ""
     return ("\nALTERAÇÕES EM EDITAIS QUE VOCÊ JÁ RECEBEU:\n"
             + "".join("- " + _linha_alteracao_texto(a) + "\n  " + a["link"] + "\n" for a in alteracoes[:LIMITE_ALTERACOES])
-            + ("E mais " + str(len(alteracoes) - LIMITE_ALTERACOES) + " alteração(ões). Ver no painel: " + URL_AJUSTAR_FILTROS + "\n"
+            + (_resto_alteracoes(len(alteracoes) - LIMITE_ALTERACOES) + " Painel: " + URL_AJUSTAR_FILTROS + "\n"
                if len(alteracoes) > LIMITE_ALTERACOES else ""))
 
 

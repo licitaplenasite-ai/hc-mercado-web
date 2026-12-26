@@ -1111,9 +1111,11 @@ def test_regressao_troca_pool_para_monitor_nao_vira_retificado():
     fora = lambda ns: {n: dict(ed, dataAtualizacao="2026-12-22T08:00:00")}
     alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)
     assert alt == [] and retrato[n][2:] == ["2026-12-22T08:00:00", "monitor"]
-    # Dali em diante monitor contra monitor: a retificação de verdade é avisada.
+    # Monitor contra monitor também não: dataAtualizacaoGlobal muda com resultado e homologação. Situação ainda conta.
     fora = lambda ns: {n: dict(ed, dataAtualizacao="2026-12-24T08:00:00")}
-    assert [a["tipo"] for a in be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)[0]] == ["Retificado"]
+    assert be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)[0] == []
+    fora = lambda ns: {n: dict(ed, situacaoCompraNome="Revogada", dataAtualizacao="2026-12-24T08:00:00")}
+    assert [a["tipo"] for a in be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)[0]] == ["Revogado"]
     # Retrato antigo de 3 campos vale como do pool.
     assert be.tipo_da_alteracao(be.estado_do_edital(ed)[:3], be.estado_do_edital(dict(ed, dataAtualizacao="x"))) == "Retificado"
 
@@ -1154,5 +1156,20 @@ def test_regressao_rodada_de_reserva_nao_apaga_a_situacao():
 def test_bloco_alteracoes_acima_do_limite_diz_quantas_ficaram_de_fora():
     alt = [{"tipo": "Retificado", "orgao": "P", "objeto": "Papel", "link": "https://x/" + str(i)} for i in range(be.LIMITE_ALTERACOES + 5)]
     texto, corpo = be.bloco_alteracoes_texto(alt), be.bloco_alteracoes_html(alt)
-    assert "E mais 5 alteração(ões)" in texto and be.URL_AJUSTAR_FILTROS in texto and texto.count("https://x/") == be.LIMITE_ALTERACOES
-    assert "E mais 5 alteração(ões)" in corpo and "Ver no painel" in corpo
+    aviso = "E mais 5 alterações em editais que você recebeu; confira cada edital no painel."
+    assert aviso in texto and be.URL_AJUSTAR_FILTROS in texto and texto.count("https://x/") == be.LIMITE_ALTERACOES
+    assert aviso in corpo and be.URL_AJUSTAR_FILTROS in corpo
+
+
+def test_regressao_monitor_contra_monitor_30_dias_depois_sai_vazio_e_esquece():
+    # Caso E (revisor 26/12): homologação muda dataAtualizacaoGlobal 30 dias depois; não é retificação, e o edital
+    # vencido há mais de 7 dias sai do retrato.
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(1, fim="2026-12-30T10:00:00", atualizacao="2026-12-20T10:00:00")
+    n = ed["numeroControlePNCP"]
+    _, retrato = be.alteracoes_do_cliente([ed], {n}, {n}, None, agora)
+    _, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, lambda ns: {n: dict(ed, dataAtualizacao="2026-12-22T08:00:00")})
+    assert retrato[n][3] == "monitor"
+    fora = lambda ns: {n: dict(ed, dataAtualizacao="2027-01-20T08:00:00")}
+    alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora + be.timedelta(days=30), fora)
+    assert alt == [] and retrato == {}
