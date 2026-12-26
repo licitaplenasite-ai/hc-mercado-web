@@ -23,7 +23,42 @@ test("nomePortal devolve o nome como veio quando não conhece e nada quando vazi
 test("linkDisputa aceita só http(s)", () => {
   assert.equal(linkDisputa("https://bllcompras.com/Process/ProcessView?param1=x"), "https://bllcompras.com/Process/ProcessView?param1=x");
   assert.equal(linkDisputa(" http://www.licitacoari.com.br/ "), "http://www.licitacoari.com.br/");
-  for (const v of ["javascript:alert(1)", "data:text/html,x", "www.semprotocolo.com.br", "", null, undefined, {}]) assert.equal(linkDisputa(v), null, String(v));
+  for (const v of ["javascript:alert(1)", "data:text/html,x", "texto solto", "#", " ", "", null, undefined, {}]) assert.equal(linkDisputa(v), null, String(v));
+});
+
+// Auditoria 26/12 (L1): o PNCP traz link sem esquema; o boletim em Python já prefixava https://.
+test("linkDisputa prefixa https:// quando o link vem sem esquema e começa por um domínio", () => {
+  assert.equal(linkDisputa("app2.licitardigital.com.br/pesquisa/22994"), "https://app2.licitardigital.com.br/pesquisa/22994");
+  assert.equal(linkDisputa(" www.semprotocolo.com.br "), "https://www.semprotocolo.com.br/");
+  assert.equal(linkDisputa("javascript.com:alert(1)"), null);
+  assert.equal(linkDisputa("host.com.br:8080/x"), "https://host.com.br:8080/x");
+  assert.equal(linkDisputa("www.portal.io/p/1"), "https://www.portal.io/p/1");
+  for (const v of ["edital.pdf", "processo.zip", "video.mov", "edital.pdf/x"]) assert.equal(linkDisputa(v), null, v);
+});
+
+// Auditoria 26/12 (L2): edital do PNCP sem link útil não pode ficar sem botão nem levar a uma home errada.
+test("htmlPortal no PNCP: sem link útil usa a pesquisa do portal, a home com nota ou o PNCP; nunca botão morto", () => {
+  const href = (html) => (/href="([^"]+)"/.exec(html) || [])[1];
+  const base = { numeroControlePNCP: "07954480000179-1-000123/2026", numeroCompra: "45", anoCompra: 2026 };
+  // Link do processo: vai direto.
+  assert.equal(href(htmlPortal({ ...base, usuarioNome: "BLL Compras", linkSistemaOrigem: "https://bllcompras.com/Process/ProcessView?param1=x" })),
+    "https://bllcompras.com/Process/ProcessView?param1=x");
+  // Compras.gov com a home antiga do CE: pesquisa da compra pela UASG.
+  const cg = htmlPortal({ ...base, usuarioNome: "Compras.gov.br", linkSistemaOrigem: "http://comprasgovernamentais.gov.br/", codigoUnidade: "926001", modalidadeNome: "Pregão - Eletrônico" });
+  assert.match(href(cg), /compra=92600105000452026$/);
+  assert.match(cg, /Procure no Compras\.gov\.br pelo número 45\/2026/);
+  // Vazio, " " ou "#" de portal conhecido sem pesquisa por link: a home cadastrada, com a nota.
+  for (const vazio of [undefined, " ", "#"]) {
+    const html = htmlPortal({ ...base, usuarioNome: "Licitanet", linkSistemaOrigem: vazio });
+    assert.equal(href(html), "https://www.licitanet.com.br/", String(vazio));
+    assert.match(html, /Procure no Licitanet pelo número 45\/2026/);
+  }
+  // Portal desconhecido só com a home: a home, com a nota.
+  assert.equal(href(htmlPortal({ ...base, usuarioNome: "Sigep", linkSistemaOrigem: "https://sigep.exemplo.gov.br" })), "https://sigep.exemplo.gov.br/");
+  // Nada útil: a página do edital no PNCP.
+  const pncp = htmlPortal({ ...base, usuarioNome: "Governança Brasil", linkSistemaOrigem: "#" });
+  assert.equal(href(pncp), "https://pncp.gov.br/app/editais/07954480000179/2026/123");
+  assert.match(pncp, /veja os dados da disputa no PNCP/);
 });
 
 test("portalDe lê usuarioNome, plataforma (detalhe) ou sistema (CRM)", () => {
@@ -39,7 +74,12 @@ test("htmlPortal: vazio sem dados, escapa o nome e abre em nova aba", () => {
   assert.match(html, /Portal: &lt;b&gt;Portal X&lt;\/b&gt;/);
   assert.match(html, /href="https:\/\/x\.gov\.br\/\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"/);
   assert.doesNotMatch(html, /undefined|null/);
-  assert.doesNotMatch(htmlPortal({ usuarioNome: "BNC", linkSistemaOrigem: "javascript:alert(1)" }), /href/);
+  // Link perigoso nunca vira href; com o portal conhecido, o botão leva à vitrine dele (L2, 26/12).
+  const perigoso = htmlPortal({ usuarioNome: "BNC", linkSistemaOrigem: "javascript:alert(1)" });
+  assert.doesNotMatch(perigoso, /javascript/);
+  assert.match(perigoso, /href="https:\/\/bnccompras\.com\//);
+  assert.doesNotMatch(perigoso, /pelo órgão|portal-nota/, "sem número nem órgão, sem nota vazia");
+  assert.match(htmlPortal({ usuarioNome: "BNC", orgao: "Prefeitura de X" }), /Procure no BNC pelo órgão Prefeitura de X\./);
 });
 
 test("rotuloFonte: selo curto da fonte fora do PNCP pelo fonteId ou pela chave", () => {

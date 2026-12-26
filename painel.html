@@ -8071,9 +8071,33 @@
     for (let n = 0; n < 10 && bolSemBoletim(dia); n++) dia = new Date(Date.parse(`${dia}T12:00:00Z`) + MS_DIA).toISOString().slice(0, 10);
     return dia;
   }
+  // Auditoria 26/12 (E1): o e-mail recupera na edição seguinte o publicado depois da última rodada (noite, diário lido com
+  // atraso) que ainda não tinha sido avisado. O painel põe esse edital no dia da edição que o avisou, para o link do
+  // e-mail abrir a lista com ele. Só contam as edições do boletim da empresa aberta (o mesmo filtro do e-mail): jornal
+  // cobre 48 h por conta própria e edição de outra empresa não pode mudar o dia deste painel.
+  let bolAvisosLista = null, bolAvisosEmpresa = null, bolAvisosDia = new Map();
+  function bolDiaDoAviso(numero) {
+    const lista = window.__bolEdicoesLista || [];
+    const empresa = window.__filtroBoletimEmpresa || null;
+    if (lista !== bolAvisosLista || empresa !== bolAvisosEmpresa) {
+      bolAvisosLista = lista;
+      bolAvisosEmpresa = empresa;
+      bolAvisosDia = new Map();
+      lista.forEach((e) => {
+        const f = String(e.filtro_id || "");
+        if (f.startsWith("jornal:") || (f.startsWith("empresa:") && f !== `empresa:${empresa}`)) return;
+        const dia = bolDiaDaEdicao(e.edicao);
+        (e.numeros || []).forEach((n) => { if (!bolAvisosDia.has(n) || dia < bolAvisosDia.get(n)) bolAvisosDia.set(n, dia); });
+      });
+    }
+    return (numero && bolAvisosDia.get(numero)) || null;
+  }
   function bolDiaDoEdital(r) {
     const dia = bolChaveDia(r.publicacao);
-    return dia ? bolDiaUtilDoBoletim(dia) : null;
+    if (!dia) return null;
+    const doDia = bolDiaUtilDoBoletim(dia);
+    const avisado = bolDiaDoAviso(r.numeroControlePNCP);
+    return avisado && avisado > doDia ? avisado : doDia;
   }
 
   // Dia de boletim mais recente com edital publicado (abre nele). Sem data de publicação nenhuma: null.

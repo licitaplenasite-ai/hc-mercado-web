@@ -6,11 +6,11 @@
 // erro (302) ou 404; mural público, sem login nem captcha):
 //   POST https://<portal>/Portal/WebService/Servicos.asmx/PesquisarProcessos  (mesmo corpo do SEST SENAT:
 //        mural, visão 999 "em andamento", todos os módulos) -> { d: [processo] }
-//   O processo abre no mural por cookie (não há URL própria por processo).
+//   O processo abre no mural pelo endereço ?nCdModulo=X&nCdProcesso=Y (sest_senat.js#linkDoProcesso).
 // Fora (robots.txt "Disallow: /"): os portais na nuvem da Paradigma (egov.paradigmabs.com.br/senacsp,
 // scr360.paradigmabs.com.br/sescsp — SENAC-SP e SESC-SP).
 const { textoDoHtml } = require("./html_texto");
-const { dataDotNet } = require("./sest_senat");
+const { dataDotNet, linkDoProcesso } = require("./sest_senat");
 
 const PEDIDO = {
   dtoProcesso: {
@@ -53,7 +53,7 @@ function itemDoProcesso(p, portal) {
     encerramento: dataDotNet(p.tDtFinal),
     // shortcut: município fica o da sede (a unidade não traz cidade em todos os portais); ler do nome se o painel pedir.
     orgao: { nome: `${un.nome} (${portal.sigla})`, cnpj: un.cnpj, uf: portal.uf, municipio: portal.municipio },
-    linkOficial: `${portal.base}/Portal/Mural.aspx`,
+    linkOficial: linkDoProcesso(`${portal.base}/Portal/Mural.aspx`, p),
     versao: `${p.nCdSituacao}|${p.tDtFinal}|${p.bFlRetificado}|${p.nCdAnexo}`,
   };
 }

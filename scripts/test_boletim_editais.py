@@ -772,6 +772,81 @@ def test_edicao_da_segunda_cobre_o_fim_de_semana_e_a_do_dia_seguinte_cobre_o_fer
     assert be.dias_da_edicao(d(2026, 12, 28), natal) == {d(2026, 12, 25), d(2026, 12, 26), d(2026, 12, 27), d(2026, 12, 28)}
 
 
+# ---- Auditoria 26/12 (E1): o publicado depois da última rodada e o diário lido com atraso entram na próxima edição ----
+def _pub(n, publicacao, **extra):
+    return _edital(n, "Papel " + str(n), **{"dataPublicacaoPncp": publicacao, "dataEncerramentoProposta": "2027-01-30T10:00:00", **extra})
+
+
+def test_publicado_ontem_nao_avisado_entra_hoje_e_ja_avisado_nao_repete():
+    agora = _br(2026, 12, 16, 6, 20)  # quarta
+    dias = be.dias_da_edicao(agora.date(), {})
+    noite = _pub(1, "2026-12-15T21:40:00")  # depois da rodada das 17:20; a das 22:20 foi cortada
+    avisado = _pub(2, "2026-12-15T10:00:00")
+    anteontem = _pub(3, "2026-12-14T21:00:00")  # PNCP: só recupera D-1
+    vence_logo = _pub(4, "2026-12-15T22:00:00", dataEncerramentoProposta="2026-12-18T10:00:00")
+    hoje = _pub(5, "2026-12-16T05:00:00")
+    eds = [noite, avisado, anteontem, vence_logo, hoje]
+    vistos = {avisado["numeroControlePNCP"]}
+    assert [e["objetoCompra"] for e in be.editais_do_dia(eds, dias, agora, vistos)] == ["Papel 1", "Papel 5"]
+    assert [e["objetoCompra"] for e in be.editais_do_dia(eds, dias, agora)] == ["Papel 5"], "sem histórico, só o dia"
+    # Vencendo continua só no bloco vermelho, mesmo atrasado.
+    assert [e["objetoCompra"] for e in be.editais_vencendo(eds, agora)] == ["Papel 4"]
+
+
+def test_aviso_de_diario_com_data_de_dois_dias_atras_entra():
+    agora = _br(2026, 12, 16, 12, 20)  # quarta
+    dias = be.dias_da_edicao(agora.date(), {})
+    diario = _pub(1, "2026-12-14", fonte="Diário AM", fonteId="diario-am")
+    diario_velho = _pub(2, "2026-12-12", fonte="Diário AM", fonteId="diario-am")  # D-4: fora
+    portal = _pub(3, "2026-12-14T10:00:00", fonte="Portal X", fonteId="portalx")  # portal comum: só D-1
+    assert [e["objetoCompra"] for e in be.editais_do_dia([diario, diario_velho, portal], dias, agora, set())] == ["Papel 1"]
+
+
+def test_fim_de_semana_e_feriado_acumulam_e_a_sexta_a_noite_volta_na_segunda():
+    d = be.date
+    agora = _br(2026, 12, 28, 6, 20)  # segunda depois do Natal (sexta 25/12)
+    dias = be.dias_da_edicao(agora.date(), {d(2026, 12, 25): "Natal"})
+    eds = [_pub(1, "2026-12-24T22:00:00"), _pub(2, "2026-12-25T09:00:00"), _pub(3, "2026-12-26T09:00:00"),
+           _pub(4, "2026-12-27T09:00:00"), _pub(5, "2026-12-28T05:00:00"), _pub(6, "2026-12-23T22:00:00")]
+    # Véspera (24/12) à noite não foi avisada: volta. 23/12 fica fora (D-1 conta a partir do primeiro dia da edição).
+    assert [e["objetoCompra"] for e in be.editais_do_dia(eds, dias, agora, set())] == ["Papel 1", "Papel 2", "Papel 3", "Papel 4", "Papel 5"]
+
+
+def test_rodada_da_noite_perdida_entra_na_edicao_seguinte_sem_email_duplicado(monkeypatch):
+    noite = _pub(1, "2026-12-15T21:40:00")
+    historico = {"empresa:e1": []}
+    edicoes, enviados = _rodar_main(monkeypatch, [noite], historico, _br(2026, 12, 16, 6, 20))
+    assert edicoes == [(be.date(2026, 12, 16), 1, "empresa:e1")] and enviados == [(1, 0, 1101, 1)]
+    # Rodada das 12:20: já avisado nesta edição, não manda de novo e a edição segue com ele.
+    assert _rodar_main(monkeypatch, [noite], historico, _br(2026, 12, 16, 12, 20)) == ([], [])
+    # Dia seguinte: está no histórico de vistos, não volta.
+    assert _rodar_main(monkeypatch, [noite], historico, _br(2026, 12, 17, 6, 20)) == ([], [])
+
+
+def test_historico_indisponivel_nao_envia_a_rodada(monkeypatch):
+    # Histórico vazio por falha faria todo cliente parecer novo e reenviaria o dia e os atrasados de D-1.
+    def falha(req, timeout=None):
+        raise OSError("Supabase fora do ar")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "x")
+    monkeypatch.setattr(be.urllib.request, "urlopen", falha)
+    assert be.carregar_historico() is None
+    monkeypatch.setattr(be, "carregar_historico", lambda: None)
+    monkeypatch.setattr(be, "montar_lista_destinatarios", lambda: pytest.fail("não pode seguir sem histórico"))
+    be.main()
+
+
+def test_conferencia_dos_itens_acima_do_teto_vale_pelo_texto_e_nao_some(monkeypatch):
+    monkeypatch.setattr(be, "MAX_CONFERIR_ITENS", 1)
+    pool = {"AM": [{"numeroControlePNCP": "A", "objetoCompra": "Mesa"},
+                   {"numeroControlePNCP": "B", "objetoCompra": "Locação de estrutura para eventos"},
+                   {"numeroControlePNCP": "C", "objetoCompra": "Material diverso"}]}
+    lidos = []
+    ler = lambda n: lidos.append(n) or "TENDA PARA EVENTOS"
+    # A foi conferido nos itens; B passou do teto mas tem o termo no objeto; C passou do teto e não tem: fica de fora.
+    assert be.conferir_achados({"evento": ["A", "B", "C"]}, pool, ler_nomes=ler) == {"evento": ["A", "B"]}
+    assert lidos == ["A"]
+
+
 def test_email_mostra_vencendo_em_bloco_vermelho_separado_da_contagem_do_dia():
     agora = _br(2026, 12, 14, 12, 20)
     vencendo = ["3 licitações do seu filtro vencem nos próximos 7 dias"]
@@ -812,7 +887,8 @@ def test_edicao_grava_a_contagem_do_dia_e_rodada_repetida_nao_manda_de_novo(monk
     hoje = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-15T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
     ontem = _edital(2, "Papel toalha", dataPublicacaoPncp="2026-12-14T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
     vence = _edital(3, "Papel kraft", dataPublicacaoPncp="2026-12-15T09:00:00", dataEncerramentoProposta="2026-12-17T10:00:00")
-    historico = {"empresa:e1": []}  # já recebeu boletim antes (sem o resumo "Ainda abertas")
+    # Já recebeu boletim antes (sem o resumo "Ainda abertas"); o de ontem já foi avisado ontem e não volta (E1, 26/12).
+    historico = {"empresa:e1": [ontem["numeroControlePNCP"]]}
     edicoes, enviados = _rodar_main(monkeypatch, [hoje, ontem, vence, dict(hoje)], historico, agora)
     assert edicoes == [(agora.date(), 1, "empresa:e1")] and enviados == [(1, 1, 1101, 1)]
     # Mesma rodada de novo (manual, atrasada às 22h): nada novo no dia, nenhum e-mail nem edição regravada.
