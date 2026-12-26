@@ -120,7 +120,8 @@
     if (pncp) return { nome, url: pncp, como: "pncp", nota: null };
     const na = numeroAno(r);
     const onde = nome ? `no ${nome}` : "no portal";
-    const procure = na ? `Procure ${onde} pelo número ${na.n}/${na.ano}${r.orgao ? ` – ${r.orgao}` : ""}.` : `Procure ${onde} pelo órgão${r.orgao ? ` ${r.orgao}` : ""}.`;
+    // Sem número nem órgão a nota não diz nada ("Procure no BNC pelo órgão."): fica sem nota.
+    const procure = na ? `Procure ${onde} pelo número ${na.n}/${na.ano}${r.orgao ? ` – ${r.orgao}` : ""}.` : r.orgao ? `Procure ${onde} pelo órgão ${r.orgao}.` : null;
     if (busca) return { nome, url: busca, como: "busca", nota: procure };
     if (info || inicial) return { nome, url: inicial ? direto : info.home, como: "home", nota: procure };
     const origem = linkDisputa(r.linkSistemaOrigem) || linkDisputa(r.link);
@@ -140,8 +141,9 @@
     if (typeof url !== "string" || !url.trim() || url.length > 2000) return null;
     let texto = url.trim();
     // Auditoria 26/12 (L1): 6,6% dos links do PNCP vêm sem esquema ("app2.licitardigital.com.br/pesquisa/22994") e o botão
-    // sumia; o boletim em Python já prefixa (link_origem_valido). Só quando o começo é um domínio: "javascript:" não passa.
-    if (!/^https?:\/\//i.test(texto) && /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}([/?#]|$)/i.test(texto)) texto = `https://${texto}`;
+    // sumia. Só prefixa quando começa por "www." ou o host termina em .br/.com/.net/.org/.gov: "edital.pdf" e
+    // "processo.zip" (.zip e .mov são TLDs reais, usados em golpe) não viram link; "javascript:" também não.
+    if (!/^https?:\/\//i.test(texto) && /^(www\.[\w-]+(\.[\w-]+)+|[\w-]+(\.[\w-]+)*\.(br|com|net|org|gov))(:\d+)?([/?#]|$)/i.test(texto)) texto = `https://${texto}`;
     try {
       const u = new URL(texto);
       return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.href : null;

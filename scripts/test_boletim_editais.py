@@ -823,6 +823,18 @@ def test_rodada_da_noite_perdida_entra_na_edicao_seguinte_sem_email_duplicado(mo
     assert _rodar_main(monkeypatch, [noite], historico, _br(2026, 12, 17, 6, 20)) == ([], [])
 
 
+def test_historico_indisponivel_nao_envia_a_rodada(monkeypatch):
+    # Histórico vazio por falha faria todo cliente parecer novo e reenviaria o dia e os atrasados de D-1.
+    def falha(req, timeout=None):
+        raise OSError("Supabase fora do ar")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "x")
+    monkeypatch.setattr(be.urllib.request, "urlopen", falha)
+    assert be.carregar_historico() is None
+    monkeypatch.setattr(be, "carregar_historico", lambda: None)
+    monkeypatch.setattr(be, "montar_lista_destinatarios", lambda: pytest.fail("não pode seguir sem histórico"))
+    be.main()
+
+
 def test_conferencia_dos_itens_acima_do_teto_vale_pelo_texto_e_nao_some(monkeypatch):
     monkeypatch.setattr(be, "MAX_CONFERIR_ITENS", 1)
     pool = {"AM": [{"numeroControlePNCP": "A", "objetoCompra": "Mesa"},

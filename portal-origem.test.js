@@ -31,6 +31,9 @@ test("linkDisputa prefixa https:// quando o link vem sem esquema e começa por u
   assert.equal(linkDisputa("app2.licitardigital.com.br/pesquisa/22994"), "https://app2.licitardigital.com.br/pesquisa/22994");
   assert.equal(linkDisputa(" www.semprotocolo.com.br "), "https://www.semprotocolo.com.br/");
   assert.equal(linkDisputa("javascript.com:alert(1)"), null);
+  assert.equal(linkDisputa("host.com.br:8080/x"), "https://host.com.br:8080/x");
+  assert.equal(linkDisputa("www.portal.io/p/1"), "https://www.portal.io/p/1");
+  for (const v of ["edital.pdf", "processo.zip", "video.mov", "edital.pdf/x"]) assert.equal(linkDisputa(v), null, v);
 });
 
 // Auditoria 26/12 (L2): edital do PNCP sem link útil não pode ficar sem botão nem levar a uma home errada.
@@ -75,6 +78,8 @@ test("htmlPortal: vazio sem dados, escapa o nome e abre em nova aba", () => {
   const perigoso = htmlPortal({ usuarioNome: "BNC", linkSistemaOrigem: "javascript:alert(1)" });
   assert.doesNotMatch(perigoso, /javascript/);
   assert.match(perigoso, /href="https:\/\/bnccompras\.com\//);
+  assert.doesNotMatch(perigoso, /pelo órgão|portal-nota/, "sem número nem órgão, sem nota vazia");
+  assert.match(htmlPortal({ usuarioNome: "BNC", orgao: "Prefeitura de X" }), /Procure no BNC pelo órgão Prefeitura de X\./);
 });
 
 test("rotuloFonte: selo curto da fonte fora do PNCP pelo fonteId ou pela chave", () => {

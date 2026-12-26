@@ -8067,15 +8067,19 @@
   }
   // Auditoria 26/12 (E1): o e-mail recupera na edição seguinte o publicado depois da última rodada (noite, diário lido com
   // atraso) que ainda não tinha sido avisado. O painel põe esse edital no dia da edição que o avisou, para o link do
-  // e-mail abrir a lista com ele. Edição de jornal não conta: o jornal cobre 48 h por conta própria.
-  let bolAvisosLista = null, bolAvisosDia = new Map();
+  // e-mail abrir a lista com ele. Só contam as edições do boletim da empresa aberta (o mesmo filtro do e-mail): jornal
+  // cobre 48 h por conta própria e edição de outra empresa não pode mudar o dia deste painel.
+  let bolAvisosLista = null, bolAvisosEmpresa = null, bolAvisosDia = new Map();
   function bolDiaDoAviso(numero) {
     const lista = window.__bolEdicoesLista || [];
-    if (lista !== bolAvisosLista) {
+    const empresa = window.__filtroBoletimEmpresa || null;
+    if (lista !== bolAvisosLista || empresa !== bolAvisosEmpresa) {
       bolAvisosLista = lista;
+      bolAvisosEmpresa = empresa;
       bolAvisosDia = new Map();
       lista.forEach((e) => {
-        if (String(e.filtro_id || "").startsWith("jornal:")) return;
+        const f = String(e.filtro_id || "");
+        if (f.startsWith("jornal:") || (f.startsWith("empresa:") && f !== `empresa:${empresa}`)) return;
         const dia = bolDiaDaEdicao(e.edicao);
         (e.numeros || []).forEach((n) => { if (!bolAvisosDia.has(n) || dia < bolAvisosDia.get(n)) bolAvisosDia.set(n, dia); });
       });

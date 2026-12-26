@@ -178,8 +178,9 @@ def carregar_historico():
         with urllib.request.urlopen(req, timeout=20) as resp:
             linhas = json.loads(resp.read().decode("utf-8"))
     except Exception as e:
-        log("AVISO: falha ao carregar historico do Supabase (" + str(e) + "), comecando vazio.")
-        return {}
+        # None (e nao {}): historico vazio faria todo cliente parecer novo, reenviando o dia e os atrasados de D-1 (E1).
+        log("AVISO: falha ao carregar historico do Supabase (" + str(e) + ").")
+        return None
     if not linhas:
         return {}
     dados = linhas[0].get("dado")
@@ -1644,6 +1645,12 @@ def main():
         log("Boletim nao sera enviado nesta rodada: " + motivo + ".")
         return
     historico = carregar_historico()
+    if historico is None:
+        if not somente_email():
+            # Sem saber o que ja foi avisado nao da para mandar sem repetir e-mail: a proxima rodada da agenda tenta de novo.
+            log("Boletim nao sera enviado nesta rodada: historico de editais vistos indisponivel (evita e-mail repetido).")
+            return
+        historico = {}  # teste manual nao grava nada: segue sem historico
 
     destinatarios = montar_lista_destinatarios()
     log("Destinatarios do boletim: " + str(len(destinatarios)) + " (" + str(len(DESTINATARIOS)) +
