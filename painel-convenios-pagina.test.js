@@ -49,3 +49,20 @@ test("menu de estados fecha com toque fora (pointerdown, o Safari do iPad não m
   const trecho = html.slice(html.indexOf("  function criarSeletorUfs("), html.indexOf("  function carregarTodosMunicipios("));
   assert.match(trecho, /addEventListener\("pointerdown", \(evento\) => \{\s*if \(!componente\.contains/);
 });
+
+// 26/12: o CSV da CGU traz o município em maiúsculas e sem acento ("MAUA"); quem escolhe "Mauá" não achava nada.
+test("filtro de município e palavras-chave ignoram acento e maiúsculas (Mauá x MAUA)", () => {
+  const trecho = (de, ate) => html.slice(html.indexOf(de), html.indexOf(ate, html.indexOf(de)));
+  const ctx = { CasarTermos: require("./casar-termos.js"), ufEstaSelecionada: () => true, siglaUf: (v) => v };
+  vm.runInNewContext(`${trecho("  function normalizar(txt)", "  // Regra única com o boletim")}
+${trecho("  function bateComSegmento(", "  // Tags automáticas")}
+${trecho("  function recortarConvenios(", "  function renderizarConvenios(")}
+this.recortarConvenios = recortarConvenios;`, ctx);
+  const dados = { registros: [
+    { municipio: "MAUA", objeto: "PAVIMENTACAO DE VIAS", convenente: "MUNICIPIO DE MAUA" },
+    { municipio: "SAO PAULO", objeto: "SAUDE", convenente: "X" },
+  ] };
+  assert.deepEqual(Array.from(ctx.recortarConvenios(dados, [], "Mauá", []), (r) => r.municipio), ["MAUA"]);
+  assert.deepEqual(Array.from(ctx.recortarConvenios(dados, [], "São Paulo", []), (r) => r.municipio), ["SAO PAULO"]);
+  assert.deepEqual(Array.from(ctx.recortarConvenios(dados, [], "", ["Pavimentação"]), (r) => r.municipio), ["MAUA"]);
+});
