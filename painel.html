@@ -4555,6 +4555,10 @@
     document.addEventListener("pointerdown", (evento) => {
       if (!componente.contains(evento.target)) abrir(false);
     });
+    // Teclado: sair do menu com Tab também fecha (o pointerdown só cobre mouse/toque).
+    componente.addEventListener("focusout", (evento) => {
+      if (evento.relatedTarget && !componente.contains(evento.relatedTarget)) abrir(false);
+    });
     document.addEventListener("keydown", (evento) => {
       if (evento.key !== "Escape" || !componente.classList.contains("aberto")) return;
       abrir(false);
