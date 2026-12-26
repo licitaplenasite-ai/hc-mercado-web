@@ -49,6 +49,7 @@ const ADAPTADORES = {
   caixa_imoveis: require("./fontes/caixa_imoveis"),
   detran_am: require("./fontes/detran_am"),
   pcp: require("./fontes/pcp"),
+  csc_am: require("./fontes/csc_am"),
 };
 
 const SIMULAR = process.env.SIMULAR === "1";
