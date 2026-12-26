@@ -189,6 +189,9 @@
     if (marcaValida(sessionStorage.getItem(MARCA), VALIDADE) || marcaValida(localStorage.getItem(MARCA), LOCAL)) liberar();
   } catch (e) { /* sem marca: espera a confirmação */ }
 
+  // Sessão conferida (token renovado e cadastro aprovado): plano-trava.js espera isto para ler o plano com token novo.
+  var avisarConferida = null;
+  try { window.__lpSessaoConferida = new Promise(function (ok) { avisarConferida = ok; }); } catch (e) { /* sem Promise: plano-trava usa o relógio */ }
   async function conferir() {
     try {
       /* global SUPABASE_URL, SUPABASE_ANON_KEY */
@@ -203,6 +206,7 @@
         try { localStorage.setItem(MARCA, JSON.stringify({ usuario: sessao.user.id, ate: Date.now() + LOCAL })); } catch (e) { /* segue sem atalho */ }
       }
       liberar();
+      if (avisarConferida) avisarConferida();
     } catch (e) { irParaLogin(); }
   }
   if (window.supabase && typeof SUPABASE_URL !== "undefined") conferir();

@@ -115,3 +115,14 @@ test('pré-carga: próxima tela fora das vivas, só 2 no celular, e para antes d
   assert.equal(C.proximaPreCarga(vivas('a', 'b', 'c', 'd', 'e', 'f', 'g'), false), null);
   assert.ok(C.PRE_CARREGAR.every((t) => C.TELAS.has(t)));
 });
+
+// 26/12 (QA): tela pré-carregada nunca vista só recarrega no 1º clique quando a empresa ativa trocou (aviso da outra
+// tela ou troca no meio da carga); gravação qualquer em outra tela não recarrega todas.
+test('recarregarAoMostrar: só troca de empresa, só em tela pronta e nunca vista', () => {
+  const t = (extra) => ({ vista: false, pronta: true, empresaMudou: false, empresa: 'e1', ...extra });
+  assert.equal(C.recarregarAoMostrar(t(), 'e1'), false, 'mesma empresa');
+  assert.equal(C.recarregarAoMostrar(t(), 'e2'), true, 'empresa trocou durante a carga');
+  assert.equal(C.recarregarAoMostrar(t({ empresaMudou: true }), 'e1'), true, 'aviso de troca da outra tela');
+  assert.equal(C.recarregarAoMostrar(t({ vista: true }), 'e2'), false, 'já vista: segue o aviso de sempre');
+  assert.equal(C.recarregarAoMostrar(t({ pronta: false }), 'e2'), false, 'ainda carregando');
+});

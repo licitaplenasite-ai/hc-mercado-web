@@ -102,7 +102,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = { situacao
     if (permissao !== "granted") throw new Error("Você não confirmou. Toque de novo e escolha \"Permitir\".");
     const info = await api("GET");
     if (!info.chavePublica) throw new Error("Não foi possível concluir agora. Tente de novo em instantes.");
-    await navigator.serviceWorker.register("/sw.js"); // dentro da casca /app o registro automático não roda (abaixo)
+    // Dentro da casca /app o registro automático não roda (abaixo); a casca registra na janela de topo (casca.js).
+    try { await navigator.serviceWorker.register("/sw.js"); } catch { throw new Error("Este navegador não permite avisos no celular. Abra no Chrome ou no Edge."); }
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(info.chavePublica) });
     await api("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: nomeAparelho() });

@@ -91,13 +91,20 @@
     return (celular ? PRE_CARREGAR.slice(0, 2) : PRE_CARREGAR).find((t) => !vivas.has(t)) || null;
   }
 
-  const puras = { TELAS, MAX_VIVAS, PRE_CARREGAR, proximaPreCarga, telaDe, rotaDe, urlDaRota, saidaDe, destinoDe, maisAntiga, itemDoMenu };
+  // Tela pré-carregada que ninguém viu abre de novo no 1º clique só se a empresa ativa trocou: avisada pela outra tela
+  // ou diferente da que valia quando ela carregou (troca no meio da carga, antes de ela ouvir o aviso).
+  function recarregarAoMostrar(t, empresaAgora) {
+    return !t.vista && t.pronta && (t.empresaMudou || (t.empresa !== undefined && t.empresa !== empresaAgora));
+  }
+
+  const puras = { TELAS, MAX_VIVAS, PRE_CARREGAR, proximaPreCarga, recarregarAoMostrar, telaDe, rotaDe, urlDaRota, saidaDe, destinoDe, maisAntiga, itemDoMenu };
   if (typeof module !== 'undefined' && module.exports) { module.exports = puras; return; }
 
   const doc = document, origem = location.origin;
   const vivas = new Map(); // tela -> { tela, frame, usadaEm, pronta, esperando, vistaEm, carregadaEm, empresaMudou, vista }
   let ativa = null, pedida = null, mudanca = null;
   const $ = (id) => doc.getElementById(id);
+  const empresaAtiva = () => { try { return global.localStorage.getItem('licitaplena_empresa_operacional_id') || ''; } catch { return ''; } };
   const donaDe = (win) => { for (const t of vivas.values()) if (t.frame.contentWindow === win) return t; return null; };
   const urlDa = (t) => { try { return new URL(t.frame.contentWindow.location.href); } catch { return null; } };
 
@@ -140,7 +147,7 @@
   }
   function marcarPronta(t) {
     clearTimeout(t.relogio);
-    if (!t.pronta) { t.pronta = true; t.carregadaEm = Date.now(); t.empresaMudou = false; }
+    if (!t.pronta) { t.pronta = true; t.carregadaEm = Date.now(); t.empresaMudou = false; t.empresa = empresaAtiva(); }
     const fila = t.esperando.splice(0);
     fila.forEach((fn) => fn());
     if (!pedida || pedida.pronta) $('casca-carregando').hidden = true;
@@ -153,9 +160,9 @@
     const tela = telaDe(u.pathname), destino = '/' + tela + u.search + u.hash;
     let t = vivas.get(tela);
     if (!t) t = criar(tela, destino);
-    else if (!t.vista && t.pronta && (t.empresaMudou || (mudanca && mudanca.tela !== t.tela && mudanca.em > t.carregadaEm))) {
-      // Pré-carregada e nunca vista, com dado mudado em outra tela depois da carga: abre de novo (nada digitado nela),
-      // como abriria sem a pré-carga, em vez do aviso "Atualize esta tela".
+    else if (recarregarAoMostrar(t, empresaAtiva())) {
+      // Pré-carregada e nunca vista, com a empresa ativa trocada: abre de novo (nada digitado nela) já na empresa certa,
+      // como abriria sem a pré-carga. Outras gravações seguem o aviso "Atualize esta tela" de sempre (avisarMudanca).
       recarregar(t, (w) => w.location.replace(destino));
     } else if (t.empresaMudou && semAlteracoesConfirmado(t)) {
       // A empresa ativa mudou em outra tela: a tela que garante não ter nada digitado (__lpTemAlteracoes() === false)
@@ -212,10 +219,12 @@
       antes.frame.classList.remove('ativa');
       antes.frame.inert = true;
       antes.vistaEm = Date.now();
+      avisarVisivel(antes, false);
     }
     t.frame.classList.add('ativa');
     t.frame.inert = false;
     t.vista = true;
+    if (antes !== t) avisarVisivel(t, true);
     t.usadaEm = Date.now();
     ativa = t;
     const atual = urlDa(t);
@@ -235,6 +244,11 @@
       avisarMudanca(t);
     }
     descartarSobras();
+  }
+
+  // A tela escondida na casca continua "visible" para o navegador: o evento diz a ela (aviso-chat.js) quando está à vista.
+  function avisarVisivel(t, visivel) {
+    try { t.frame.contentWindow.dispatchEvent(new t.frame.contentWindow.CustomEvent('lp:casca-visivel', { detail: { visivel } })); } catch { /* entre documentos */ }
   }
 
   function atualizarTitulo() {
@@ -435,4 +449,6 @@
   const inicial = urlDaRota(location.hash.replace(/^#\/?/, ''), origem) || urlDaRota('painel', origem);
   abrir(inicial.href, 'replace');
   quandoPronta(pedida, () => setTimeout(() => ociosa(preCarregar), 1500));
+  // Avisos no celular (sw.js): as telas da casca estão em iframe, onde o registro falha; registra aqui, na janela de topo.
+  if (global.navigator && 'serviceWorker' in global.navigator && global.isSecureContext) global.navigator.serviceWorker.register('/sw.js').catch(() => {});
 })(typeof window !== 'undefined' ? window : globalThis);
