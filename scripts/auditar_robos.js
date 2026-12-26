@@ -77,6 +77,8 @@ function ultimosHorarios(crons, agora, quantos = 2, diasMax = 40) {
   return achados;
 }
 
+const REDISPARO_SEGURO = new Set(["monitor-processos.yml"]);
+
 // ---------- workflows locais ----------
 function lerWorkflows(pasta = PASTA) {
   return fs.readdirSync(pasta).filter((a) => /\.ya?ml$/.test(a) && a !== PROPRIO).sort().map((arquivo) => {
@@ -84,7 +86,9 @@ function lerWorkflows(pasta = PASTA) {
     const crons = [...texto.matchAll(/^\s*-\s*cron:\s*["']([^"']+)["']/gm)].map((m) => m[1]);
     // Robô que manda e-mail/push a cliente (boletim, lembretes, cobrança, chat) nunca é redisparado: rodar de novo
     // pode duplicar a mensagem. Para esses o auditor só registra e alerta o dono.
-    const enviaMensagem = /ZEPTOMAIL_TOKEN|EMAIL_SENHA_APP|VAPID|WHATSAPP/.test(texto);
+    // Exceção: o monitor só manda push/WhatsApp, que reservam cada aviso em avisos_celular_enviados antes de enviar
+    // (não repete). O GitHub pula muitos horários do cron de hora em hora dele; sem redisparo ficava 6h atrasado.
+    const enviaMensagem = /ZEPTOMAIL_TOKEN|EMAIL_SENHA_APP|VAPID|WHATSAPP/.test(texto) && !REDISPARO_SEGURO.has(arquivo);
     const nome = (texto.match(/^name:\s*["']?(.+?)["']?\s*$/m) || [])[1] || arquivo;
     return { arquivo, nome, crons, aceitaDispatch: /^\s*workflow_dispatch:/m.test(texto), enviaMensagem };
   }).filter((w) => w.crons.length);

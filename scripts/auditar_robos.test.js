@@ -128,4 +128,5 @@ test("workflows que mandam e-mail a cliente são marcados para nunca redisparar"
   assert.equal(por("boletim-editais.yml").enviaMensagem, true);
   assert.equal(por("lembretes-licitacoes.yml").enviaMensagem, true);
   assert.equal(por("coletar-fontes-extras.yml").enviaMensagem, false);
+  assert.equal(por("monitor-processos.yml").enviaMensagem, false); // push/WhatsApp não repetem: pode redisparar
 });
