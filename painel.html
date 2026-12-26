@@ -646,6 +646,8 @@
     box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.25);
   }
   .select-com-limpar { display: flex; align-items: stretch; gap: 6px; }
+  /* Tabela de convênios rola dentro do próprio quadro: entre 769 e 1023 px (iPad) ela empurrava a página para o lado. */
+  #cv-tabela { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .select-com-limpar select { flex: 1; min-width: 0; }
   .btn-limpar-select {
     background: var(--fundo-fraco); border: 1px solid var(--input-borda); color: var(--texto-fraco);
@@ -2386,9 +2388,10 @@
           <button type="button" class="btn-limpar-select" data-limpa="cv-municipio" title="Limpar município selecionado">✕</button>
         </div>
       </div>
-      <div class="campo" style="flex:2">
-        <label for="cv-palavras">Palavras-chave (opcional — filtra o objeto do convênio)</label>
-        <input id="cv-palavras" placeholder="Ex: saneamento, pavimentação, saúde">
+      <div class="campo">
+        <label for="cv-palavras">Palavras-chave (opcional)</label>
+        <input id="cv-palavras" placeholder="Ex: saneamento, pavimentação, saúde" aria-describedby="cv-palavras-ajuda">
+        <p id="cv-palavras-ajuda" class="dica-multiplos">Filtra o objeto do convênio. Separe por vírgula.</p>
       </div>
       <button class="btn-buscar" id="cv-buscar">Buscar convênios</button>
     </div>
@@ -4547,7 +4550,9 @@
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     select.addEventListener("change", () => atualizarSeletorUfs(select));
-    document.addEventListener("click", (evento) => {
+    // pointerdown, não click: no iPad/iPhone o Safari não dispara click ao tocar numa área que não é botão/link, e o menu
+    // ficava aberto por cima do Município e do botão Buscar, parecendo tela travada (dono, 26/12).
+    document.addEventListener("pointerdown", (evento) => {
       if (!componente.contains(evento.target)) abrir(false);
     });
     document.addEventListener("keydown", (evento) => {
@@ -10200,7 +10205,7 @@
 
     const registros = recortarConvenios(dados, ufs, municipioFiltro, palavras);
 
-    let html = `<div class="aviso" style="border-color:var(--aviso-neutro-borda);color:var(--aviso-neutro-texto);">Lista atualizada em ${escapeHtml(new Date(dados.atualizadoEm).toLocaleString("pt-BR"))} · convênios publicados de ${escapeHtml(dados.dataInicial || "-")} a ${escapeHtml(dados.dataFinal || "-")}.</div>`;
+    let html = `<div class="aviso" style="background:var(--fundo-fraco);border-color:var(--aviso-neutro-borda);color:var(--aviso-neutro-texto);">Lista atualizada em ${escapeHtml(new Date(dados.atualizadoEm).toLocaleString("pt-BR"))} · convênios publicados de ${escapeHtml(dados.dataInicial || "-")} a ${escapeHtml(dados.dataFinal || "-")}.</div>`;
 
     const valorTotal = registros.reduce((s, r) => s + (r.valorLiberado || r.valor || 0), 0);
     html += `<div class="cartoes">
@@ -10214,52 +10219,64 @@
       return;
     }
 
-    html += `<table><tr><th>Convenente</th><th>Objeto</th><th>Órgão concedente</th><th>UF/Município</th><th>Valor liberado</th><th>Publicação</th></tr>`;
-    registros.forEach((r, i) => {
-      const link = linkConvenio(r);
-      html += `<tr class="linha-clicavel" data-idx="${i}">
-        <td>${escapeHtml(r.convenente || "-")}</td>
-        <td>${escapeHtml((r.objeto || "-").slice(0, 90))}</td>
-        <td>${escapeHtml(r.orgao || "-")}</td>
-        <td>${escapeHtml(siglaUf(r.uf) || r.uf || "-")}${r.municipio ? " / " + escapeHtml(r.municipio) : ""}</td>
-        <td>${formatarValor(r.valorLiberado || r.valor || 0)}</td>
-        <td>${formatarDataIso(r.dataPublicacao)}${link ? ` <a class="link-pncp" href="${escapeHtml(link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Ver este convênio no Portal da Transparência"><svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg></a>` : ""}</td>
-      </tr>`;
-    });
-    html += "</table>";
-
-    alvo.innerHTML = html;
-
-    alvo.querySelectorAll("tr.linha-clicavel").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const jaSelecionada = tr.classList.contains("linha-selecionada");
-        alvo.querySelectorAll("tr.linha-selecionada").forEach((x) => x.classList.remove("linha-selecionada"));
-        const detalheExistente = alvo.querySelector(".detalhe-drilldown");
-        if (detalheExistente) detalheExistente.remove();
-        if (jaSelecionada) return;
-
-        tr.classList.add("linha-selecionada");
-        const r = registros[Number(tr.dataset.idx)];
+    // Todos os estados = a lista inteira (~1.500 convênios): desenhar tudo de uma vez criava uma tabela de ~100 mil px com
+    // um ouvinte por linha e congelava o iPad (dono, 26/12). Desenha uma página por vez (paginacao-ui.js, 25 por padrão).
+    alvo.innerHTML = html + '<div id="cv-tabela"></div><div id="cv-paginas"></div>';
+    const PG = window.LicitaPaginacao;
+    const desenharPagina = ({ pagina, tamanho }) => {
+      const f = PG ? PG.fatiar(registros, pagina, tamanho) : { itens: registros, inicio: 0, total: registros.length };
+      let tabela = `<table><tr><th>Convenente</th><th>Objeto</th><th>Órgão concedente</th><th>UF/Município</th><th>Valor liberado</th><th>Publicação</th></tr>`;
+      f.itens.forEach((r, j) => {
+        const i = f.inicio + j;
         const link = linkConvenio(r);
-        const detalhe = document.createElement("div");
-        detalhe.className = "detalhe-drilldown";
-        detalhe.innerHTML = `<dl>
-          <div><dt>Objeto completo</dt><dd>${escapeHtml(r.objeto || "-")}</dd></div>
-          <div><dt>Nº do processo</dt><dd>${escapeHtml(r.numeroProcesso || "-")}</dd></div>
-          <div><dt>Tipo de instrumento</dt><dd>${escapeHtml(r.tipoInstrumento || "-")}</dd></div>
-          <div><dt>Unidade gestora</dt><dd>${escapeHtml(r.unidadeGestora || "-")}</dd></div>
-          <div><dt>Situação</dt><dd>${escapeHtml(r.situacao || "-")}</dd></div>
-          <div><dt>Valor total</dt><dd>${escapeHtml(formatarValor(r.valor))}</dd></div>
-          <div><dt>Valor liberado</dt><dd>${escapeHtml(formatarValor(r.valorLiberado))}</dd></div>
-          <div><dt>Contrapartida</dt><dd>${escapeHtml(formatarValor(r.valorContrapartida))}</dd></div>
-          <div><dt>Início de vigência</dt><dd>${formatarDataIso(r.dataInicioVigencia)}</dd></div>
-          <div><dt>Fim de vigência</dt><dd>${formatarDataIso(r.dataFinalVigencia)}</dd></div>
-          <div><dt>Última liberação</dt><dd>${formatarDataIso(r.dataUltimaLiberacao)}</dd></div>
-          <div><dt>Link</dt><dd>${link ? `<a class="link-pncp" href="${escapeHtml(link)}" target="_blank" rel="noopener">Ver convênio completo no Portal da Transparência <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg></a>` : "-"}</dd></div>
-        </dl>`;
-        tr.after(detalhe);
+        tabela += `<tr class="linha-clicavel" data-idx="${i}">
+          <td>${escapeHtml(r.convenente || "-")}</td>
+          <td>${escapeHtml((r.objeto || "-").slice(0, 90))}</td>
+          <td>${escapeHtml(r.orgao || "-")}</td>
+          <td>${escapeHtml(siglaUf(r.uf) || r.uf || "-")}${r.municipio ? " / " + escapeHtml(r.municipio) : ""}</td>
+          <td>${formatarValor(r.valorLiberado || r.valor || 0)}</td>
+          <td>${formatarDataIso(r.dataPublicacao)}${link ? ` <a class="link-pncp" href="${escapeHtml(link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Ver este convênio no Portal da Transparência"><svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg></a>` : ""}</td>
+        </tr>`;
       });
-    });
+      tabela += "</table>";
+      const caixaTabela = document.getElementById("cv-tabela");
+      caixaTabela.innerHTML = tabela;
+      document.getElementById("cv-paginas").replaceChildren(...(PG && f.total > PG.TAMANHOS[0]
+        ? [PG.barra(document, { fatia: f, rotulo: "convênios", id: "cv-paginas-nav", mudar: (novo) => { desenharPagina(novo); caixaTabela.scrollIntoView({ block: "nearest" }); } })] : []));
+    };
+    desenharPagina({ pagina: 1, tamanho: 25 });
+
+    // Um ouvinte só para a tabela (antes, um por linha), trocado a cada busca (onclick): abre/fecha o detalhe clicado.
+    alvo.onclick = (evento) => {
+      const tr = evento.target.closest("tr.linha-clicavel");
+      if (!tr || !alvo.contains(tr)) return;
+      const jaSelecionada = tr.classList.contains("linha-selecionada");
+      alvo.querySelectorAll("tr.linha-selecionada").forEach((x) => x.classList.remove("linha-selecionada"));
+      const detalheExistente = alvo.querySelector(".detalhe-drilldown");
+      if (detalheExistente) detalheExistente.remove();
+      if (jaSelecionada) return;
+
+      tr.classList.add("linha-selecionada");
+      const r = registros[Number(tr.dataset.idx)];
+      const link = linkConvenio(r);
+      const detalhe = document.createElement("div");
+      detalhe.className = "detalhe-drilldown";
+      detalhe.innerHTML = `<dl>
+        <div><dt>Objeto completo</dt><dd>${escapeHtml(r.objeto || "-")}</dd></div>
+        <div><dt>Nº do processo</dt><dd>${escapeHtml(r.numeroProcesso || "-")}</dd></div>
+        <div><dt>Tipo de instrumento</dt><dd>${escapeHtml(r.tipoInstrumento || "-")}</dd></div>
+        <div><dt>Unidade gestora</dt><dd>${escapeHtml(r.unidadeGestora || "-")}</dd></div>
+        <div><dt>Situação</dt><dd>${escapeHtml(r.situacao || "-")}</dd></div>
+        <div><dt>Valor total</dt><dd>${escapeHtml(formatarValor(r.valor))}</dd></div>
+        <div><dt>Valor liberado</dt><dd>${escapeHtml(formatarValor(r.valorLiberado))}</dd></div>
+        <div><dt>Contrapartida</dt><dd>${escapeHtml(formatarValor(r.valorContrapartida))}</dd></div>
+        <div><dt>Início de vigência</dt><dd>${formatarDataIso(r.dataInicioVigencia)}</dd></div>
+        <div><dt>Fim de vigência</dt><dd>${formatarDataIso(r.dataFinalVigencia)}</dd></div>
+        <div><dt>Última liberação</dt><dd>${formatarDataIso(r.dataUltimaLiberacao)}</dd></div>
+        <div><dt>Link</dt><dd>${link ? `<a class="link-pncp" href="${escapeHtml(link)}" target="_blank" rel="noopener">Ver convênio completo no Portal da Transparência <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg></a>` : "-"}</dd></div>
+      </dl>`;
+      tr.after(detalhe);
+    };
   }
 
   // Guarda "ufs" (lista); a restauração aceita também o formato antigo "uf" (uma sigla).
