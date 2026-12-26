@@ -145,7 +145,7 @@ test("citação que não confere: no máximo 2 provedores por pergunta, depois d
 test("todos os provedores fora do ar: erro diz que é indisponibilidade e o que fazer", async () => {
   const r = await perguntar({ gemini: 503, groq: () => "" });
   assert.equal(r.status, 502);
-  assert.match(r.corpo.erro, /indisponível[\s\S]*1 minuto/);
+  assert.match(r.corpo.erro, /Não consegui responder agora[\s\S]*1 minuto/);
 });
 
 test("dossiê de versão anterior ainda responde: o texto oficial não depende da versão do resumo", async () => {

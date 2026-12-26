@@ -81,7 +81,7 @@ exports.handler = async (event) => {
 
     return resposta(400, { ok: false, erro: "Ação inválida." });
   } catch (erro) {
-    return resposta(502, { ok: false, erro: "A fonte pública de preços não respondeu agora. Tente novamente em instantes." });
+    return resposta(502, { ok: false, erro: "Não foi possível consultar agora. Tente de novo em instantes." });
   } finally {
     clearTimeout(timeout);
   }

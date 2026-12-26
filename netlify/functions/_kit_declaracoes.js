@@ -94,7 +94,7 @@ async function gerarLote({c,empresa,processo,perfil,store,body}){
   catch(e){
    // Corrida com outra aba/usuário: a peça já existe com o mesmo id; continua idempotente.
    if(e.status===409){existentes.push({documentoId:plano.documentoId,modeloCodigo:plano.modeloCodigo});continue;}
-   if(e.status===404||e.status===400)falhar('Declarações em lote indisponíveis neste ambiente ou rascunho recusado. Confira e tente de novo.',e.status===404?503:400);
+   if(e.status===404||e.status===400)falhar('Não foi possível gerar as declarações agora. Confira o rascunho e tente de novo.',e.status===404?503:400);
    throw e;
   }
  }

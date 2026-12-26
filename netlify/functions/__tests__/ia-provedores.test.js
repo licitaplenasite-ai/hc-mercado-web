@@ -78,7 +78,7 @@ test("todos falham: devolve o erro da Groq; sem Groq, mensagem genérica", async
   assert.deepEqual([comGroq.ok, comGroq.erro], [false, "limite da Groq"]);
   const semGroq = await responderComFallback(MENSAGENS, OPCOES, { env: { GEMINI_API_KEY: "k" }, fetchFn: fetchPorHost(falha) });
   assert.equal(semGroq.ok, false);
-  assert.match(semGroq.erro, /indisponíveis/);
+  assert.match(semGroq.erro, /Não consegui concluir a análise agora/);
 });
 
 test("não inicia novo provedor depois do orçamento total de tempo", async () => {

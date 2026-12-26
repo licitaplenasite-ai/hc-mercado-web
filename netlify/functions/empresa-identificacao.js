@@ -10,7 +10,7 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const COLUNAS_PERFIL='empresa_id,organizacao_id,nome_fantasia,telefone,email,inscricao_estadual,inscricao_municipal,porte,regime_tributario,aliquota_efetiva,tributos_fonte,banco,proposta_padrao,logo_caminho,logo_hash,versao,atualizado_por,atualizado_em,uf_sede';
 const COLUNAS_PREMISSA='segmento,uf,tributos_percentual,frete_percentual,garantia_percentual,margem_percentual,margem_minima_percentual,atualizado_em';
 // Banco sem operacao_perfil_empresa.sql: o PostgREST responde 404 e request() vira 503 genérico.
-const comTabelaPerfil=async promessa=>{try{return await promessa;}catch(e){if(e.status===503)falhar('O perfil da empresa ainda não está disponível neste ambiente.',503);throw e;}};
+const comTabelaPerfil=async promessa=>{try{return await promessa;}catch(e){if(e.status===503)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);throw e;}};
 // A RLS do perfil devolve 0 linhas ao papel leitura e também à empresa sem perfil: o papel desempata.
 async function papelNaEmpresa({rest,empresa,userId}){
  const membros=(await rest(`operacao_membros?usuario_id=eq.${userId}&organizacao_id=eq.${empresa.organizacao_id}&select=usuario_id,organizacao_id,empresa_id,papel`)).filter(m=>m.usuario_id===userId&&m.organizacao_id===empresa.organizacao_id&&(m.empresa_id===null||m.empresa_id===empresa.id));
@@ -72,7 +72,7 @@ exports.handler=async event=>{
  const headers=cabecalhosPadrao(event);const resposta=(status,body)=>({statusCode:status,headers,body:JSON.stringify(body)});
  if(event.httpMethod==='OPTIONS')return resposta(204,{});
  if(event.httpMethod!=='POST')return resposta(405,{erro:'Método não permitido.'});
- if(process.env.IDENTIFICACAO_EMPRESA_LOCAL!=='1')return resposta(503,{erro:'Identificação da empresa ainda não habilitada neste ambiente.'});
+ if(process.env.IDENTIFICACAO_EMPRESA_LOCAL!=='1')return resposta(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
  try{
  const auth=await exigirUsuarioAprovado(event);if(!auth.ok)return resposta(auth.status,{erro:auth.erro});
  if(typeof event.body!=='string'||event.body.length>Math.ceil(LIMITES.upload/3)*4+4096)falhar('Solicitação muito grande.',413);
@@ -100,7 +100,7 @@ exports.handler=async event=>{
  const {extrairDocumento}=require('./_empresa_documentos');const extracao=await extrairDocumento(bytes,empresa);
  for(const campo of p.campos){const ev=extracao.evidencias.find(e=>e.campo===campo&&e.pagina===p.pagina&&e.trecho===p.trecho&&e.valor===validado.dados[campo]);if(!ev)falhar('A fonte não comprova este campo. Confira e confirme como preenchimento manual.');}
  proveniencia.push({...p,arquivoCaminho:d.arquivo_caminho});}
- const svc=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!svc)falhar('Confirmação indisponível neste ambiente.',503);
+ const svc=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!svc)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  const r=await fetch(URL+'/rest/v1/rpc/confirmar_identificacao_empresa',{method:'POST',headers:{apikey:svc,Authorization:'Bearer '+svc,'Content-Type':'application/json'},body:JSON.stringify({p_empresa:empresa.id,p_usuario:auth.userId,p_razao:empresa.razao_social,p_cnpj:empresa.cnpj,p_dados:validado.dados,p_proveniencia:proveniencia})});if(!r.ok)falhar('Não foi possível confirmar. Confira o cadastro e os documentos.',409);
  const p=await r.json();return resposta(200,{empresa,perfil:perfilPublico(Array.isArray(p)?p[0]:p)});
  }

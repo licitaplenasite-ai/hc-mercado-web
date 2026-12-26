@@ -5,7 +5,7 @@ exports.handler = async event => {
   if (event.httpMethod === 'OPTIONS') return responder(204,{});
   if (event.httpMethod === 'GET') return responder(200,{habilitada:habilitada()});
   if (event.httpMethod !== 'POST') return responder(405,{erro:'Método não permitido.'});
-  if (!habilitada()) return responder(503,{erro:'Confirmações temporariamente indisponíveis.'});
+  if (!habilitada()) return responder(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
   if (String(event.body || '').length > 3000) return responder(413,{erro:'Pedido muito grande.'});
   let dados;
   try { dados = JSON.parse(event.body || '{}'); } catch (_) { return responder(400,{erro:'Pedido inválido.'}); }

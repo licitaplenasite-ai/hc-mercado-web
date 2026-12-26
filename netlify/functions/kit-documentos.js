@@ -93,7 +93,7 @@ function criarHandler({carregarEvidenciaPortal=async()=>null,ponteLeitura=null}=
  const responder=(statusCode,body)=>({statusCode,headers:{...cabecalhosPadrao(event),'Cache-Control':'no-store'},body:JSON.stringify(body)});
  if(event.httpMethod==='OPTIONS')return responder(204,{});
  if(event.httpMethod!=='POST')return responder(405,{erro:'Método não permitido.'});
- if(process.env.IDENTIFICACAO_EMPRESA_LOCAL!=='1')return responder(503,{erro:'Identificação empresarial indisponível neste ambiente.'});
+ if(process.env.IDENTIFICACAO_EMPRESA_LOCAL!=='1')return responder(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
  let body;
  try{
  const auth=await exigirUsuarioLogado(event);if(!auth.ok)return responder(auth.status,{erro:auth.erro});
@@ -107,7 +107,7 @@ function criarHandler({carregarEvidenciaPortal=async()=>null,ponteLeitura=null}=
  const acaoLeitura=['iniciarLeitura','registrarLeitura','cancelarLeitura','consultarLeituras','confirmarCorrespondencias'].includes(body?.acao);
  if(acaoLeitura){
   if(!require('./_ponte_leitura').validarPedido(body))falhar('Contrato de leitura inválido.',400);
-  if(typeof ponteLeitura!=='function')return responder(503,{erro:'Canal de leitura indisponível neste ambiente.'});
+  if(typeof ponteLeitura!=='function')return responder(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
   if(body.acao==='cancelarLeitura'){
    const atual=await exigirUsuarioLogado(event);if(!atual.ok||atual.userId!==auth.userId)return responder(403,{erro:'Sessão alterada.'});
    const cancelada=await ponteLeitura({event,body});return responder(cancelada.status||200,cancelada);

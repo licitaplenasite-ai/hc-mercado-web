@@ -25,7 +25,7 @@ test('lerEscolha: itens em ordem natural, participar/tipoBeneficio e porte do pe
 });
 test('lerEscolha: banco sem a coluna responde 503 com aviso; lista incompleta é recusada; perfil ausente = porte null',async()=>{
  let s=simular(()=>json({code:'42703'},400));
- try{await assert.rejects(lerEscolha({...base,body:{}}),{status:503,message:/escolha de itens ainda não está disponível/});}finally{s.restaurar();}
+ try{await assert.rejects(lerEscolha({...base,body:{}}),{status:503,message:/Não foi possível concluir agora/});}finally{s.restaurar();}
  s=simular(()=>json([linha(1)],200,{'content-range':'0-0/1500'}));
  try{await assert.rejects(lerEscolha({...base,body:{}}),{status:503,message:/mais de 1000 itens/});}finally{s.restaurar();}
  s=simular(url=>url.includes('operacao_perfil_empresa')?json({code:'42P01'},404):json([linha(1)],200,{'content-range':'0-0/1'}));

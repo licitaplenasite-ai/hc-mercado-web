@@ -33,6 +33,6 @@ exports.handler = async (event) => {
     });
   } catch (e) {
     console.warn('situacao-sicaf:', e.message);
-    return resposta(503, { erro: 'O Compras.gov.br não respondeu agora. Tente de novo em instantes.' });
+    return resposta(503, { erro: 'Não foi possível consultar agora. Tente de novo em instantes.' });
   }
 };

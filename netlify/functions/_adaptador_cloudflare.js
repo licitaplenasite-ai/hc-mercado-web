@@ -86,7 +86,7 @@ async function executarHandler(handler, request, opcoes = {}) {
     return resultadoParaResponse(resultado, opcoes);
   } catch (e) {
     console.error("adaptador-cloudflare: falha no handler", e?.name || "erro");
-    return new Response(JSON.stringify({ erro: "Erro interno ao processar a requisição." }), {
+    return new Response(JSON.stringify({ erro: "Não foi possível concluir agora. Tente de novo em instantes." }), {
       status: 500,
       headers: { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" },
     });

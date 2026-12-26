@@ -580,7 +580,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   }
   async function gravar(acao, mensagem) {
     const { error } = await acao;
-    if (error) { console.warn('Órgão: não salvo', error); aviso('Não foi possível salvar. Tente de novo.', 'erro'); return false; }
+    if (error) { console.warn('Órgão: não salvo', error); aviso(error.code === 'P0001' ? error.message : 'Não foi possível salvar. Tente de novo.', 'erro'); return false; }
     await lerRegistros(); desenhar(); aviso(mensagem, 'info'); return true;
   }
   const base = () => ({ organizacao_id: estado.orgId, orgao_chave: estado.chave, orgao_nome: (estado.nome || F.formatarCnpj(estado.cnpj)).slice(0, 300) });

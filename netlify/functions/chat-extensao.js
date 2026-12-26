@@ -167,7 +167,7 @@ exports.handler = async (event, contexto) => {
   if (event.httpMethod !== "POST") return responder(405, { erro: "Método não permitido." });
   const auth = await exigirUsuarioAprovado(event);
   if (!auth.ok) return responder(auth.status, { erro: auth.erro });
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Gravação do chat indisponível neste ambiente." });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível concluir agora. Tente de novo em instantes." });
   if (String(event.body || "").length > MAX_CORPO) return responder(413, { erro: "Pedido grande demais." });
   let corpo;
   try { corpo = JSON.parse(event.body || ""); } catch { return responder(400, { erro: "JSON inválido." }); }

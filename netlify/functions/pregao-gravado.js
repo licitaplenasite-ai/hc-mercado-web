@@ -171,7 +171,7 @@ exports.handler = async (event) => {
   const auth = await exigirUsuarioAprovado(event);
   if (!auth.ok) return responder(auth.status, { erro: auth.erro });
   // Sem chave de serviço não há onde gravar nem de onde ler: não há "modo sem banco" útil aqui.
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Gravação de pregões indisponível neste ambiente." });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível concluir agora. Tente de novo em instantes." });
 
   try {
     if (event.httpMethod === "GET") {

@@ -44,7 +44,7 @@ function persistencia(c,empresa,processo,userId){
  };
  const exigirVersao=(d,body)=>{referencia(body);if(d.versao!==body.versaoEsperada)falhar('Documento alterado em outra aba. Reabra antes de continuar.',409);};
  const rpc=async(nome,p)=>{
- const key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!key)falhar('Persistência de documentos indisponível neste ambiente.',503);
+ const key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!key)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  // O helper REST compartilhado converte conflitos em 503; a RPC preserva o CAS aqui.
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
  try{

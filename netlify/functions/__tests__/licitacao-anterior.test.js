@@ -234,7 +234,7 @@ test("coleta: fonte fora do ar vira aviso, não exceção", async () => {
   const r = await L.coletar({ uasg: "788820", alvos: [{ catmat: "463574" }], desdeAno: 2023,
     fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }) });
   assert.deepEqual(r.compras, []);
-  assert.ok(r.avisos.some((a) => /Pesquisa de Preços não respondeu/.test(a)));
+  assert.ok(r.avisos.some((a) => /Sem preços da Pesquisa de Preços/.test(a)));
 });
 
 test("gravar: upsert por grupo de colunas, na ordem compra -> item -> participação", async () => {

@@ -49,7 +49,7 @@ test("teto de páginas recusa lista truncada", async () => {
 });
 
 test("erro de rede, HTTP de erro e corpo inválido viram 502", async () => {
-  await assert.rejects(listarNumerosItens(CNPJ, 2026, 41, { fetch: fetchFalso([new TypeError("fetch failed")]).fetch }), { status: 502, message: "Fonte PNCP indisponível." });
+  await assert.rejects(listarNumerosItens(CNPJ, 2026, 41, { fetch: fetchFalso([new TypeError("fetch failed")]).fetch }), { status: 502, message: "Não foi possível consultar agora. Tente de novo em instantes." });
   await assert.rejects(listarNumerosItens(CNPJ, 2026, 41, { fetch: async () => json({}, 500) }), { status: 502 });
   await assert.rejects(listarNumerosItens(CNPJ, 2026, 41, { fetch: async () => json({ itens: [] }) }), { status: 502, message: "Resposta PNCP inválida." });
   await assert.rejects(listarNumerosItens(CNPJ, 2026, 41, { fetch: async () => json([{ numeroItem: "1" }]) }), { status: 502 });

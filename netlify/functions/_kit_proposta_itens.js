@@ -28,7 +28,7 @@ async function paginaComFallback(pagina,soParticipar=false){
   if(r.ok)return {r,precoDisponivel,porNumero};
   if(!await colunaInexistente(r))break;
  }
- falhar('Serviço de documentos indisponível.',r.status===403?403:503);
+ falhar('Não foi possível concluir agora. Tente de novo em instantes.',r.status===403?403:503);
 }
 // Ordem de exibição: número do item em ordem natural ("2" antes de "10"), depois id.
 const COLLATOR=new Intl.Collator('pt-BR',{numeric:true,sensitivity:'base'});

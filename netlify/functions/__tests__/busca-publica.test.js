@@ -59,7 +59,7 @@ test("sem chave de serviço responde 503 amigável", async () => {
   await comFetch(async (chamadas) => {
     const r = await handler(evento({ termo: "uniformes" }));
     assert.equal(r.statusCode, 503);
-    assert.match(JSON.parse(r.body).erro, /indisponível/);
+    assert.match(JSON.parse(r.body).erro, /Não foi possível buscar agora/);
     assert.equal(r.headers["Cache-Control"], "no-store");
     assert.equal(chamadas.length, 0);
   }, { chave: null });

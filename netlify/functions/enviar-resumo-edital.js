@@ -42,7 +42,7 @@ function mensagemErroZepto(status, corpo) {
   if (codigos.has("SERR_157")) return "A chave de envio do ZeptoMail não é válida ou foi revogada. Atualize a variável secreta ZEPTOMAIL_TOKEN.";
   if (codigos.has("SMI_115")) return "O limite diário do agente de e-mail foi atingido. Tente novamente no próximo período.";
   if (codigos.has("SERR_156")) return "O agente do ZeptoMail restringe os IPs de envio. É preciso liberar o ambiente de produção na lista de IPs autorizados.";
-  if (codigos.has("SM_113")) return "O endereço de remetente configurado não é aceito pelo ZeptoMail. Verifique o agente e o domínio licitaplena.com.br.";
+  if (codigos.has("SM_113")) return "Não foi possível enviar agora. Tente de novo em instantes.";
   const textoErro = [erro && erro.message, ...detalhes.map((d) => d && d.message)].filter(Boolean).join(" ");
   if (/token|api[ _-]?key|authentication|authorization|credencial/i.test(textoErro)) {
     return "A chave do serviço de e-mail não foi aceita. Use a Send API key do Agent do ZeptoMail na variável secreta ZEPTOMAIL_TOKEN.";
@@ -94,7 +94,7 @@ async function enviarTesteChat(event, usuario, dados) {
   const limite = await verificarLimiteDiario(usuario.userId, "teste_email_chat", LIMITE_TESTE_CHAT);
   if (!limite.ok) return resposta(event, limite.status, { erro: limite.erro });
   const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
-  if (!token) return resposta(event, 503, { erro: "O serviço de e-mail ainda não foi configurado." });
+  if (!token) return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
   const html = TESTE_CHAT.paragrafos.map((t) => `<p>${t}</p>`).join(""); // texto fixo, sem dado do cliente
   try {
     const api = await fetch(ZEPTOMAIL_URL, { method: "POST",
@@ -148,7 +148,7 @@ exports.handler = async (event) => {
 
   const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
   if (!token) {
-    return resposta(event, 503, { erro: "O serviço de e-mail ainda não foi configurado. Tente novamente após a conclusão da configuração." });
+    return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
   }
 
   try {

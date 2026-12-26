@@ -62,7 +62,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 500,
       headers,
-      body: JSON.stringify({ erro: "A consulta ao Portal da Transparência está indisponível agora. Tente de novo mais tarde." }),
+      body: JSON.stringify({ erro: "Não foi possível consultar agora. Tente de novo em instantes." }),
     };
   }
 

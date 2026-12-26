@@ -73,7 +73,7 @@ async function classificar(corpo, ctx) {
   const plano = await ctx.limitar(ctx.userId, "contador-calculo", LIMITE_CALCULO);
   if (!plano.ok) return [plano.status, { erro: plano.erro }];
   const tabela = await lerTabela(ctx.fetch).catch(() => null);
-  if (!tabela) return [503, { erro: "A tabela oficial da Receita ainda não foi copiada. Escolha a classificação à mão ou tente mais tarde." }];
+  if (!tabela) return [503, { erro: "Sem a tabela oficial agora. Escolha a classificação à mão ou tente de novo em instantes." }];
   const chave = createHash("sha256").update(normalizar(descricao)).digest("hex");
   // Cache compartilhado só com descrição que veio do edital (dado público); texto digitado pelo cliente não é guardado.
   const doEdital = corpo.doEdital === true;
@@ -89,7 +89,7 @@ async function classificar(corpo, ctx) {
   if (!limite.ok) return [limite.status, { erro: limite.erro }];
   const r = await ctx.responder([{ role: "system", content: `${INSTRUCOES}\nLista oficial:\n${listaParaIa(tabela)}` }, { role: "user", content: `<item>${descricao}</item>` }],
     { maxTokens: 600, timeoutMs: 12000, json: true, economico: limite.economico === true }, { env: ctx.env });
-  if (!r.ok) return [502, { erro: "A IA não respondeu agora. Tente de novo ou escolha a classificação à mão." }];
+  if (!r.ok) return [502, { erro: "Sem sugestão automática agora. Tente de novo ou escolha a classificação à mão." }];
   const s = validarSugestao(lerJson(r.texto), tabela);
   if (!s) return [502, { erro: "A IA não devolveu uma classificação válida. Escolha à mão." }];
   if (doEdital) {
@@ -171,7 +171,7 @@ async function tabelaPublica(ctx) {
   const limite = await ctx.limitar(ctx.userId, "contador-calculo", LIMITE_CALCULO);
   if (!limite.ok) return [limite.status, { erro: limite.erro }];
   const t = await lerTabela(ctx.fetch).catch(() => null);
-  if (!t) return [503, { erro: "A tabela oficial da Receita ainda não foi copiada. Tente mais tarde." }];
+  if (!t) return [503, { erro: "Não foi possível consultar agora. Tente de novo em instantes." }];
   return [200, { versaoDb: t.versaoDb, dataVersaoDb: t.dataVersaoDb, copiadoEm: t.copiadoEm, linhas: t.linhas }];
 }
 

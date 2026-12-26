@@ -25,7 +25,7 @@ const ORCAMENTO_TOTAL_MS = 48000;
 // Abaixo disso uma nova tentativa só atrasaria a resposta de erro.
 const MINIMO_POR_TENTATIVA_MS = 3000;
 const MAX_RESPOSTAS_INVALIDAS = 2;
-const ERRO_TODOS_FALHARAM = "Os provedores de IA estão indisponíveis agora. Tente novamente mais tarde; os dados básicos da licitação continuam acessíveis.";
+const ERRO_TODOS_FALHARAM = "Não consegui concluir a análise agora. Tente novamente mais tarde; os dados básicos da licitação continuam acessíveis.";
 
 const lista = (valor, padrao = "") => String(valor || padrao).split(",").map((m) => m.trim()).filter(Boolean);
 const textoResposta = (valor) => typeof valor === "string" ? valor.trim() : "";

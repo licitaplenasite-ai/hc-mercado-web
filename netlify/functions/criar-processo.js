@@ -73,11 +73,11 @@ exports.handler=async event=>{
   }
   return resposta(409,{erro:'Outro cadastro desta empresa está em andamento. Tente de novo em instantes.'});
  }
- const promessa=cadastrar({userId,empresa,dados,rest,ler,resposta}).catch(()=>resposta(503,{erro:'Serviço de cadastro indisponível.'}));
+ const promessa=cadastrar({userId,empresa,dados,rest,ler,resposta}).catch(()=>resposta(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'}));
  emAndamento.set(empresa.id,{tentativaId:dados.tentativaId,userId,assinatura:chave,promessa});
  try{return {...(await promessa),headers};}finally{emAndamento.delete(empresa.id);}
  }catch{
-  return resposta(503,{erro:'Serviço de cadastro indisponível.'});
+  return resposta(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
  }
 };
 
@@ -105,12 +105,12 @@ async function cadastrar({userId,empresa,dados,rest,ler,resposta}){
  if(r&&r.ok){
   const linhas=await r.json();const p=Array.isArray(linhas)?linhas[0]:null;
   if(p&&p.id===dados.tentativaId)return resposta(201,{processo:{id:p.id,empresa_id:p.empresa_id,numero:p.numero??null,objeto:p.objeto},reaproveitado:false});
-  return resposta(503,{erro:'Serviço de cadastro indisponível.'});
+  return resposta(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
  }
  if(r&&(r.status===401||r.status===403))return resposta(403,{erro:'Acesso não autorizado.'});
  // Resposta perdida, conflito de PK ou erro transitório: reconcilia pelo mesmo id antes de decidir.
  const reconhecida=await porId();
  if(reconhecida)return comparar({linha:reconhecida,empresa,userId,dados,resposta});
  if(r&&r.status===409)return resposta(409,{erro:'Esta tentativa já está em uso.'});
- return resposta(503,{erro:'Serviço de cadastro indisponível.'});
+ return resposta(503,{erro:'Não foi possível concluir agora. Tente de novo em instantes.'});
 }

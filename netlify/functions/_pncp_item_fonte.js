@@ -22,7 +22,7 @@ function quantidadeOriginal(text){
  value(0,true);return quantidade;
 }
 async function lerJsonLimitado(response){
- if(!response.ok||response.redirected||!response.body)falhar('Fonte PNCP indisponível.',502);
+ if(!response.ok||response.redirected||!response.body)falhar('Não foi possível consultar agora. Tente de novo em instantes.',502);
  const reader=response.body.getReader(),chunks=[];let total=0;
  try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>131072)falhar('Resposta PNCP excede o limite.',502);chunks.push(value);}}finally{try{await reader.cancel();}catch{ /* Preserve the original read failure. */ }}
  try{const texto=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));const raw=JSON.parse(texto);return {raw,quantidade:quantidadeOriginal(texto),texto};}catch{falhar('Resposta PNCP inválida.',502);}
@@ -54,9 +54,9 @@ async function numerosDaPagina(cnpj,ano,seq,p,tamanho,{fetch:fetchImpl=(...a)=>f
  try{
   const r=await fetchImpl(`${BASE}/${cnpj}/compras/${ano}/${Number(seq)}/itens?pagina=${p}&tamanhoPagina=${tamanho}`,{method:'GET',redirect:'manual',cache:'no-store',signal:ctrl.signal,headers:{Accept:'application/json'}});
   if(r.status===204)return [];
-  if(!r.ok)falhar('Fonte PNCP indisponível.',502);
+  if(!r.ok)falhar('Não foi possível consultar agora. Tente de novo em instantes.',502);
   lista=await r.json();
- }catch(e){if(e.status)throw e;falhar('Fonte PNCP indisponível.',502);}finally{clearTimeout(timer);}
+ }catch(e){if(e.status)throw e;falhar('Não foi possível consultar agora. Tente de novo em instantes.',502);}finally{clearTimeout(timer);}
  if(!Array.isArray(lista))falhar('Resposta PNCP inválida.',502);
  return lista.map(it=>{if(!Number.isSafeInteger(it?.numeroItem)||it.numeroItem<1)falhar('Resposta PNCP inválida.',502);return it.numeroItem;});
 }

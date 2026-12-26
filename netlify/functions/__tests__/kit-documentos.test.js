@@ -295,7 +295,7 @@ test('banco sem as colunas novas: listagem cai no select antigo e ações novas 
  const c=await f.run({acao:'consultar'});assert.equal(c.statusCode,200);assert.equal(c.json.precoDisponivel,false);assert.equal(c.json.itens[0].valorUnitario,'1.25');
  const l=await f.run({acao:'listarItens'});assert.equal(l.statusCode,200);assert.equal(l.json.precoDisponivel,false);
  for(const body of [{acao:'salvarPrecoItem',itemId:ids.item,custoUnitario:'1.00',valorUnitarioMinimo:null},{acao:'salvarReferencia',itemId:ids.item,preco:'1.00',em:'2026-11-18T10:00:00Z'},{acao:'salvarPremissas',tributos:null,garantia:null,margem:null,margemMinima:null,frete:null},{acao:'importarPlanilha',texto:csv(['1;;;;;;;;1,00'])}]){
-  const r=await f.run(body);assert.equal(r.statusCode,503);assert.match(r.json.erro,/ainda não estão disponíveis/);
+  const r=await f.run(body);assert.equal(r.statusCode,503);assert.match(r.json.erro,/Não foi possível concluir agora/);
  }
  assert.equal(f.state.posts.length,0);
 });
@@ -312,7 +312,7 @@ test('lerPremissas devolve as premissas do processo por GET próprio; sem permis
  assert.equal(negado.statusCode,403);assert.equal(negado.json.premissas,undefined);
  f.state.membro=null;assert.equal((await f.run({acao:'lerPremissas'})).statusCode,403);
  const antigo=fixture(t,{semColunas:true});const r503=await antigo.run({acao:'lerPremissas'});
- assert.equal(r503.statusCode,503);assert.match(r503.json.erro,/ainda não estão disponíveis/);
+ assert.equal(r503.statusCode,503);assert.match(r503.json.erro,/Não foi possível concluir agora/);
 });
 test('listagem marca origemPncp por item pelo embed, sem mudar o select do kit',async t=>{
  const f=fixture(t,{origens:[ids.item]});f.state.itens.push({...f.state.itens[0],id:outro,identificador:'2'});

@@ -201,7 +201,7 @@ function lerPedido(corpo) {
   if (acao === "buscar") return q.length >= 3 ? { acao, q: q.toLocaleLowerCase("pt-BR") } : { status: 400, erro: "Digite pelo menos 3 letras." };
   return { status: 400, erro: "Ação inválida." };
 }
-const ERRO_PNCP = "O PNCP não respondeu agora. Tente de novo em alguns minutos.";
+const ERRO_PNCP = "Não foi possível consultar agora. Tente de novo em instantes.";
 
 exports.handler = async (event, contexto = {}) => {
   const headers = { ...cabecalhosPadrao(event), "Cache-Control": "no-store" };

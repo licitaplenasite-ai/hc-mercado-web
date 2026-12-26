@@ -76,7 +76,7 @@ exports.handler = async (event) => {
   if (!["GET", "POST"].includes(event.httpMethod)) return responder(405, { erro: "Método não permitido." });
   const auth = await exigirUsuarioAprovado(event);
   if (!auth.ok) return responder(auth.status, { erro: auth.erro });
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Avisos no celular indisponíveis neste ambiente." });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível concluir agora. Tente de novo em instantes." });
   const usuario = encodeURIComponent(auth.userId);
 
   try {

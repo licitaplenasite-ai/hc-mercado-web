@@ -119,7 +119,7 @@ exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return resposta(405, { erro: "Método não permitido." });
   const salt = process.env.PORTAL_IP_SALT;
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (process.env.PORTAL_CLIENTE_LIGADO !== "1" || !salt || !chave) return resposta(503, { erro: "Portal indisponível no momento." });
+  if (process.env.PORTAL_CLIENTE_LIGADO !== "1" || !salt || !chave) return resposta(503, { erro: "Não foi possível abrir agora. Tente de novo em instantes." });
 
   const b = lerCorpo(event);
   if (!b || !pedidoValido(b)) return resposta(400, { erro: "Requisição inválida." });
@@ -135,13 +135,13 @@ exports.handler = async (event) => {
       ? await chamarRpc("portal_ler", { p_token_hash: tokenHash, p_ip_hash: ipHash, p_pagina: b.pagina ?? 1 }, chave)
       : await chamarRpc("portal_responder", { p_token_hash: tokenHash, p_respostas: b.respostas, p_ip_hash: ipHash }, chave);
   } catch {
-    return resposta(503, { erro: "Portal indisponível no momento. Tente de novo em instantes." });
+    return resposta(503, { erro: "Não foi possível abrir agora. Tente de novo em instantes." });
   }
   if (!r.ok) {
     const codigo = r.dados?.code;
     if (codigo === "PT400" || r.status === 400) return resposta(400, { erro: "Requisição inválida." });
     if (codigo === "PT403" || r.status === 403) return resposta(403, { erro: "Acesso não autorizado." });
-    return resposta(503, { erro: "Portal indisponível no momento. Tente de novo em instantes." });
+    return resposta(503, { erro: "Não foi possível abrir agora. Tente de novo em instantes." });
   }
   const d = r.dados;
   if (d === null || typeof d !== "object") return resposta(404, { erro: LINK_INVALIDO });

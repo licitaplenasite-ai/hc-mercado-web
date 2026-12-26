@@ -101,7 +101,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = { situacao
     if (permissao === "denied") return;
     if (permissao !== "granted") throw new Error("Você não confirmou. Toque de novo e escolha \"Permitir\".");
     const info = await api("GET");
-    if (!info.chavePublica) throw new Error("Os avisos no celular ainda não foram ligados no LicitaPlena. Fale com a equipe.");
+    if (!info.chavePublica) throw new Error("Não foi possível concluir agora. Tente de novo em instantes.");
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(info.chavePublica) });
     await api("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: nomeAparelho() });

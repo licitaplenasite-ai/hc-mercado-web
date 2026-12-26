@@ -121,7 +121,7 @@ exports.handler = async (event, contexto) => {
     const cnpj = String(dados.cnpj || "").replace(/\D/g, "");
     if (!A.cnpjValido(cnpj)) return responder(400, { erro: "Informe um CNPJ válido (14 dígitos)." });
     // Sem chave de serviço não há onde guardar nem fila para o robô: a tela mostra só o que já está no banco.
-    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Coleta indisponível neste ambiente." });
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível consultar agora. Tente de novo em instantes." });
     const [linha] = await (await rest(`historico_cnpj_consultas?cnpj=eq.${cnpj}&select=*`)).json();
     if (linha && linha.situacao !== "falhou" && Date.now() - Date.parse(linha.gerado_em) < VALIDADE_MS) {
       // Quem pede de novo uma análise ainda parcial está esperando: o robô atende por pedido_em (scripts/analise_cnpj.js).
@@ -162,7 +162,7 @@ exports.handler = async (event, contexto) => {
 // devolve o guardado (guardado: true, vencido: true) em vez de nada.
 async function cadastro(usuario, cnpj, responder, { fetchImpl = (...a) => fetch(...a), agora = Date.now() } = {}) {
   if (!A.cnpjValido(cnpj)) return responder(400, { erro: "Informe um CNPJ válido (14 dígitos)." });
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Consulta cadastral indisponível neste ambiente." });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível consultar agora. Tente de novo em instantes." });
   const [guardado] = await (await rest(`empresas_cadastro?cnpj=eq.${cnpj}&select=*`)).json();
   if (guardado && agora - Date.parse(guardado.consultado_em) < VALIDADE_CADASTRO_MS) return responder(200, { cadastro: guardado, guardado: true });
   const cota = await verificarLimiteDiario(usuario.userId, "analise-cnpj-cadastro", LIMITE_CADASTRO_DIARIO);
@@ -170,7 +170,7 @@ async function cadastro(usuario, cnpj, responder, { fetchImpl = (...a) => fetch(
   let linha;
   try { linha = await A.buscarCadastro(fetchImpl, cnpj); } catch (e) {
     console.warn("analise-cnpj cadastro:", e.message);
-    return guardado ? responder(200, { cadastro: guardado, guardado: true, vencido: true }) : responder(502, { erro: "A base da Receita não respondeu agora. Tente de novo em instantes." });
+    return guardado ? responder(200, { cadastro: guardado, guardado: true, vencido: true }) : responder(502, { erro: "Não foi possível consultar agora. Tente de novo em instantes." });
   }
   if (!linha) return responder(404, { erro: "CNPJ não encontrado na base aberta da Receita." });
   const salvo = { ...linha, consultado_em: new Date(agora).toISOString() };

@@ -5,14 +5,14 @@ const ANON='sb_publishable_yH695cc52QUKYfFEgV5RwQ_0a8GLIeb';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function carregarContextoIdentificacao(event,userId,empresaId){
  const token=event.headers?.authorization||event.headers?.Authorization;
- const request=async(path,op={})=>{const r=await fetch(URL+path,{...op,headers:{apikey:ANON,Authorization:token,...op.headers}});if(!r.ok)falhar('Serviço de documentos indisponível.',r.status===403?403:503);return r;};
+ const request=async(path,op={})=>{const r=await fetch(URL+path,{...op,headers:{apikey:ANON,Authorization:token,...op.headers}});if(!r.ok)falhar('Não foi possível concluir agora. Tente de novo em instantes.',r.status===403?403:503);return r;};
  const rest=async path=>(await request('/rest/v1/'+path)).json();
  // Leituras que não dependem uma da outra saem juntas (07/12: em fila eram 5 idas ao banco antes de qualquer resposta).
  // As conferências seguem na mesma ordem de antes; empresa e documentos só são lidos depois do cadastro e do gate.
  const juntas=promessas=>{for(const p of promessas)p.catch(()=>{});return promessas;};
  const [pClientes,pGate]=juntas([rest(`clientes?id=eq.${userId}&select=status`),request('/rest/v1/rpc/identificacao_empresa_habilitada',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})]);
  const clientes=await pClientes;if(clientes[0]?.status!=='aprovado')falhar('Acesso não autorizado.',403);
- const gate=await pGate;if(await gate.json()!==true)falhar('Isolamento de documentos ainda não validado neste ambiente.',503);
+ const gate=await pGate;if(await gate.json()!==true)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  const empresas=await rest(`operacao_empresas?id=eq.${empresaId}&ativo=eq.true&select=id,organizacao_id,razao_social,cnpj`);const empresa=empresas[0];if(!empresa)falhar('Empresa indisponível.',404);
  // Uma leitura RLS real da tabela nova é obrigatória: sem migração, falha fechada.
  const [pPerfis,pDocumentos]=juntas([rest(`operacao_identificacao_empresa?empresa_id=eq.${empresa.id}&select=*`),rest(`operacao_documentos?empresa_id=eq.${empresa.id}&select=id,empresa_id,organizacao_id,tipo,titulo,arquivo_nome,arquivo_caminho,criado_em`)]);
@@ -31,9 +31,9 @@ async function carregarContextoIdentificacao(event,userId,empresaId){
 // CPF do representante: o papel authenticated não tem SELECT na coluna (seguranca_aprovacao_20261119.sql, M3). Quem chama
 // já conferiu com o token do usuário que ele é gestor/operador da empresa; aqui só a leitura da coluna, com a chave de serviço.
 async function lerCpfRepresentante(empresa){
- const svc=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!svc)falhar('CPF do representante indisponível neste ambiente.',503);
+ const svc=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!svc)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  const r=await fetch(`${URL}/rest/v1/operacao_perfil_empresa?empresa_id=eq.${encodeURIComponent(empresa.id)}&organizacao_id=eq.${encodeURIComponent(empresa.organizacao_id)}&select=cpf_representante`,{headers:{apikey:svc,Authorization:'Bearer '+svc},signal:globalThis.AbortSignal.timeout(8000)});
- if(!r.ok)falhar('Serviço de documentos indisponível.',503);
+ if(!r.ok)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  return (await r.json())[0]?.cpf_representante??null;
 }
 module.exports={carregarContextoIdentificacao,lerCpfRepresentante};

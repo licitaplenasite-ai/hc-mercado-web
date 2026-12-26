@@ -623,11 +623,11 @@ async function chamarGroq(apiKey, mensagens, opts) {
         console.warn("ia-edital: limites do provedor", JSON.stringify(diagnostico));
         return { ok: false, diagnostico, erro: resp.status === 413
           ? "O provedor de IA recusou o tamanho desta solicitação. A síntese não foi concluída. Tente novamente mais tarde."
-          : "O robô de IA atingiu o limite de uso disponível agora. Tente novamente mais tarde; os dados básicos da licitação continuam acessíveis." };
+          : "A IA atingiu o limite de uso agora. Tente novamente mais tarde; os dados básicos da licitação continuam acessíveis." };
       }
       const modeloIndisponivel = resp.status === 404 && /model_not_found|does not exist|not available/i.test(corpoErro);
       if (modeloIndisponivel && indice < modelos.length - 1) continue;
-      return { ok: false, erro: `Falha ao consultar a IA (HTTP ${resp.status}).` };
+      return { ok: false, erro: "Não consegui responder agora. Tente de novo em alguns minutos." };
     } catch (e) {
       console.warn(`ia-edital: chamada ao provedor interrompida (${e?.name || "erro"})`);
       return { ok: false, erro: `Erro ao consultar a IA: ${String((e && e.message) || e)}` };
@@ -1233,7 +1233,7 @@ function montarEstruturaBasica(edital, motivoFonteNaoLida) {
     documentosConsultados: [],
     // O estado da fila permanece em motivoFonteNaoLida; não é uma exigência do edital.
     pendenciasParaConferencia: motivoFonteNaoLida === "em_preparacao" ? [] : [motivoFonteNaoLida === "escaneado" ? "O documento publicado é escaneado e não pôde ser lido automaticamente. Abra o edital oficial para conferir habilitação, pagamentos, penalidades e anexos."
-      : "A análise completa do documento oficial está temporariamente indisponível. Os campos abaixo mostram apenas dados públicos já recebidos do PNCP."],
+      : "Os campos abaixo mostram apenas dados públicos já recebidos do PNCP."],
     questionamentosSugeridos: [],
     possiveisQuestionamentos: [],
     outrasInformacoesRelevantes: [],
@@ -1254,7 +1254,7 @@ function respostaDeContingencia(edital, motivoFonteNaoLida, aviso) {
       fonteLida: false,
       motivoFonteNaoLida,
       modoDegradado: true,
-      aviso: aviso || "A análise automática está indisponível agora.",
+      aviso: aviso || "A análise automática não foi concluída agora.",
       erro: null,
     },
   };
@@ -1575,7 +1575,7 @@ exports.handler = async (event) => {
   if (modo !== "resumo" && !haProvedorConfigurado(process.env)) {
     // Texto para o cliente; o nome das variáveis (GEMINI_API_KEY etc.) fica só no log do servidor.
     console.warn("ia-edital: nenhum provedor de IA configurado (GEMINI_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_AI_TOKEN ou GROQ_API_KEY)");
-    return { statusCode: 503, headers, body: JSON.stringify({ erro: "A IA está indisponível agora. Tente de novo em alguns minutos; o resumo e os documentos oficiais continuam abertos." }) };
+    return { statusCode: 503, headers, body: JSON.stringify({ erro: "Não consegui responder agora. Tente de novo em alguns minutos; o resumo e os documentos oficiais continuam abertos." }) };
   }
 
   if (modo === "pergunta") {
@@ -1601,7 +1601,7 @@ exports.handler = async (event) => {
       validar: (texto) => Boolean(documental.formatarRespostaDocumental(texto, contexto.fontes)) }, { groq: chamarGroq });
     if (!r.ok) return { statusCode: 502, headers, body: JSON.stringify({ erro: r.invalida
       ? "Não consegui confirmar no edital a resposta: a IA citou um trecho que não confere com o documento, e eu não mostro citação sem conferir. Reformule a pergunta com outras palavras (ex.: \"prazo de execução\") ou abra o edital pelo botão Baixar Edital."
-      : "A IA está indisponível agora (limite de uso ou demora dos provedores). Tente de novo em 1 minuto; o resumo e o botão Baixar Edital continuam funcionando." }) };
+      : "Não consegui responder agora. Tente de novo em 1 minuto; o resumo e o botão Baixar Edital continuam funcionando." }) };
     const resposta = documental.formatarRespostaDocumental(r.texto, contexto.fontes);
     // evidencias/avisos: citação estruturada da Plena (trecho literal, documento, página, cláusula e link oficial),
     // montada aqui a partir das fontes validadas; o texto da IA nunca vira link nem página.
@@ -1720,7 +1720,7 @@ exports.handler = async (event) => {
         fonteLida: true,
         motivoFonteNaoLida: null,
         modoDegradado: true,
-        aviso: "Síntese por IA indisponível. Consulte as cláusulas operacionais extraídas abaixo; confira os limites de cobertura indicados.",
+        aviso: "Consulte as cláusulas operacionais extraídas abaixo; confira os limites de cobertura indicados.",
         erro: null,
       }),
     };

@@ -77,10 +77,11 @@ exports.handler = async (event) => {
   } catch (e) {
     if (e && e.foraDoHost) return { statusCode: 502, headers, body: JSON.stringify({ erro: "O PNCP redirecionou para fora de pncp.gov.br." }) };
     if (e && Number.isInteger(e.status)) return { statusCode: e.status, headers, body: e.texto || JSON.stringify({}) };
+    console.warn("pncp-proxy: falha ao consultar o PNCP", String((e && e.message) || e));
     return {
       statusCode: 502,
       headers,
-      body: JSON.stringify({ erro: "Não foi possível falar com a API do PNCP agora: " + String((e && e.message) || e) }),
+      body: JSON.stringify({ erro: "Não foi possível consultar agora. Tente de novo em instantes." }),
     };
   }
 };

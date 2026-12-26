@@ -58,7 +58,7 @@ exports.handler = async (event) => {
     let calculo;
     try { calculo = await coletar(idEnte); } catch (e) {
       console.warn("pagometro SICONFI:", e.message);
-      return guardado ? responder(200, { ...guardado, guardado: true, vencido: true }) : responder(502, { erro: "O Tesouro (SICONFI) não respondeu agora. Tente de novo em instantes." });
+      return guardado ? responder(200, { ...guardado, guardado: true, vencido: true }) : responder(502, { erro: "Não foi possível consultar agora. Tente de novo em instantes." });
     }
     // Ente sem RREO do 6º bimestre nos dois últimos anos: registra para não perguntar de novo por 15 dias.
     const linha = { ...(calculo || { id_ente: idEnte, esfera: P.esferaDoEnte(idEnte), semaforo: "sem_dados", indicadores: {}, fonte: P.urlRreo(idEnte, new Date().getUTCFullYear() - 1) }), coletado_em: new Date().toISOString() };
@@ -76,7 +76,7 @@ async function prazo(event, chave, responder, agora = Date.now()) {
   if (!fonte) return responder(200, { chave, situacao: "sem_fonte" });
   const usuario = await exigirUsuarioAprovado(event);
   if (!usuario.ok) return responder(usuario.status, { erro: usuario.erro });
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Prazo de pagamento indisponível neste ambiente." });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return responder(503, { erro: "Não foi possível consultar agora. Tente de novo em instantes." });
   try {
     const [linha] = await (await rest(`pagometro_prazos?chave=eq.${encodeURIComponent(chave)}&select=*`)).json();
     const recente = linha && (linha.situacao === "pendente" || agora - Date.parse(linha.coletado_em || 0) < VALIDADE_PRAZO_MS);

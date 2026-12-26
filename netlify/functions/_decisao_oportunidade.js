@@ -6,7 +6,7 @@ const habilitada = () => process.env.DECISAO_CLIENTE_ATIVA === '1' && !!process.
 function falhar(status, mensagem) { const erro = new Error(mensagem); erro.status = status; throw erro; }
 async function rpc(nome, body) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) falhar(503,'Confirmações temporariamente indisponíveis.');
+  if (!key) falhar(503,'Não foi possível concluir agora. Tente de novo em instantes.');
   const r = await fetch(`${BASE}/rpc/${nome}`, { method:'POST', headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'}, body:JSON.stringify(body), signal:globalThis.AbortSignal.timeout(8000) });
   if (!r.ok) falhar(503,'Não foi possível consultar ou registrar a decisão agora.');
   return r.json();

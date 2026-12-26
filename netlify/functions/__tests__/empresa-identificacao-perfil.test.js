@@ -58,7 +58,7 @@ test('papel leitura recebe 403 ao ler e ao salvar',async t=>{
 });
 test('banco sem a tabela do perfil responde 503 amigável',async t=>{
  const f=fixture(t,{semTabela:true});
- for(const body of [{acao:'lerPerfil'},{acao:'salvarPerfil',perfil:{nome_fantasia:'X'}}]){const r=await f.run(body);assert.equal(r.statusCode,503);assert.match(r.json.erro,/perfil da empresa ainda não está disponível/);}
+ for(const body of [{acao:'lerPerfil'},{acao:'salvarPerfil',perfil:{nome_fantasia:'X'}}]){const r=await f.run(body);assert.equal(r.statusCode,503);assert.match(r.json.erro,/Não foi possível concluir agora/);}
 });
 test('salvarPerfil grava perfil e premissas normalizados em um upsert cada',async t=>{
  const f=fixture(t);

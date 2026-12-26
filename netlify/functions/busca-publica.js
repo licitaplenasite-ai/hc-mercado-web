@@ -111,7 +111,7 @@ exports.handler = async (event) => {
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceKey) {
-    return responder(503, { ...headers, "Cache-Control": "no-store" }, { erro: "A busca está indisponível no momento. Tente de novo mais tarde ou crie sua conta para receber o boletim." });
+    return responder(503, { ...headers, "Cache-Control": "no-store" }, { erro: "Não foi possível buscar agora. Tente de novo em instantes ou crie sua conta para receber o boletim." });
   }
 
   const limite = await limitarPorIp(event, "busca-publica", LIMITE_IP_DIA, LIMITE_IP_MINUTO);

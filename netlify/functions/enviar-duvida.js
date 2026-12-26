@@ -54,11 +54,11 @@ exports.handler = async (event) => {
   if (campos.erro) return resposta(event, 400, { erro: campos.erro });
 
   const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
-  if (!token) return resposta(event, 503, { erro: "O serviço de e-mail ainda não foi configurado. Tente novamente após a conclusão da configuração." });
+  if (!token) return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
   // Destino configurável; sem a variável, cai no endereço do próprio site (o mesmo remetente
   // verificado usado nos e-mails de resumo) — nunca um e-mail pessoal fixo no código.
   const destino = linhaUnica(process.env.EMAIL_DUVIDAS, MAX_EMAIL) || REMETENTE_PADRAO;
-  if (!emailValido(destino)) return resposta(event, 503, { erro: "O destino das dúvidas não está configurado corretamente." });
+  if (!emailValido(destino)) return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
 
   try {
     const api = await fetch(ZEPTOMAIL_URL, {

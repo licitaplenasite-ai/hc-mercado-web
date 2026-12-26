@@ -72,7 +72,7 @@ async function criar({token,organizacaoId,processoId,item}){
  catch{r=null;}
  if(r&&r.ok){
   const linhas=await r.json();const l=Array.isArray(linhas)?linhas[0]:null;
-  if(!l||l.id!==id)falhar('Serviço de itens indisponível.',503);
+  if(!l||l.id!==id)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
   conferirLinha(l,organizacaoId,processoId);
   return {status:201,body:{item:publico(l),reaproveitado:false}};
  }
@@ -87,7 +87,7 @@ async function criar({token,organizacaoId,processoId,item}){
   falhar('Esta tentativa já foi usada com outros dados.',409);
  }
  if(r&&r.status===409)falhar('Já existe item com este identificador neste processo, ou o identificador informado já está em uso.',409);
- falhar('Serviço de itens indisponível.',503);
+ falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
 }
 
 const abaixoDoMinimo=(valor,minimo)=>`O valor ofertado R$ ${dinheiro(escalado(valor,2))} está abaixo do seu preço mínimo R$ ${dinheiro(escalado(minimo,2))}. Ajuste o valor ou o mínimo.`;
@@ -110,7 +110,7 @@ async function editar({token,organizacaoId,processoId,item}){
  const r=await rest(token,'/rest/v1/'+escopoLinha(id,organizacaoId,processoId)+guarda,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({...dados,atualizado_em:new Date().toISOString()})});
  if(r.status===409)falhar('Já existe item com este identificador neste processo.',409);
  if(r.status===401||r.status===403)falhar('Acesso não autorizado.',403);
- if(!r.ok)falhar('Serviço de itens indisponível.',503);
+ if(!r.ok)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  const linhas=await r.json();
  if(Array.isArray(linhas)&&!linhas.length&&minimo!==null)falhar('O item mudou enquanto você editava. Atualize e tente de novo.',409);
  if(!Array.isArray(linhas)||linhas.length!==1)falhar('Item indisponível.',404);
@@ -130,7 +130,7 @@ async function salvarItemProcesso({token,organizacaoId,processoId,body}){
 // ---------- Preços por item, premissas, referência e planilha (espec. dezembro, seções 3 e 4) ----------
 // Regra 1 da espec.: custo, mínimo, referência e premissas NUNCA tocam atualizado_em (nem do item, nem do processo):
 // os dois entram no revisaoHash do kit, e a proposta revisada precisa continuar válida.
-const INDISPONIVEL='Preços por item ainda não estão disponíveis neste ambiente. Peça para aplicar a atualização do banco.';
+const INDISPONIVEL='Não foi possível concluir agora. Tente de novo em instantes.';
 const PROPOSTA=['descricao','quantidade','valorUnitario','marca','modelo'];
 const PREMISSAS={tributos:'tributos_percentual',garantia:'garantia_percentual',margem:'margem_percentual',margemMinima:'margem_minima_percentual',frete:'frete'};
 const escalado=(t,c)=>{const [i,f='']=String(t).split('.');return BigInt(i+f.padEnd(c,'0'));};
@@ -140,7 +140,7 @@ async function exigirOk(r){
  if(await colunaInexistente(r))falhar(INDISPONIVEL,503);
  if(r.status===401||r.status===403)falhar('Acesso não autorizado.',403);
  if(r.status===409)falhar('Já existe item com este identificador neste processo.',409);
- falhar('Serviço de itens indisponível.',503);
+ falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
 }
 function escopo(organizacaoId,processoId,itemId){
  if(!uuid(organizacaoId)||!uuid(processoId))falhar('Escopo inválido.',400);
@@ -151,7 +151,7 @@ const opcional=(v,escala,rotulo)=>v===null?null:valorDecimal(v,escala,rotulo);
 const caminhoItem=(itemId,organizacaoId,processoId)=>`/rest/v1/operacao_itens_resultado?id=eq.${itemId}&processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}`;
 async function patchItem(token,organizacaoId,processoId,itemId,dados,filtro=''){
  const linhas=await exigirOk(await rest(token,caminhoItem(itemId,organizacaoId,processoId)+filtro+'&select='+selectLista,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(dados)}));
- if(!Array.isArray(linhas)||linhas.length>1)falhar('Serviço de itens indisponível.',503);
+ if(!Array.isArray(linhas)||linhas.length>1)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  if(linhas.length)conferirLinha(linhas[0],organizacaoId,processoId);
  return linhas[0]||null;
 }
@@ -207,7 +207,7 @@ async function salvarContador({token,organizacaoId,processoId,body}){
 async function lerContador({token,organizacaoId,processoId}){
  escopo(organizacaoId,processoId);
  const linhas=await exigirOk(await rest(token,`/rest/v1/operacao_itens_resultado?processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}&tipo=eq.item&contador_resumo=not.is.null&select=${selectLista},contador_resumo&limit=500`));
- if(!Array.isArray(linhas))falhar('Serviço de itens indisponível.',503);
+ if(!Array.isArray(linhas))falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  for(const l of linhas)conferirLinha(l,organizacaoId,processoId);
  return {status:200,body:{resumos:Object.fromEntries(linhas.map(l=>[l.id,l.contador_resumo]))}};
 }
@@ -276,14 +276,14 @@ async function importarPlanilha({token,organizacaoId,processoId,body}){
  if(erros.length)return {status:422,body:{erro:'A planilha tem erros. Nada foi gravado.',erros,resumo:v.resumo,linhas}};
  if(!gravar.length)return {status:200,body:{gravados:0,resumo:v.resumo,linhas,itens:[]}};
  const salvos=await exigirOk(await rest(token,'/rest/v1/operacao_itens_resultado?on_conflict=processo_id,tipo,identificador&select='+selectLista,{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify(gravar)}));
- if(!Array.isArray(salvos)||salvos.length!==gravar.length)falhar('Serviço de itens indisponível.',503);
+ if(!Array.isArray(salvos)||salvos.length!==gravar.length)falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
  for(const l of salvos)conferirLinha(l,organizacaoId,processoId);
  return {status:200,body:{gravados:salvos.length,resumo:v.resumo,linhas,itens:salvos.map(publicoPreco)}};
 }
 // ---------- Escolha dos itens (operacao_itens_participar.sql) ----------
 // Edital com centenas de itens: a empresa marca em quais vai participar. participar=false fica guardado e fora da proposta.
 // Leitura própria (não muda o select do kit nem o hash da revisão). Escolha não toca atualizado_em; oferta, sim (igual a salvarItem).
-const INDISPONIVEL_ESCOLHA='A escolha de itens ainda não está disponível neste ambiente. Peça para aplicar a atualização do banco.';
+const INDISPONIVEL_ESCOLHA='Não foi possível concluir agora. Tente de novo em instantes.';
 const MAX_ESCOLHA=1000;
 const SELECT_ESCOLHA=selectLista+',participar,tipo_beneficio';
 async function exigirOkEscolha(r){if(!r.ok&&await colunaInexistente(r))falhar(INDISPONIVEL_ESCOLHA,503);return exigirOk(r);}
@@ -309,7 +309,7 @@ async function salvarEscolha({token,organizacaoId,processoId,body}){
  for(let n=0;n<ids.length;n+=100){
   const lote=ids.slice(n,n+100).map(id=>id.toLowerCase());
   const linhas=await exigirOkEscolha(await rest(token,`/rest/v1/operacao_itens_resultado?id=in.(${lote.join(',')})&processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}&tipo=eq.item&select=id,organizacao_id,processo_id,participar`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({participar:body.participar})}));
-  if(!Array.isArray(linhas))falhar('Serviço de itens indisponível.',503);
+  if(!Array.isArray(linhas))falhar('Não foi possível concluir agora. Tente de novo em instantes.',503);
   for(const l of linhas)conferirLinha(l,organizacaoId,processoId);
   gravados+=linhas.length;
   if(linhas.length!==lote.length)falhar(`Item indisponível. ${gravados} de ${ids.length} foram gravados; atualize a lista.`,404);

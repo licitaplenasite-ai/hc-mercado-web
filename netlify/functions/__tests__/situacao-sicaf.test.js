@@ -43,7 +43,7 @@ test("resultado de outro CNPJ não conta como encontrado", () => comFetch(() => 
 test("fonte fora do ar: 503 com mensagem simples", () => comFetch(() => new Response("x", { status: 500 }), async () => {
   const r = await handler(evento("11222333000181"));
   assert.equal(r.statusCode, 503);
-  assert.match(JSON.parse(r.body).erro, /Compras\.gov\.br/);
+  assert.match(JSON.parse(r.body).erro, /Não foi possível consultar agora/);
 }));
 
 test("sem login, CNPJ inválido ou método errado: recusa sem chamar a fonte", () => comFetch(() => Response.json({ resultado: [FORNECEDOR] }), async (chamadas) => {

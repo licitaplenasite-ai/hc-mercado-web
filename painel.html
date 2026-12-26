@@ -7812,7 +7812,7 @@
       ? await window.__sbClient.from("boletim_filtros_empresa").upsert({ empresa_id: empresaId, organizacao_id: organizacaoId, filtro }, { onConflict: "empresa_id" }).select("filtro").maybeSingle()
       : await window.__sbClient.from("clientes").update({ boletim_filtro: filtro }).eq("id", window.__clienteIdAtual).select("boletim_filtro").maybeSingle();
     if (error) console.warn("Filtro do boletim não salvo:", error);
-    if (error || !data) throw new Error("O filtro não foi salvo na conta. Tente novamente.");
+    if (error || !data) throw new Error(error?.code === "P0001" ? error.message : "O filtro não foi salvo na conta. Tente novamente.");
     window.__filtroBoletimAtual = { id: donoFiltroBoletim(), filtro };
     try {
       localStorage.setItem(chaveFiltroBoletimConta(), JSON.stringify(filtro));

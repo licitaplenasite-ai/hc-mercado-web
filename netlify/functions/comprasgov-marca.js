@@ -45,7 +45,7 @@ exports.handler = async (event) => {
       signal: controlador.signal,
     });
     if (!resposta.ok) {
-      return { statusCode: resposta.status === 429 ? 429 : 502, headers, body: JSON.stringify({ ok: false, erro: "Fonte pública indisponível no momento." }) };
+      return { statusCode: resposta.status === 429 ? 429 : 502, headers, body: JSON.stringify({ ok: false, erro: "Não foi possível consultar agora. Tente de novo em instantes." }) };
     }
     const dados = await resposta.json();
     const registro = (dados.resultado || []).find((linha) => soDigitos(linha.idCompraItem) === item);
