@@ -27,7 +27,6 @@ details.md-grupo > summary { cursor: pointer; list-style: revert; }
 .md-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "topo acoes" "corpo acoes"; gap: var(--space-4) var(--space-16);
   padding: var(--space-12) var(--space-16); border: 1px solid var(--border-default); border-left: 4px solid var(--success-border); border-radius: var(--radius-control);
   background: var(--surface-default); transition: border-color .15s ease, box-shadow .15s ease; }
-.md-item:hover { box-shadow: var(--sombra-cartao); }
 .md-item[data-situacao="atencao"] { border-left-color: var(--attention-border); }
 .md-item[data-situacao="atrasado"] { border-left-color: var(--error-border); background: linear-gradient(90deg, var(--error-bg) 0, var(--surface-default) 180px); }
 .md-item-topo { grid-area: topo; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-width: 0; }

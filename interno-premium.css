@@ -141,7 +141,6 @@
   .dash-atalho, .angulo-card, .hc-acao-explorar, a.card {
     transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease;
   }
-  a.card:hover { transform: translateY(-2px); border-color: rgba(var(--medio-rgb), 0.45); box-shadow: var(--sombra-cartao-forte); }
   /* Cartões de lista (26/12, dono: "com o mouse em cima dos cards a rolagem trava; na lateral flui"): ao rolar, cada
      cartão passa sob o mouse e o hover com sombra grande + animação de 0,3 s redesenhava o cartão inteiro a cada um.
      Hover de lista = só a cor da borda, sem animação, sem sombra, sem deslocar. */
@@ -165,9 +164,7 @@
     content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--grad-linha);
     transform: scaleX(0.22); transform-origin: left; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
-  .dash-card:hover::after, .metrica:hover::after { transform: scaleX(1); }
   .metrica { transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease; }
-  .metrica:hover { transform: translateY(-3px); border-color: rgba(var(--medio-rgb), 0.45); box-shadow: var(--sombra-cartao-forte); }
   .dash-card-ico, .dash-atalho-ico { border-radius: 50%; }
   .dash-card-ico { background: radial-gradient(circle at 30% 25%, #ffffff 0%, var(--marca-claro) 55%); color: var(--marca-texto); box-shadow: inset 0 0 0 1px rgba(var(--medio-rgb), 0.12); }
   [data-theme="dark"] .dash-card-ico { background: var(--marca-claro); }
@@ -594,11 +591,9 @@ html:root .caixa-interna:has(> .lista-boletim) { padding: 0; border: 0; backgrou
 
 /* Cartões parados no hover, em todo o sistema (26/12, dono comparou com o ConLicitação: "os cards ficam estáticos;
    quando faz esse movimento, trava"). Ao rolar, cada cartão que passa sob o mouse disparava deslocamento + sombra +
-   animação e o navegador redesenhava tudo. Sem movimento, sem animação e com a mesma sombra de quando está parado. */
+   animação e o navegador redesenhava tudo. As regras de hover dos cartões foram apagadas na origem; isto só garante
+   que nenhuma volte (sem animação e sem deslocamento). */
 :is(.boletim-card, .processo, .kanban-card, .mural-item, .arquivo-linha, .cartao, .card, .metrica, .dash-card,
     .dash-atalho, .angulo-card, .hc-acao-explorar, .md-item) { transition: none !important; }
 :is(.boletim-card, .processo, .kanban-card, .mural-item, .arquivo-linha, .cartao, .card, .metrica, .dash-card,
     .dash-atalho, .angulo-card, .hc-acao-explorar, .md-item):hover { transform: none !important; }
-:is(.boletim-card, .processo, .mural-item, .cartao, .card, .metrica, .dash-card, .dash-atalho, .angulo-card,
-    .hc-acao-explorar):hover { box-shadow: var(--sombra-cartao) !important; }
-:is(.dash-card, .metrica):hover::after { transform: none !important; }

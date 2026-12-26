@@ -323,6 +323,7 @@ if (require.main === module) (async () => {
       const fc = await quadro(p, tela);
       if (process.env.DESCOBRIR) await fc.evaluate(descobrir);
       linha.filtros.push(...(await exercitar(fc, p)).map((x) => 'celular: ' + x));
+      await p.goto('about:blank'); // mesma URL só com # não recarrega: a gaveta aberta pelo exercitar() ficava por cima
       await p.goto(SITE + tela.url, { waitUntil: 'load', timeout: 30000 });
       await p.waitForTimeout(2500);
       linha.filtros.push(...(await gaveta(await quadro(p, tela), p)).map((x) => 'gaveta: ' + x));

@@ -245,7 +245,6 @@
   .acc-cab:hover { background: var(--surface-sunken); }
   .acc-titulo { font: 600 14px/22px var(--font-sans); }
   .acc-icone { background: var(--surface-sunken); color: var(--text-secondary); border-radius: var(--radius-control); width: 24px; height: 24px; font-size: 14px; }
-  .angulo-card:hover, .hc-acao-explorar:hover, .dash-atalho:hover { border-color: var(--action-strong); background: var(--surface-default); }
   .angulo-icone { color: var(--action-text); }
   .angulo-titulo { font-weight: 600; font-size: 14px; }
   .dash-atalho { background: var(--surface-default); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: 13px; }
@@ -384,7 +383,6 @@
   .boletim-objeto { font: var(--text-body-lg); }
   .boletim-valor-linha strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
   .boletim-gerenciar, .item-licitacao, .arquivo-linha { background: var(--surface-sunken); border-color: var(--border-default); border-radius: var(--radius-control); }
-  .arquivo-linha:hover { border-color: var(--action-strong); }
   .item-licitacao-numero { color: var(--action-text); }
   .bol-cal-dia { border-radius: var(--radius-control); color: var(--text-secondary); }
   .bol-cal-dia.tem-dados { background: var(--info-bg); border-color: var(--info-border); color: var(--text-primary); }
@@ -445,7 +443,6 @@
   .kanban-coluna.arraste-sobre { background: var(--action-tint); }
   .kanban-coluna-titulo { font-weight: 600; }
   .kanban-card { background: var(--surface-default); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
-  .kanban-card:hover { border-color: var(--border-strong); box-shadow: none; }
   .kanban-card-objeto { font-weight: 600; }
 
   /* ---- 13. Gráficos simples: cor sólida, sem brilho ---- */
@@ -794,7 +791,6 @@
   .btn-buscar:hover:not(:disabled)::after { animation: painel-brilho 0.85s ease; }
   @keyframes painel-brilho { from { left: -80%; } to { left: 130%; } }
   .dash-card, .dash-atalho, .angulo-card, .hc-acao-explorar { transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease; }
-  .dash-card:hover, .dash-atalho:hover, .angulo-card:hover, .hc-acao-explorar:hover { transform: translateY(-4px); border-color: var(--marca-medio); box-shadow: var(--sombra-cartao-forte); }
 }
 @media screen and (prefers-reduced-motion: reduce) {
   .btn-buscar, .dash-card, .dash-atalho, .angulo-card, .hc-acao-explorar { transition: none; }
