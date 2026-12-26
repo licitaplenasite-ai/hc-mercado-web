@@ -64,6 +64,7 @@ const FONTES = [
   { id: "tce_ce", nome: "TCE-CE (municípios)", nomes: /TCE[- ]?CE\b|Contas do Estado do Cear/i, hosts: ["tce.ce.gov.br"], adaptadores: ["tce_ce"] },
   // 26/12: fontes ligadas no mesmo dia (scripts/fontes/README.md); sem estas linhas o quadro as mostrava como "a fazer".
   { id: "tce_se", nome: "TCE-SE (municípios)", nomes: /TCE[- ]?SE\b|Contas do Estado de Sergipe/i, hosts: ["tce.se.gov.br"], adaptadores: ["tce_se"] },
+  // TCE-RN: em FONTES_PULAR desde 26/12/2026 (IP fora do Brasil bloqueado); statusDaFonte já o mostra como bloqueada.
   { id: "tce_rn", nome: "TCE-RN (Licita Fácil, municípios)", nomes: /TCE[- ]?RN\b|Contas do Estado do Rio Grande do Norte|Licita F[aá]cil/i, hosts: ["tce.rn.gov.br"], adaptadores: ["tce_rn"] },
   { id: "csc_am", nome: "CSC/AM — concorrências do Governo do AM", nomes: /Servi[cç]os Compartilhados do Amazonas/i, hosts: ["csc.am.gov.br"], adaptadores: ["csc_am"] },
   { id: "contrata_mais_brasil", nome: "Contrata+Brasil (Marketplace do Governo Federal)", nomes: /Contrata ?\+ ?Brasil|Contrata Mais Brasil/i, hosts: ["contratamaisbrasil.sistema.gov.br"], adaptadores: ["contrata_mais_brasil"] },
