@@ -273,3 +273,19 @@ test("teto de idade e cartão sem data: linha com mais de 120 dias sai; adaptado
   const r = await calado(() => FAMEM.listar(ctxBase({ texto: async () => "", json: async () => json })));
   assert.deepEqual(r.publicacoes, []);
 });
+
+test("zero publicações: dia sem edição passa; estrutura mudada, bloqueio, filtro perdido ou falta de tempo viram falha", async () => {
+  const mt = (html) => ({ texto: async () => html });
+  // Feriado de 25/12/2026: a AMM-MT responde com a frase de lista vazia.
+  assert.deepEqual(await calado(() => MT.listar(ctxBase(mt("<ul><li class=\"list-group-item\">Nenhuma publicação encontrada.</li></ul>")))), { publicacoes: [], lidas: [] });
+  await assert.rejects(calado(() => MT.listar(ctxBase(mt("<html>Just a moment...</html>")))), /o site mudou ou bloqueou/);
+  await assert.rejects(calado(() => MT.listar({ ...ctxBase(mt(ler("amm-mt-busca.html"))), tempoRestanteMs: () => 1000 })), /sem tempo/);
+  const famem = (respostas) => {
+    const posts = [];
+    return { posts, cliente: { texto: async (_u, o) => { posts.push(o.body); return ""; }, json: async () => ({ data: respostas.shift() }) } };
+  };
+  const feriado = famem([[], JSON.parse(ler("famem-pesquisa.json")).data]);
+  assert.deepEqual(await calado(() => FAMEM.listar(ctxBase(feriado.cliente))), { publicacoes: [], lidas: [] });
+  assert.match(feriado.posts[1], /caxDtInicio=15%2F12%2F2026&caxDtFim=24%2F12%2F2026/, "confere nos 10 dias até 'ate'");
+  await assert.rejects(calado(() => FAMEM.listar(ctxBase(famem([[], []]).cliente))), /nem nos últimos 10 dias/);
+});
