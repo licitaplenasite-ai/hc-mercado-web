@@ -24,6 +24,7 @@ test("lerWorkflows: só os agendados, sem o próprio auditor, e sabe se aceita w
   const ws = lerWorkflows();
   const boletim = ws.find((w) => w.arquivo === "boletim-editais.yml");
   assert.ok(boletim.crons.length >= 4 && boletim.aceitaDispatch);
+  assert.equal(ws.find((w) => w.arquivo === "atualizar-dados.yml").nome, "Atualizar dados do PNCP");
   assert.ok(!ws.some((w) => w.arquivo === "auditoria-robos.yml" || w.arquivo === "publicar-cloudflare.yml"));
 });
 
@@ -51,6 +52,14 @@ test("classificar: ok, falhando, atrasado, nunca rodou, em andamento, cancelada 
   // Semanal: rodou há 6 dias, ok; há 15 dias, atrasado.
   assert.equal(classificarWorkflow({ crons: ["0 13 * * 1"], agora: AGORA, runs: [run(26)] }).estado, "ok");
   assert.equal(classificarWorkflow({ crons: ["0 13 * * 1"], agora: AGORA, runs: [run(15 * 24)] }).estado, "atrasado");
+});
+
+test("classificar: guarda a conclusão e o link da última rodada concluída (o admin mostra)", () => {
+  const ok = { ...run(6), html_url: "https://github.com/o/r/actions/runs/1" };
+  const r = classificarWorkflow({ crons: ["0 9 * * *"], agora: AGORA, runs: [{ ...run(1, "cancelled"), html_url: "https://github.com/o/r/actions/runs/2" }, ok] });
+  assert.deepEqual([r.conclusao, r.link], ["success", "https://github.com/o/r/actions/runs/1"]);
+  assert.equal(classificarWorkflow({ crons: ["0 9 * * *"], agora: AGORA, runs: [run(6, "failure")] }).conclusao, "failure");
+  assert.deepEqual([classificarWorkflow({ crons: ["0 9 * * *"], agora: AGORA, runs: [] }).conclusao, classificarWorkflow({ crons: ["0 9 * * *"], agora: AGORA, runs: [] }).link], [null, null]);
 });
 
 test("redisparo: só falhando/atrasado, com dispatch, sem rodada em andamento e no máximo 1 a cada 6 h", () => {
@@ -92,11 +101,13 @@ test("rodar: redispara o que falhou, grava o estado e alerta o dono na 2ª audit
   const estado = await rodar({ env: { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r" }, agora: AGORA, buscar, rest,
     lerEstado: async () => ({ vermelhos: { editais: ["antes"] } }), salvarEstado: async (e) => { salvo = e; },
     alertar: (texto) => alertas.push(texto),
-    workflowsLocais: [{ arquivo: "atualizar-dados.yml", crons: ["0 9 * * *"], aceitaDispatch: true },
+    workflowsLocais: [{ arquivo: "atualizar-dados.yml", nome: "Atualizar dados do PNCP", crons: ["0 9 * * *"], aceitaDispatch: true },
       { arquivo: "boletim-editais.yml", crons: ["7 10 * * 1-5"], aceitaDispatch: true },
       { arquivo: "sinapi.yml", crons: ["0 12 16,25 * *"], aceitaDispatch: true }] });
   assert.deepEqual(posts, ["https://api.github.com/repos/o/r/actions/workflows/atualizar-dados.yml/dispatches"]);
   const atual = estado.workflows.find((w) => w.arquivo === "atualizar-dados.yml");
+  assert.deepEqual([atual.nome, atual.conclusao], ["Atualizar dados do PNCP", "failure"]);
+  assert.equal(estado.workflows.find((w) => w.arquivo === "sinapi.yml").nome, "sinapi.yml"); // sem nome: cai no arquivo
   assert.deepEqual([atual.redisparo, atual.redisparado_em], ["disparado", new Date(AGORA).toISOString()]);
   assert.equal(estado.workflows.find((w) => w.arquivo === "sinapi.yml").redisparo, undefined); // na fila: ok, sem redisparo
   assert.deepEqual(Object.keys(estado.vermelhos), ["editais"]);

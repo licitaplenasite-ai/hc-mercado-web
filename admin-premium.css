@@ -92,6 +92,38 @@
   .cartao-fonte[style*="vermelho"] .valor { background: var(--error-bg); border-color: var(--error-border); }
   .cartao-fonte .icone-ph { fill: var(--marca-texto); }
 
+  /* ---- Auditoria dos robôs: todos os workflows com farol (cor + texto), vermelhos primeiro ---- */
+  .auditoria-robos { margin: 4px 0 16px; }
+  .auditoria-robos .tabela-rolavel { position: relative; } /* prende o .sr-only (absoluto) dentro do quadro: sem isso a página rola de lado no celular */
+  .auditoria-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px; }
+  .auditoria-resumo { font-family: var(--fonte-titulo); font-weight: 600; font-size: 18px; line-height: 26px; color: var(--marca-titulo); }
+  .auditoria-reiniciados { margin: 0 0 10px; font-size: 14px; color: var(--text-secondary); }
+  .farol { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border: 1px solid var(--border-default); border-radius: 12px;
+    font-size: 12.5px; line-height: 18px; font-weight: 600; white-space: nowrap; background: var(--surface-sunken); color: var(--text-secondary); }
+  .farol::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
+  .farol[data-farol="verde"] { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
+  .farol[data-farol="laranja"] { background: var(--attention-bg); border-color: var(--attention-border); color: var(--attention-text); }
+  .farol[data-farol="vermelho"] { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+  .auditoria-topo .farol { white-space: normal; }
+  .tabela-auditoria td { vertical-align: top; }
+  .tabela-auditoria td .sub { display: block; margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
+  .tabela-auditoria tr[data-farol="vermelho"] td:first-child { box-shadow: inset 3px 0 0 var(--error-text); }
+  .tabela-auditoria tr[data-farol="laranja"] td:first-child { box-shadow: inset 3px 0 0 var(--attention-text); }
+  .tabela-auditoria a { color: var(--marca-texto); font-weight: 600; white-space: nowrap; }
+  .tabela-auditoria a:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; border-radius: 4px; }
+  /* Celular do pátio: cada robô vira um cartão (sem rolar de lado); os textos já dizem o que é cada coluna. */
+  @media (max-width: 640px) {
+    .cartao-lista table.tabela-auditoria { min-width: 0; }
+    .tabela-auditoria thead { display: none; }
+    .tabela-auditoria tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--border-default); }
+    .tabela-auditoria td { display: block; padding: 2px 0; border: 0; }
+    .tabela-auditoria tr[data-farol] td:first-child { box-shadow: none; }
+    .tabela-auditoria tr[data-farol="vermelho"] { box-shadow: inset 3px 0 0 var(--error-text); }
+    .tabela-auditoria tr[data-farol="laranja"] { box-shadow: inset 3px 0 0 var(--attention-text); }
+    .tabela-auditoria td:nth-child(5):empty { display: none; }
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
   /* ---- Botões ---- */
   :is(#painel, .modal-detalhe-fundo) :is(.btn-detalhe, .btn-secundario, .btn-reverter) {
     border-radius: 999px; border: 1px solid var(--border-strong) !important; background: var(--surface-default); color: var(--text-primary); font-weight: 600;

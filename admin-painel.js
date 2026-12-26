@@ -112,16 +112,42 @@
       + (falhas.length ? ` Sem resposta: ${falhas.join(', ')}.` : '');
   }
 
-  // Auditoria automática (dados_robo.auditoria_robos, gravado por scripts/auditar_robos.js a cada 30 min).
-  function resumoAuditoria(s, agora) {
-    const ws = s && Array.isArray(s.workflows) ? s.workflows : [];
-    if (!s || !s.em || !ws.length) return 'Auditoria automática: ainda sem registro.';
-    const ruins = ws.filter((w) => w && w.estado !== 'ok');
-    return `Auditoria automática ${haQuanto(s.em, agora)}: ${ws.length - ruins.length} de ${ws.length} robôs em dia.`
-      + (ruins.length ? ` Com problema: ${ruins.map((w) => `${w.arquivo} (${w.estado}${w.redisparo === 'disparado' ? ', rodando de novo' : ''})`).join(', ')}.` : '');
+  // Auditoria automática (dados_robo.auditoria_robos, gravado por scripts/auditar_robos.js a cada 30 min): todos os
+  // workflows com farol, vermelhos e laranjas primeiro. A auditoria roda a cada 30 min: mais de 1 h sem rodar é laranja,
+  // mais de 3 h é vermelho (aí os faróis abaixo podem estar velhos).
+  const FAROL = { ok: 'verde', atrasado: 'laranja' }; // falhando, desativado, erro e o que vier = vermelho
+  const SITUACAO = { verde: 'Em dia', laranja: 'Atrasado', vermelho: 'Com falha' };
+  const MOTIVO_ESTADO = { falhando: 'A última rodada falhou', desativado: 'Desligado no GitHub', erro: 'O auditor não conseguiu consultar o GitHub' };
+  const RESULTADO = { success: 'Deu certo', failure: 'Falhou', timed_out: 'Passou do tempo', startup_failure: 'Não conseguiu começar' };
+  const ORDEM_FAROL = { vermelho: 0, laranja: 1, verde: 2 };
+  function quadroAuditoria(s, agora) {
+    const ws = s && Array.isArray(s.workflows) ? s.workflows.filter((w) => w && w.arquivo) : [];
+    if (!s || !s.em || !ws.length) {
+      return { auditoria: { nivel: 'sem_registro', texto: 'Auditoria automática: ainda sem registro.' }, contagem: { total: 0, verde: 0, laranja: 0, vermelho: 0 }, resumo: '', itens: [], reiniciados: [] };
+    }
+    const horas = (agora - new Date(s.em).getTime()) / 3600000;
+    const nivel = !(horas <= 3) ? 'parado' : horas > 1 ? 'atencao' : 'ok';
+    const auditoria = { nivel, texto: `Auditoria automática ${haQuanto(s.em, agora)}`
+      + (nivel === 'ok' ? '.' : nivel === 'atencao' ? '. Atrasou: ela roda a cada 30 minutos.' : '. Parada: os faróis abaixo podem estar velhos. Veja "Auditoria dos robôs" no GitHub (aba Actions).') };
+    const itens = ws.map((w) => {
+      const farol = FAROL[w.estado] || 'vermelho';
+      const motivo = MOTIVO_ESTADO[w.estado] ? `${MOTIVO_ESTADO[w.estado]}${w.estado === 'erro' && w.motivo ? ` (${w.motivo})` : ''}`
+        : w.estado === 'atrasado' ? (w.motivo === 'nunca rodou' ? 'Nunca rodou' : 'Perdeu os 2 últimos horários') : farol === 'vermelho' ? `Situação desconhecida: ${w.estado || 'sem dado'}` : '';
+      const resultado = (w.conclusao ? RESULTADO[w.conclusao] || w.conclusao : 'Sem rodada concluída') + (w.emAndamento ? ' · rodando agora' : '');
+      return {
+        arquivo: w.arquivo, nome: w.nome || w.arquivo, farol, situacao: SITUACAO[farol], motivo, resultado,
+        quando: w.ultima ? `rodou ${haQuanto(w.ultima, agora)}` : 'sem rodada concluída',
+        link: typeof w.link === 'string' && /^https:\/\/github\.com\//.test(w.link) ? w.link : '',
+        reiniciado: w.redisparado_em ? `reiniciado sozinho ${haQuanto(w.redisparado_em, agora)}` : '',
+      };
+    }).sort((a, b) => ORDEM_FAROL[a.farol] - ORDEM_FAROL[b.farol] || a.nome.localeCompare(b.nome, 'pt-BR'));
+    const contagem = { total: itens.length, verde: 0, laranja: 0, vermelho: 0 };
+    for (const it of itens) contagem[it.farol] += 1;
+    const resumo = `${contagem.total} robôs · ${contagem.verde} em dia · ${contagem.laranja} atrasado${contagem.laranja === 1 ? '' : 's'} · ${contagem.vermelho} com falha`;
+    return { auditoria, contagem, resumo, itens, reiniciados: itens.filter((it) => it.reiniciado) };
   }
 
-  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, resumoAuditoria };
+  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, quadroAuditoria };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AdminPainel = api;
 })();

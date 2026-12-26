@@ -487,10 +487,10 @@
       <p class="frase-tela">Se os robôs que buscam editais, mandam e-mails e cobram rodaram bem. Verde: em dia. Laranja: atrasou um pouco. Vermelho: parado há mais de 2 dias, peça para olhar.</p>
       <div class="cartao-lista" style="padding:20px 24px;">
         <div class="linha-titulo"><h3 style="margin:0;">Robôs</h3><button type="button" class="btn-secundario" id="btn-saude-atualizar">Verificar de novo</button></div>
+        <div id="saude-auditoria" class="auditoria-robos" aria-live="polite"><div class="carregando">Carregando...</div></div>
         <p id="saude-cobertura"></p>
         <p id="saude-precos"></p>
         <p id="saude-fontes-extras"></p>
-        <p id="saude-auditoria"></p>
         <div class="robos" id="conteudo-saude"><div class="carregando">Carregando...</div></div>
       </div>
       <div class="cartao-lista" style="padding:20px 24px;margin-top:20px;">
@@ -1278,6 +1278,9 @@
     const sau = saude && !saude.error ? saude.data : null, agora = Date.now();
     const robosComProblema = sau ? AdminPainel.ROBOS.filter((r) => ["atencao", "parado"].includes(AdminPainel.classificarRobo(sau.robos?.[r.codigo], r.prazoHoras, agora).nivel)) : [];
     for (const r of robosComProblema) itens.push({ ordem: 4, texto: `Robô <strong>${escapeHtml(r.nome)}</strong> · ${escapeHtml(AdminPainel.classificarRobo(sau.robos[r.codigo], r.prazoHoras, agora).texto.split(".")[0])}`, botao: ir("Ver robôs", "saude") });
+    // Workflows vermelhos/laranjas na auditoria automática (o dono quer saber qual robô parou sem abrir a aba).
+    const audProblema = sau ? AdminPainel.quadroAuditoria(sau.auditoria, agora).itens.filter((i) => i.farol !== "verde") : [];
+    if (audProblema.length) itens.push({ ordem: 4, texto: `<strong>${audProblema.length} robô${audProblema.length > 1 ? "s" : ""} com problema</strong> na auditoria · ${audProblema.slice(0, 3).map((i) => escapeHtml(i.nome)).join(", ")}${audProblema.length > 3 ? "…" : ""}`, botao: ir("Ver robôs", "saude") });
     const normas = Number(sau?.normas_para_revisar) || 0;
     if (normas) itens.push({ ordem: 3, texto: `<strong>${normas} novidade${normas > 1 ? "s" : ""}</strong> de normas de obra para revisar`, botao: ir("Revisar", "normas") });
     const hojeBol = boletim && !boletim.error ? (boletim.data.dias || [])[0] : null;
@@ -1293,7 +1296,7 @@
     marcarContador("cobranca", (cob?.em_atraso || []).length + (cob?.vence_hoje || []).length);
     marcarContador("clientes", Number(data.pendentes) || 0);
     marcarContador("normas", normas);
-    marcarContador("saude", robosComProblema.length);
+    marcarContador("saude", robosComProblema.length + audProblema.length);
     marcarContador("boletim", falhasHoje);
   }
 
@@ -1561,13 +1564,32 @@
     // 25/11: status do robô da Pesquisa de Preços (última rodada, cobertura, 429, próxima).
     document.getElementById("saude-precos").textContent = AdminPainel.resumoPreConsulta(data.pre_consulta, agora);
     document.getElementById("saude-fontes-extras").textContent = AdminPainel.resumoFontesExtras(data.fontes_extras, agora);
-    document.getElementById("saude-auditoria").textContent = AdminPainel.resumoAuditoria(data.auditoria, agora);
+    document.getElementById("saude-auditoria").innerHTML = htmlAuditoria(AdminPainel.quadroAuditoria(data.auditoria, agora));
     document.getElementById("saude-alarmes").innerHTML = AdminPainel.alarmesSaude(data, agora)
       .map((t) => `<p class="alarme-saude">${escapeHtml(t)}</p>`).join("");
     alvo.innerHTML = AdminPainel.ROBOS.map((r) => {
       const st = AdminPainel.classificarRobo(data.robos?.[r.codigo], r.prazoHoras, agora);
       return `<div class="robo" data-robo="${r.codigo}" data-nivel="${st.nivel}"><h4>${escapeHtml(r.nome)}</h4><p class="estado">${escapeHtml(st.texto)}</p><p>${escapeHtml(r.faz)}</p></div>`;
     }).join("");
+  }
+  // Todos os workflows da auditoria (a cada 30 min): farol com cor + texto, vermelhos e laranjas primeiro.
+  function htmlAuditoria(q) {
+    const farolAud = { ok: "verde", atencao: "laranja", parado: "vermelho" }[q.auditoria.nivel] || "neutro";
+    const topo = `<div class="auditoria-topo">${q.resumo ? `<strong class="auditoria-resumo">${escapeHtml(q.resumo)}</strong>` : ""}
+      <span class="farol" data-farol="${farolAud}">${escapeHtml(q.auditoria.texto)}</span></div>`;
+    if (!q.itens.length) return topo;
+    const reiniciados = q.reiniciados.length
+      ? `<p class="auditoria-reiniciados"><strong>Reiniciados automaticamente:</strong> ${q.reiniciados.map((i) => `${escapeHtml(i.nome)} (${escapeHtml(i.reiniciado.replace("reiniciado sozinho ", ""))})`).join(", ")}</p>` : "";
+    const linhas = q.itens.map((i) => `<tr data-farol="${i.farol}">
+      <td><span class="farol" data-farol="${i.farol}">${escapeHtml(i.situacao)}</span></td>
+      <td><strong>${escapeHtml(i.nome)}</strong><span class="sub">${escapeHtml(i.arquivo)}</span></td>
+      <td>${escapeHtml(i.quando)}</td>
+      <td>${escapeHtml(i.resultado)}</td>
+      <td>${escapeHtml(i.motivo || "-")}${i.reiniciado ? `<span class="sub">${escapeHtml(i.reiniciado)}</span>` : ""}</td>
+      <td>${i.link ? `<a href="${escapeHtml(i.link)}" target="_blank" rel="noopener">Ver no GitHub<span class="sr-only"> (${escapeHtml(i.nome)})</span></a>` : ""}</td></tr>`).join("");
+    return `${topo}${reiniciados}<div class="tabela-rolavel"><table class="tabela-auditoria"><caption class="sr-only">Robôs da auditoria automática</caption>
+      <thead><tr><th scope="col">Situação</th><th scope="col">Robô</th><th scope="col">Última rodada</th><th scope="col">Resultado</th><th scope="col">O que está errado</th><th scope="col"><span class="sr-only">Link</span></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
   }
   document.getElementById("status-atualizar").addEventListener("click", () => { void StatusFerramentas.carregar(sb, document.getElementById("status-cartoes")); });
   document.getElementById("btn-saude-atualizar").addEventListener("click", () => { void carregarSaude(); void carregarHoje(); });

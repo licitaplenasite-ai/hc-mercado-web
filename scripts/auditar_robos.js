@@ -85,13 +85,21 @@ function lerWorkflows(pasta = PASTA) {
     // Robô que manda e-mail/push a cliente (boletim, lembretes, cobrança, chat) nunca é redisparado: rodar de novo
     // pode duplicar a mensagem. Para esses o auditor só registra e alerta o dono.
     const enviaMensagem = /ZEPTOMAIL_TOKEN|EMAIL_SENHA_APP|VAPID|WHATSAPP/.test(texto);
-    return { arquivo, crons, aceitaDispatch: /^\s*workflow_dispatch:/m.test(texto), enviaMensagem };
+    const nome = (texto.match(/^name:\s*["']?(.+?)["']?\s*$/m) || [])[1] || arquivo;
+    return { arquivo, nome, crons, aceitaDispatch: /^\s*workflow_dispatch:/m.test(texto), enviaMensagem };
   }).filter((w) => w.crons.length);
 }
 
 // ---------- regras puras ----------
-// runs = workflow_runs da API (mais novo primeiro). Devolve { estado, motivo, emAndamento, ultima }.
-function classificarWorkflow({ crons, runs = [], agora, ativo = true }) {
+// runs = workflow_runs da API (mais novo primeiro). Devolve { estado, motivo, emAndamento, ultima, conclusao, link }.
+// conclusao/link = da última rodada concluída (o admin mostra "deu certo/falhou" e "ver no GitHub").
+function classificarWorkflow(entrada) {
+  const r = classificarEstado(entrada);
+  const ultima = (entrada.runs || []).find((x) => x.status === "completed" && !IGNORAR.has(x.conclusion));
+  return { ...r, conclusao: ultima?.conclusion || null, link: ultima?.html_url || entrada.runs?.[0]?.html_url || null };
+}
+
+function classificarEstado({ crons, runs = [], agora, ativo = true }) {
   const emAndamento = runs.some((r) => r.status !== "completed");
   const concluidas = runs.filter((r) => r.status === "completed" && !IGNORAR.has(r.conclusion));
   const ultima = concluidas[0] || null;
@@ -179,9 +187,9 @@ async function auditarWorkflow({ w, gh, ativo, anterior, agora, ref }) {
   let item;
   try {
     const { workflow_runs: runs } = await gh.get(`workflows/${w.arquivo}/runs?per_page=20&exclude_pull_requests=true`);
-    item = { arquivo: w.arquivo, ...classificarWorkflow({ crons: w.crons, runs, agora, ativo }) };
+    item = { arquivo: w.arquivo, nome: w.nome || w.arquivo, ...classificarWorkflow({ crons: w.crons, runs, agora, ativo }) };
   } catch (e) {
-    return { arquivo: w.arquivo, estado: "erro", motivo: String(e.message).slice(0, 120), emAndamento: false, ultima: null };
+    return { arquivo: w.arquivo, nome: w.nome || w.arquivo, estado: "erro", motivo: String(e.message).slice(0, 120), emAndamento: false, ultima: null };
   }
   const d = decidirRedisparo({ ...item, aceitaDispatch: w.aceitaDispatch, enviaMensagem: w.enviaMensagem, anterior, agora });
   if (!d.dispara) {

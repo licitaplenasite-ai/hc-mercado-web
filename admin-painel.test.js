@@ -86,11 +86,36 @@ test('resumoFontesExtras: portais que responderam, editais abertos e quem falhou
     'Editais fora do PNCP: última rodada há 2 horas, 1 de 2 portais responderam, 3 edital(is) aberto(s). Sem resposta: bll.');
 });
 
-test('resumoAuditoria: robôs em dia e os com problema', () => {
-  const { resumoAuditoria } = require('./admin-painel');
+test('quadroAuditoria: farol de cada robô, vermelhos e laranjas primeiro, contagem e reiniciados', () => {
+  const { quadroAuditoria } = require('./admin-painel');
   const agora = Date.parse('2026-12-22T15:00:00Z');
-  assert.match(resumoAuditoria(null, agora), /ainda sem registro/);
-  const t = resumoAuditoria({ em: '2026-12-22T14:40:00Z', workflows: [{ arquivo: 'a.yml', estado: 'ok' }, { arquivo: 'b.yml', estado: 'falhando', redisparo: 'disparado' }] }, agora);
-  assert.match(t, /1 de 2 robôs em dia/);
-  assert.match(t, /b\.yml \(falhando, rodando de novo\)/);
+  const q = quadroAuditoria({ em: '2026-12-22T14:40:00Z', workflows: [
+    { arquivo: 'a.yml', nome: 'Atualizar dados do PNCP', estado: 'ok', ultima: '2026-12-22T12:00:00Z', conclusao: 'success', link: 'https://github.com/o/r/actions/runs/1' },
+    { arquivo: 'b.yml', nome: 'Boletim', estado: 'falhando', ultima: '2026-12-22T10:00:00Z', conclusao: 'failure', redisparado_em: '2026-12-22T14:40:00Z', link: 'javascript:alert(1)' },
+    { arquivo: 'c.yml', estado: 'atrasado', motivo: 'perdeu os 2 últimos horários', ultima: '2026-12-20T10:00:00Z', emAndamento: true },
+    { arquivo: 'd.yml', estado: 'erro', motivo: 'HTTP 502' },
+  ] }, agora);
+  assert.equal(q.auditoria.nivel, 'ok');
+  assert.equal(q.resumo, '4 robôs · 1 em dia · 1 atrasado · 2 com falha');
+  assert.deepEqual(q.itens.map((i) => [i.arquivo, i.farol]), [['b.yml', 'vermelho'], ['d.yml', 'vermelho'], ['c.yml', 'laranja'], ['a.yml', 'verde']]);
+  const [b, d, c, a] = q.itens;
+  assert.deepEqual([a.situacao, a.resultado, a.quando, a.link], ['Em dia', 'Deu certo', 'rodou há 3 horas', 'https://github.com/o/r/actions/runs/1']);
+  assert.deepEqual([b.situacao, b.motivo, b.resultado, b.link], ['Com falha', 'A última rodada falhou', 'Falhou', '']); // link estranho não vira link
+  assert.deepEqual([c.nome, c.situacao, c.motivo, c.resultado], ['c.yml', 'Atrasado', 'Perdeu os 2 últimos horários', 'Sem rodada concluída · rodando agora']);
+  assert.match(d.motivo, /não conseguiu consultar o GitHub \(HTTP 502\)/);
+  assert.deepEqual(q.reiniciados.map((i) => [i.arquivo, i.reiniciado]), [['b.yml', 'reiniciado sozinho há menos de 1 hora']]);
+});
+
+test('quadroAuditoria: auditoria velha fica laranja (> 1 h) e vermelha (> 3 h); sem registro não inventa robô', () => {
+  const { quadroAuditoria } = require('./admin-painel');
+  const agora = Date.parse('2026-12-22T15:00:00Z');
+  const ws = [{ arquivo: 'a.yml', estado: 'ok' }];
+  assert.equal(quadroAuditoria({ em: '2026-12-22T13:30:00Z', workflows: ws }, agora).auditoria.nivel, 'atencao');
+  const velha = quadroAuditoria({ em: '2026-12-22T10:00:00Z', workflows: ws }, agora);
+  assert.equal(velha.auditoria.nivel, 'parado');
+  assert.match(velha.auditoria.texto, /há 5 horas\. Parada/);
+  for (const s of [null, {}, { em: '2026-12-22T14:40:00Z', workflows: [] }]) {
+    const v = quadroAuditoria(s, agora);
+    assert.deepEqual([v.auditoria.nivel, v.itens.length, v.contagem.total], ['sem_registro', 0, 0]);
+  }
 });
