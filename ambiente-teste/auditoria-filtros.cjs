@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, requestAnimationFrame, Event -- usados só dentro de p.evaluate (rodam no navegador) */
+/* global document, getComputedStyle, requestAnimationFrame, Event, history, location -- usados só dentro de p.evaluate (rodam no navegador) */
 // Auditoria das barras de filtro do /app (26/12, dono: "os filtros têm que funcionar 100% e ficar alinhados no
 // computador, celular e iPad"). Abre cada tela de verdade (HTML/CSS/JS reais) com o Supabase SIMULADO por page.route:
 // sessão falsa no localStorage, cadastro "aprovado" e listas de exemplo. Nada sai para o banco de produção.
@@ -201,12 +201,48 @@ async function exercitar(f, p) {
     if (await limpar.count()) {
       await limpar.first().click({ timeout: 3000 }).catch(() => {});
       await responde(p);
-      const sujos = await barra.evaluate((el) => [...el.querySelectorAll('input, select')].filter((c) => !c.closest('.seletor-ufs') && c.type !== 'hidden' && c.type !== 'submit')
+      const sujos = await barra.evaluate((el) => [...el.querySelectorAll('input, select')].filter((c) => !c.closest('.seletor-ufs, [data-filtro-avulso]') && c.type !== 'hidden' && c.type !== 'submit')
         .filter((c) => (c.type === 'checkbox' ? c.checked !== c.defaultChecked : c.tagName === 'SELECT'
           ? [...c.options].some((o, k) => o.selected !== (o.defaultSelected || (!c.multiple && k === 0 && ![...c.options].some((x) => x.defaultSelected))))
           : c.value !== c.defaultValue)).map((c) => c.id || c.name || c.tagName));
       notas.push(sujos.length ? 'ERRO limpar deixou preenchido: ' + sujos.join(', ') : 'limpar voltou tudo ao início');
     }
+  }
+  return notas;
+}
+
+// Gaveta como janela modal (revisão 26/12): foco entra no título já no clique, Esc fecha com o foco fora dela, Tab
+// não sai, e trocar de seção ou esconder a seção com ela aberta solta a trava de rolagem da página.
+async function gaveta(f, p) {
+  const abrir = f.locator('.filtros-abrir:visible');
+  if (!await abrir.count()) return [];
+  const notas = [];
+  const travada = () => f.evaluate(() => document.documentElement.classList.contains('filtros-gaveta-aberta'));
+  const aberta = () => f.evaluate(() => !!document.querySelector('.filtros-coluna.gaveta-aberta'));
+  await abrir.first().click();
+  const foco = await f.evaluate(() => document.activeElement && document.activeElement.classList.contains('filtros-coluna-titulo'));
+  notas.push(foco ? 'foco no título ao abrir' : 'ERRO foco não entrou na gaveta');
+  await p.waitForTimeout(300);
+  for (let i = 0; i < 40; i++) await p.keyboard.press('Tab');
+  const dentro = await f.evaluate(() => !!document.activeElement.closest('.filtros-coluna'));
+  await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Shift+Tab');
+  const dentro2 = await f.evaluate(() => !!document.activeElement.closest('.filtros-coluna'));
+  notas.push(dentro && dentro2 ? 'Tab preso na gaveta' : 'ERRO Tab saiu da gaveta');
+  await f.evaluate(() => document.activeElement.blur());
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  notas.push(!await aberta() && !await travada() ? 'Esc fecha com foco fora' : 'ERRO Esc com foco fora não fechou');
+  await abrir.first().click(); await p.waitForTimeout(300);
+  await f.evaluate(() => { location.hash = '#gaveta-teste'; });
+  await p.waitForTimeout(300);
+  notas.push(!await travada() ? 'trocar de seção solta a rolagem' : 'ERRO trocar de seção deixou a página travada');
+  await f.evaluate(() => { history.back(); }); // volta para a seção dos filtros
+  await p.waitForTimeout(800);
+  if (await abrir.first().isVisible()) {
+    await abrir.first().click(); await p.waitForTimeout(300);
+    await f.evaluate(() => { document.querySelector('.layout-filtros').style.display = 'none'; });
+    await p.waitForTimeout(300);
+    notas.push(!await travada() ? 'seção escondida solta a rolagem' : 'ERRO seção escondida deixou a página travada');
+    await f.evaluate(() => { document.querySelector('.layout-filtros').style.display = ''; });
   }
   return notas;
 }
@@ -239,7 +275,7 @@ async function contexto(nav, largura = 1440) {
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   return ctx;
 }
-module.exports = { servidor, contexto, medir, quadro };
+module.exports = { servidor, contexto, medir, quadro, gaveta };
 
 if (require.main === module) (async () => {
   const srv = await servidor();
@@ -287,6 +323,9 @@ if (require.main === module) (async () => {
       const fc = await quadro(p, tela);
       if (process.env.DESCOBRIR) await fc.evaluate(descobrir);
       linha.filtros.push(...(await exercitar(fc, p)).map((x) => 'celular: ' + x));
+      await p.goto(SITE + tela.url, { waitUntil: 'load', timeout: 30000 });
+      await p.waitForTimeout(2500);
+      linha.filtros.push(...(await gaveta(await quadro(p, tela), p)).map((x) => 'gaveta: ' + x));
     } catch (e) { linha.filtros.push('ERRO: ' + e.message.split('\n')[0]); }
     relatorio.push(linha);
     const prob = Object.entries(linha.medidas).flatMap(([w, m]) => m.problemas.map((x) => `${w}px ${x}`));

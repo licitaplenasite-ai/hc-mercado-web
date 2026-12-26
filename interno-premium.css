@@ -439,7 +439,7 @@
   .filtros-recolher { flex: 0 0 auto; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-default); color: var(--marca-titulo); font-size: 18px; line-height: 1; cursor: pointer; }
   .filtros-recolher:hover { border-color: var(--marca-medio); background: var(--marca-claro-2); }
   .filtros-coluna :is(.filtros-limpar, .filtros-recolher):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .filtros-coluna-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
+  .filtros-coluna-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
   .filtros-coluna-rodape { flex: 0 0 auto; padding: 12px 16px; border-top: 1px solid var(--border-default); background: var(--surface-default); }
   .filtros-coluna-rodape > :is(button, .btn-buscar) { width: 100%; min-height: 44px; margin: 0; }
   /* Dentro da coluna, o que era linha vira pilha: rótulo em cima, largura cheia; grupos separados por fio. */
@@ -476,16 +476,20 @@
     .layout-filtros, .layout-filtros.recolhido { grid-template-columns: minmax(0, 1fr); }
     .layout-filtros > .filtros-abrir, .layout-filtros.recolhido > .filtros-abrir { display: inline-flex; }
     .layout-filtros > .filtros-coluna, .layout-filtros.recolhido > .filtros-coluna {
-      display: flex; position: fixed; z-index: 9999; top: 0; bottom: 0; left: 0; width: min(380px, 100%); max-height: none;
+      display: flex; position: fixed; z-index: 9999; top: 0; bottom: 0; left: 0; width: min(380px, calc(100% - 48px)); max-height: none;
       border-radius: 0; border: 0; border-top: 3px solid var(--marca-medio); box-shadow: var(--shadow-overlay);
       visibility: hidden; transform: translateX(-105%);
     }
     .layout-filtros > .filtros-coluna.gaveta-aberta { visibility: visible; transform: none; }
+    /* Só na gaveta a rolagem fica presa nela; na coluna fixa a roda do mouse segue para a página no fim da lista. */
+    .layout-filtros > .filtros-coluna .filtros-coluna-corpo { overscroll-behavior: contain; }
     .filtros-coluna-rodape { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
     html.filtros-gaveta-aberta, html.filtros-gaveta-aberta body { overflow: hidden; }
   }
   @media (max-width: 899px) and (prefers-reduced-motion: no-preference) {
     .layout-filtros > .filtros-coluna { transition: transform 0.2s ease, visibility 0.2s; }
+    /* Abrindo, a gaveta fica visível na hora (só desliza): o foco já pode entrar nela no mesmo clique. */
+    .layout-filtros > .filtros-coluna.gaveta-aberta { transition: transform 0.2s ease, visibility 0s; }
   }
 }
 @media print { .filtros-coluna, .filtros-abrir, .filtros-fundo { display: none !important; } .layout-filtros { display: block; } }
