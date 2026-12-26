@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const csc = require("./csc_am");
 const { paraLinha } = require("./comum");
+const { coletarFonte } = require("../coletar_fontes_extras");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "fixtures", "fontes", "csc_am", "licitacao.html"), "utf8");
 
 test("CSC/AM: lista com número, modalidade, publicação, objeto e pasta do edital", async () => {
   const pedidos = [];
-  const itens = await csc.listar({ cliente: { texto: async (url) => { pedidos.push(url); return html; } } });
+  const itens = await csc.listar({ cliente: { texto: async (url) => { pedidos.push(url); return html; } }, linhasPncp: null });
   assert.deepEqual(pedidos, ["https://www.csc.am.gov.br/site/licitacao"]);
   assert.equal(itens.length, 10);
   const [cc002] = itens;
@@ -33,7 +34,7 @@ test("CSC/AM: número com ano de 2 ou 4 dígitos; texto sem número é ignorado"
 });
 
 test("CSC/AM: página sem concorrências é estrutura mudada", async () => {
-  await assert.rejects(csc.listar({ cliente: { texto: async () => "<html></html>" } }), /CSC\/AM: a página de licitações veio sem concorrências/);
+  await assert.rejects(csc.listar({ cliente: { texto: async () => "<html></html>" }, linhasPncp: null }), /CSC\/AM: a página de licitações veio sem concorrências/);
 });
 
 test("CSC/AM: vira linha com chave fonte:csc_am e link https", () => {
@@ -44,4 +45,43 @@ test("CSC/AM: vira linha com chave fonte:csc_am e link https", () => {
   assert.match(linha.dado.link, /^https:\/\//);
   assert.equal(linha.dado.linkSistemaOrigem, "https://www.csc.am.gov.br/site/licitacao");
   assert.equal(csc.anexos(item).length, 1);
+});
+
+// Linha do PNCP no formato que linhasPncpEstaduaisAm() lê (SECOM publica com o próprio CNPJ, não o do CSC).
+const SECOM = { municipio: "MANAUS", numero: "2", ano: "2026", objeto: "Serviço de Publicidade prestados por intermédio de Agência de Propaganda para as autarquias" };
+
+test("CSC/AM: concorrência já no PNCP (órgão estadual do AM, mesmo número, ano e objeto) sai como fechada", async () => {
+  const cliente = { texto: async () => html };
+  const com = await csc.listar({ cliente, hojeIso: "2026-02-20", linhasPncp: [SECOM] });
+  assert.equal(com[0].aberto, false);
+  assert.equal(com[0].duplicadoPncp, true);
+  assert.equal(com.filter((i) => i.duplicadoPncp).length, 1);
+  const outroObjeto = await csc.listar({ cliente, hojeIso: "2026-02-20", linhasPncp: [{ ...SECOM, objeto: "Aquisição de medicamentos hospitalares diversos" }] });
+  assert.equal(outroObjeto[0].aberto, true, "o número sozinho não basta");
+});
+
+test("CSC/AM: técnica e preço fica ~50 dias sem prazo; menor preço ~15; o robô respeita a janela do item", async (t) => {
+  const itens = csc.itensDaPagina(html);
+  assert.equal(itens[0].janelaSemPrazoDias, 50);
+  assert.equal(csc.itensDaPagina(html.replace(/TIPO TÉCNICA E PREÇO/g, "MENOR PREÇO"))[0].janelaSemPrazoDias, 15);
+  const haDias = (n) => new Date(Date.now() - 3 * 3600000 - n * 86400000).toISOString().slice(0, 10) + "T00:00:00";
+  const base = { ...itens[0], encerramento: null };
+  const lista = [
+    { ...base, idExterno: "TEC-40", publicacao: haDias(40), janelaSemPrazoDias: 50 },
+    { ...base, idExterno: "MENOR-20", publicacao: haDias(20), janelaSemPrazoDias: 15 },
+    { ...base, idExterno: "SEM-20", publicacao: haDias(20), janelaSemPrazoDias: undefined },
+  ];
+  t.mock.method(console, "log", () => {});
+  const r = await coletarFonte({ FONTE: csc.FONTE, ORGAO: csc.ORGAO, listar: async () => lista, detalhe: async (i) => i }, { simular: true, desdeIso: "2026-01-01", cliente: {} });
+  assert.deepEqual(r.linhas.map((l) => l.chave).sort(), ["fonte:csc_am:SEM-20", "fonte:csc_am:TEC-40"]);
+});
+
+test("CSC/AM: sem concorrência dentro do prazo, o log diz que 0 abertas é esperado (sem reprovar)", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const itens = await csc.listar({ cliente: { texto: async () => html }, hojeIso: "2026-12-26", linhasPncp: null });
+  assert.equal(itens.length, 10);
+  assert.match(log.mock.calls.map((c) => c.arguments[0]).join("\n"), /\[csc_am\] Nenhuma concorrência dentro do prazo mínimo de propostas \(a mais nova é de 2026-02-12\); 0 abertas é esperado/);
+  log.mock.resetCalls();
+  await csc.listar({ cliente: { texto: async () => html }, hojeIso: "2026-03-01", linhasPncp: null });
+  assert.equal(log.mock.callCount(), 0);
 });
