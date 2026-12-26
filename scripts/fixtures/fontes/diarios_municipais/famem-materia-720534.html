@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <title>Diário Oficial</title>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <script type="text/javascript"
+            src="https://cdn.datatables.net/v/bs/jq-2.2.4/jszip-2.5.0/pdfmake-0.1.18/dt-1.10.13/af-2.1.3/b-1.2.3/b-colvis-1.2.3/b-flash-1.2.3/b-html5-1.2.3/b-print-1.2.3/cr-1.3.2/fc-3.2.2/fh-3.1.2/kt-2.2.0/r-2.1.0/rr-1.2.0/sc-1.4.2/se-1.2.0/datatables.min.js"></script>
+    <link rel="stylesheet" type="text/css"
+          href="https://cdn.datatables.net/v/bs/jq-2.2.4/jszip-2.5.0/pdfmake-0.1.18/dt-1.10.13/af-2.1.3/b-1.2.3/b-colvis-1.2.3/b-flash-1.2.3/b-html5-1.2.3/b-print-1.2.3/cr-1.3.2/fc-3.2.2/fh-3.1.2/kt-2.2.0/r-2.1.0/rr-1.2.0/sc-1.4.2/se-1.2.0/datatables.min.css"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery.mask/1.14.15/jquery.mask.min.js"></script>
+    <script src="https://diariooficial.famem.org.br/assets/000000/js/date-time/moment.js"></script>
+    <script src="https://diariooficial.famem.org.br/assets/000000/js/bootstrap.min.js"></script>
+    <!--<script src=""></script>-->
+
+    <script src="https://diariooficial.famem.org.br/assets/000000/js/datepicker/js/bootstrap-datepicker.min.js"></script>
+    <script src="https://diariooficial.famem.org.br/assets/000000/js/datepicker/locales/bootstrap-datepicker.pt-BR.min.js"></script>
+
+    <link href="https://diariooficial.famem.org.br/assets/000000/css/bootstrap.css" rel="stylesheet"/>
+    <link href="https://diariooficial.famem.org.br/assets/000000/css/style.css" rel="stylesheet"/>
+    <link href="https://diariooficial.famem.org.br/assets/000000/css/custom.css" rel="stylesheet">
+    <link href="https://diariooficial.famem.org.br/assets/000000/css/build.css" rel="stylesheet">
+    <link href="https://diariooficial.famem.org.br/assets/000000/css/dataTables.bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.3.1/css/all.css"
+          integrity="sha384-mzrmE5qonljUremFsqc01SB46JvROS7bZs3IO2EmfFsd15uHvIt+Y8vEf7N7fWAU" crossorigin="anonymous">
+
+    <link href="https://diariooficial.famem.org.br/assets/000000/js/datepicker/css/bootstrap-datepicker.min.css"
+          rel="stylesheet">
+    <link href="https://diariooficial.famem.org.br/assets/000000/js/bootstrapvalidator/css/bootstrapValidator.min.css" rel="stylesheet">
+    <script src="https://diariooficial.famem.org.br/assets/000000/js/bootstrapvalidator/js/bootstrapValidator.min.js"></script>
+
+    <link href="https://fonts.googleapis.com/css?family=Open+Sans:400,700" rel="stylesheet">
+    <link rel="shortcut icon" href="https://diariooficial.famem.org.br/assets/000000/images/ico-livro-azul.png"
+          type="image/png">
+</head>
+<body>
+<section id="head">
+    <div class="barra-topo"></div>
+    <div class="container">
+        <div class="row">
+            <div class="col-md-8 col-md-offset-2">
+                <div class="col-md-3 logo">
+                                            <img src="https://painel.siganet.net.br/upload/0000000002/cms/images/thumbs/500x153_logo.jpg"
+                             alt="logo">
+                                    </div>
+
+                <div class="col-md-9 logo">
+                                            <p>Federação dos Municípios do Estado do Maranhão</p>
+                                    </div>
+            </div>
+        </div>
+        <div class="row">
+
+
+            <!--div class="col-md-3 vlibras">
+              <span id="brasil-vlibras">
+                <img class="img-responsive" src="img/libras.png" alt="Prefeitura de Araucária" />
+                <a href="http://www.vlibras.gov.br"><span class="link-vlibras">
+                  <img src="http://barra.brasil.gov.br/imagens/vlibras.gif">&nbsp;<br>O conteúdo desse portal pode ser acessível em Libras usando o VLibras
+                </span></a>
+              </span>
+              <div class="header-accessibility">
+                <span class="glyphicon glyphicon-adjust" aria-hidden="true"></span>
+                <a href="#altocontraste" id="altocontraste" accesskey="3" onclick="window.toggleContrast()" onkeydown="window.toggleContrast()">Alto contraste [Alt + 3]</a>
+            </div>
+            </div-->
+
+        </div>
+    </div>
+</section>
+<section class="menu_flutuante" style="position: absolute; top: 160px;">
+    <nav>
+
+        <ul>
+            <a href="https://diariooficial.famem.org.br/acessibilidade/acessibilidade/">
+                <li class="flutuante_libras" data-href="#home">
+                    <div class="barra-vlibras">
+                        <img src="https://diariooficial.famem.org.br/assets/000000/images/libras.png" alt="">
+                        <span>VLibras</span>
+                        <span id="barra-brasil-vlibras">
+                                <span class="barra-link-vlibras">
+                                    <img src="https://barra.brasil.gov.br/imagens/vlibras.gif">&nbsp;<br>O conteúdo desse portal pode ser acessível em Libras usando o VLibras.
+                                </span>
+                            </span>
+                    </div>
+                </li>
+            </a>
+
+            <!-- <li  class="flutuante_servicos iconflutfw-sistema">
+                 <i class="fas fa-adjust"></i>
+                 <span><a href="#altocontraste" accesskey="3" onclick="window.toggleContrast()" onkeydown="window.toggleContrast()">Alto contraste [Alt + 3]</a>
+                     </span>
+             </li>-->
+            <a href="https://diariooficial.famem.org.br/">
+                <li class="flutuante_servicos iconflutfw" data-href="#home">
+                    <i class="fas fa-home"></i>
+                    <span>Home</span>
+                </li>
+            </a>
+            <a href="https://diariooficial.famem.org.br/dom/dom/todasEdicoes">
+                <li class="flutuante_servicos iconflutfw" data-href="#home">
+                    <i class="fa fa-book" aria-hidden="true"></i>
+                    <span>Todas as edições</span>
+                </li>
+            </a>
+
+                            <a href="https://diariooficial.famem.org.br/dom/dom/todasPublicacoes">
+                    <li class="flutuante_servicos iconflutfw" data-href="#home">
+                        <i class="fa fa-search" aria-hidden="true"></i>
+                        <span>Publicações</span>
+                    </li>
+                </a>
+                <a href="https://diariooficial.famem.org.br/dom/dom/calendario">
+                    <li class="flutuante_servicos iconflutfw" data-href="#home">
+                        <i class="fa fa-calendar" aria-hidden="true"></i>
+                        <span>Calendário</span>
+                    </li>
+                </a>
+            
+                            <a href="https://diariooficial.famem.org.br/dom/dom/adesao">
+                    <li class="flutuante_servicos iconflutfw" data-href="#home">
+                        <i class="fa fa-user" aria-hidden="true"></i>
+                        <span>Adesão municipal</span>
+                    </li>
+                </a>
+                <a href="https://diariooficial.famem.org.br/dom/dom/normas">
+                    <li class="flutuante_servicos iconflutfw" data-href="#home">
+                        <i class="fa fa-upload" aria-hidden="true"></i>
+                        <span>Normas de envio</span>
+                    </li>
+                </a>
+                <a href="https://diariooficial.famem.org.br/dom/dom/oquepublicar">
+                    <li class="flutuante_servicos iconflutfw" data-href="#home">
+                        <i class="fas fa-pencil-alt"></i>
+                        <span>O que e onde publicar</span>
+                    </li>
+                </a>
+                        <a target="_blank" href="https://painel.siganet.net.br">
+                <li class="flutuante_servicos iconflutfw-sistema" data-href="#home">
+                    <i class="fa fa-lock" aria-hidden="true"></i>
+                    <span>Sistema</span>
+                </li>
+            </a>
+        </ul>
+    </nav>
+</section>
+<section id="internas-baixar-bg">
+</section>
+<section id="interna-baixar">
+    <div class="container-fluid">
+        <div class="container">
+            <!--<div class="col-md-4">
+                <ol class="breadcrumb">
+                    <li><a href="#">Home</a></li>
+                    <li><a href="#">Library</a></li>
+                    <li class="active">Data</li>
+                </ol>
+            </div>-->
+            <div class="col-md-4 col-md-offset-2 btn-baixar">
+    <div>
+        <img src="https://diariooficial.famem.org.br/assets/000000/images/ico-livro-branco.png" alt="">
+        <h2 style="font-size: small" ><b>Vol. 20, Nº. 4006/2026</b><br>24 de dezembro de 2026</h2>
+        <a target="_blank" href="https://painel.siganet.net.br/upload/0000000002/cms/publicacoes/diario/dom-federacao-dos-municipios-do-estado-do-maranhao-ano-xx-edicao-4006-assinado.pdf">
+            <button type="button" class="btn btn-default btn-lg">Baixar<span class="glyphicon glyphicon-download-alt" aria-hidden="true"></span>
+            </button>
+        </a>
+    </div>
+</div>
+        </div>
+    </div>
+</section>
+<section id="sidebar">
+    <div class="container-fluid">
+        <div class="container">
+            <!--menu lateral-->
+                        <div class="col-md-offset-2 col-md-9 row tabela-resultados">
+                <div class="alert alert-info">
+                    <p>
+                        <span class="glyphicon glyphicon-map-marker"></span> Prefeitura Municipal de São Pedro Dos Crentes                    </p>
+                    <p><span class="glyphicon glyphicon-info-sign"></span>
+                        <strong>ANO XX Nº 4006                            :</strong>
+                                                <a target="_blank"
+                           href="https://painel.siganet.net.br/upload/0000000002/cms/publicacoes/diario/dom-federacao-dos-municipios-do-estado-do-maranhao-ano-xx-edicao-4006-assinado.pdf">(Download) </a>
+                    <p><span class="glyphicon glyphicon-calendar"></span> <strong>Data de publicação:</strong>
+                        <time datetime="00:00">24 de dezembro de 2026</time>
+                    </p>
+                    <p><span class="glyphicon glyphicon-barcode"></span> <strong>Código Identificador:</strong>
+                        1a45be73b9696c0e4d9260d2ae1d75af                    </p>
+                </div>
+                                <h4>AVISO DE LICITAÇÃO - PREGÃO ELETRÔNICO Nº 024/2026</h4>
+                <p><p><strong>AVISO DE LICITA&Ccedil;&Atilde;O. </strong>A Comiss&atilde;o de Licita&ccedil;&atilde;o e Contratos &ndash; CLC, do Munic&iacute;pio de S&atilde;o Pedro dos Crentes &ndash; MA, avisa aos interessados que realizar&aacute; na sede da Prefeitura Municipal, situada na Avenida Cana&atilde;, Centro, CEP: 65978-000, S&atilde;o Pedro dos Crentes &ndash; MA, Licita&ccedil;&atilde;o na modalidade abaixo discriminada na forma da Lei n&ordm; Lei n&ordm; 14.133/2021, da Lei Complementar n&ordm; 123/2006, Decreto Municipal n&ordm; 004/2024, Lei Municipal n&ordm; 385/2022 e demais normas pertinentes &agrave; esp&eacute;cie, atendendo &agrave;s solicita&ccedil;&otilde;es das Secretarias Municipais do munic&iacute;pio. O Edital e seus Anexos est&atilde;o &aacute; disposi&ccedil;&atilde;o dos &nbsp; interessados no site www.portaldecompraspublicas.com.br, Portal da Transpar&ecirc;ncia do munic&iacute;pio www.saopedrodoscrentes.ma.gov.br e poder&aacute; ser solicitado pelo e-mail: cpls&atilde;opedrocrentes@gmail.com.</p><table border="1" cellpadding="0" cellspacing="0" style="width:321px">	<tbody>		<tr>			<td style="height:46px; width:161px">			<p>Preg&atilde;o Eletr&ocirc;nico n&deg; 024/2026</p>			<p>Processo Administrativo n&ordm; 143/2026</p>			</td>			<td style="height:46px; width:161px">			<p>Data/Hora de Abertura</p>			<p>08/01/2027 &ndash; 09:00 horas.</p>			<p>Menor pre&ccedil;o por item.</p>			</td>		</tr>		<tr>			<td colspan="2" style="height:43px; width:321px">			<p>Objeto: Contrata&ccedil;&atilde;o de empresa para fornecimento parcelado de combust&iacute;veis (diesel comum/diesel s-10/gasolina comum). &Aacute; frota de ve&iacute;culos e m&aacute;quinas pertencentes e/ou alugados &agrave; prefeitura de S&atilde;o Pedro dos Crentes, conforme as especifica&ccedil;&otilde;es constantes do termo de refer&ecirc;ncia &ndash; anexo I, para assegurar o abastecimento, durante o exerc&iacute;cio financeiro de 2027.</p>			</td>		</tr>	</tbody></table><p>S&atilde;o Pedro dos Crentes &ndash; MA, 23 de dezembro de 2026. Celsivan dos Santos Jorge &ndash; Pregoeiro Municipal.</p></p>
+
+            </div>
+        </div>
+    </div>
+</section>
+<section id="rodape">
+    <div class="container-fluid barra-rodape">
+        <div class="container copyright">
+            <div class="row">
+                <div class="col-md-12">
+                    	<!--<span class="icon">
+							<img src="" alt="">
+						</span>-->
+                    <span class="glyphicon glyphicon-lock" aria-hidden="true"></span>
+                                            <span>Certificado Digitalmente e com Carimbo de Tempo</span>
+                                    </div>
+            </div>
+        </div>
+    </div>
+    <div class="container-fluid" style="background: #f2f2f2">
+                <div class="container menu-rodape">
+            <div class="row">
+                <!--<div class="col-md-4">
+                    <ul>
+                        <span>Busca por categoria</span>
+                        <li><a href="#">Portaria de Nomeação de Servidor</a></li>
+                        <li><a href="#">Concurso Público</a></li>
+                        <li><a href="#">Circular</a></li>
+                        <li><a href="#">Relatórios de Gestão Fiscal</a></li>
+                        <li><a href="#">Errata</a></li>
+                    </ul>
+                </div>-->
+                                <div class="col-md-4">
+                    <ul>
+                        <span>Diário Oficial</span>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/adesao">Adesão Municipal</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/calendario">Calendário de Publicações</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/todasEdicoes">Edições</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/normas">Normas de Publicação</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/oquepublicar">O que e onde publicar?</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/perguntasfrequentes">Perguntas Frequentes</a></li>
+                        <li><a href="https://diariooficial.famem.org.br/dom/dom/todasPublicacoes">Publicações</a></li>
+
+
+                    </ul>
+                </div>
+                                <div class="col-md-4">
+                    <ul>
+                        <span>Links Úteis</span>
+                        <!--<li><a target="_blank" href="#">Atualize seu navegador</a></li>-->
+                        <li><a target="_blank" href="https://www.certisign.com.br/">ICP-BRASIL - Website</a></li>
+                        <li><a target="_blank" href="https://acrobat.adobe.com/br/pt/acrobat/pdf-reader.html">Leitor de PDF</a></li>
+                        <li><a target="_blank" href="http://www.ma.gov.br">Governo do Maranhão</a></li>
+
+                    </ul>
+                </div>
+                <div class="col-md-4">
+                    <ul>
+                        <span>Endereço</span>
+                        <p>Avenida dos Holandeses, Nº 6, Quadra 08, Calhau<br> SÃO LUÍS - MA<br> CEP: 65071380<br>Fone: 9821095400</p>
+                    </ul>
+
+                </div>
+
+            </div>
+            <div class="row">
+                <div class="logo-rodape">
+                    <a target="_blank" href="http://www.siganet.net.br">
+                        <img src='https://www.siganet.net.br/assets/images/logo.png' alt="Logo" class="img-responsive">
+                    </a>
+                </div>
+            </div>
+        </div>
+            </div>
+
+</section>
+<script>(function(d){var s = d.createElement("script");s.setAttribute("data-account", "FQxOaHJ4IP");s.setAttribute("src", "https://cdn.userway.org/widget.js");(d.body || d.head).appendChild(s);})(document)</script><noscript>Please ensure Javascript is enabled for purposes of <a href="https://userway.org">website accessibility</a></noscript>
+</body>
+</html>

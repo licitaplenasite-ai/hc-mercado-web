@@ -30,6 +30,8 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
 | `diario_aam.js` (`criar`) | `diario-mun-<slug>` | Diários das associações de municípios no SIGPub (AMUPE, FAMEP, AMM-MG...) | `coletar_diarios_municipais.js` |
 | `diario_sc.js` | `diario-mun-sc` | Diário Oficial dos Municípios de SC (DOM/SC, dados abertos do CIGA, 10 s entre pedidos) | `coletar_diarios_municipais.js` |
+| `diario_amm_mt.js` | `diario-mun-amm-mt` | Jornal Oficial da AMM-MT (DexaTec, substituiu o SIGPub em MT) | `coletar_diarios_municipais.js` |
+| `diario_famem.js` | `diario-mun-famem` | Diário Oficial dos Municípios do Maranhão (FAMEM, SIGANET) | `coletar_diarios_municipais.js` |
 | `doe_am.js` | `diario-doe-am` | Diário Oficial do Estado do Amazonas (Imprensa Oficial) | `coletar_diarios_am.js` |
 | `dom_manaus.js` | `diario-dom-manaus` | Diário Oficial do Município de Manaus (DOM) | `coletar_diarios_am.js` |
 | `dou.js` | `dou` | Diário Oficial da União — Seção 3 (INLABS) | `coletar_diarios_oficiais.js` |
@@ -174,10 +176,17 @@ página. Se voltar a falhar, a mensagem traz o título da página recebida ("Err
 | Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
 | Compras MG | fora | o robots.txt proíbe tudo |
 
-Diários de associações (`coletar_diarios_municipais.js` + AAM + DOM/SC): 16 UFs com diário ativo — AL, AM, CE, GO,
-MG, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. Em diariomunicipal.com.br, amm-mt (MT), appm (PI), ms (MS),
-sergipe (SE), bahia e amurc (BA) seguem sem nenhum pregão de 01/11 a 03/12/2026 (conferido em 03/12): as
-associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda sem adaptador:
-`amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
-robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
-único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
+Diários municipais (`coletar_diarios_municipais.js` + AAM + DOM/SC), conferido em 26/12/2026: 18 UFs com diário
+ativo — AL, AM, CE, GO, MA, MG, MT, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. MT e MA entraram em 26/12
+(`diario_amm_mt.js`: robots.txt só com o preâmbulo "content signals" da Cloudflare, sem sinal nem Disallow;
+`diario_famem.js`: robots.txt 404). Em diariomunicipal.com.br, amm-mt, appm (PI), ms (MS), sergipe (SE), bahia e
+amurc (BA) e amunes (ES) seguem sem matéria em 12/2026. UFs que continuam fora, e por quê:
+
+| UF | Fonte achada | Por que fica fora |
+|---|---|---|
+| MS | `diariooficialms.com.br/assomasul` (robots.txt libera tudo) | A lista pública só traz título e data; o texto da matéria só baixa com reCAPTCHA. Não burlamos captcha |
+| PI | `diariooficialdasprefeituras.org/piaui` (robots.txt sem regra) | Lista por edição e categoria funciona, mas o texto só existe em PDF da página da edição, quase sempre escaneado: o OCR sai ilegível e mistura publicações vizinhas. Ligar exige OCR próprio |
+| ES | `ioes.dio.es.gov.br/dom` (DOM-AMUNES, robots.txt 404) | Busca por JavaScript (a URL direta responde 500) e edição só em PDF inteiro; dá para fazer como o DOM Manaus (`segmentarPaginas`), 1 a 2 dias |
+| BA | nenhuma | Sem diário único das associações (UPB não publica diário); cada município usa um fornecedor. Coberto só pelo Querido Diário |
+| SE, TO, AC, AP | nenhuma | Sites das associações (FAMES, ATM, AMAC, AMAP) sem diário próprio; municípios publicam em diários individuais ou no do Estado |
+
