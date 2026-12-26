@@ -23,16 +23,22 @@
   // ---- Etapa 7: resultado ------------------------------------------------------------------------------
   // resultados: lista de /itens/{n}/resultados (pode ser vazia); situacaoItem: situacaoCompraItemNome de /itens/{n}.
   // Devolve null quando ainda não há o que sugerir (item sem resultado e sem situação final).
-  function classificarItem(resultados, cnpjEmpresa, situacaoItem) {
-    const nosso = cnpjLimpo(cnpjEmpresa);
-    const lista = (Array.isArray(resultados) ? resultados : []).map((r) => ({
+  function lerResultados(resultados) {
+    return (Array.isArray(resultados) ? resultados : []).map((r) => ({
       cnpj: cnpjLimpo(r.niFornecedor), nome: String(r.nomeRazaoSocialFornecedor || "").slice(0, 200) || null,
       unitario: arredondar(numero(r.valorUnitarioHomologado)), total: arredondar(numero(r.valorTotalHomologado)),
       quantidade: numero(r.quantidadeHomologada), ordem: Number.isInteger(r.ordemClassificacaoSrp) ? r.ordemClassificacaoSrp : null,
       cancelado: /cancel/i.test(String(r.situacaoCompraItemResultadoNome || "")) || Boolean(r.dataCancelamento),
       motivo: typeof r.motivoCancelamento === "string" ? r.motivoCancelamento.trim().slice(0, 300) : null,
     }));
-    const ativos = lista.filter((r) => !r.cancelado).sort((a, b) => (a.ordem ?? 1) - (b.ordem ?? 1));
+  }
+  const ativosPorOrdem = (lista) => lista.filter((r) => !r.cancelado).sort((a, b) => (a.ordem ?? 1) - (b.ordem ?? 1));
+  const SITUACAO_SEM_VENCEDOR = /fracassad|desert|cancelad|anulad|revogad/i;
+
+  function classificarItem(resultados, cnpjEmpresa, situacaoItem) {
+    const nosso = cnpjLimpo(cnpjEmpresa);
+    const lista = lerResultados(resultados);
+    const ativos = ativosPorOrdem(lista);
     const meuAtivo = ativos.find((r) => r.cnpj === nosso);
     const meuCancelado = lista.find((r) => r.cancelado && r.cnpj === nosso);
     const fornecedor = (r) => ({ cnpj: r.cnpj, nome: r.nome });
@@ -52,10 +58,34 @@
       return { situacao: "perdido", quantidade: null, unitario: vencedor.unitario, total: vencedor.total, fornecedor: fornecedor(vencedor),
         motivo: `Perdeu para ${vencedor.nome || vencedor.cnpj}` };
     }
-    if (/fracassad|deserto|cancelad|anulad|revogad/i.test(String(situacaoItem || ""))) {
+    if (SITUACAO_SEM_VENCEDOR.test(String(situacaoItem || ""))) {
       return { situacao: "cancelado", quantidade: null, unitario: null, total: null, fornecedor: null, motivo: `Item ${String(situacaoItem).toLowerCase()} no PNCP` };
     }
     return null;
+  }
+
+  // Aviso de resultado (como o ConLicitação): quem venceu o item e por quanto, sem olhar para o CNPJ do cliente.
+  // Dado público do PNCP. Vários resultados (SRP): vence o ativo de menor ordem; cancelado não conta.
+  // null = ainda sem resultado nem situação final (o robô confere de novo depois).
+  function vencedorDoItem(resultados, situacaoItem) {
+    const v = ativosPorOrdem(lerResultados(resultados))[0];
+    if (v) return { situacao: "vencedor", fornecedor: { cnpj: v.cnpj, nome: v.nome }, unitario: v.unitario, total: v.total };
+    const situacao = String(situacaoItem || "").trim();
+    return SITUACAO_SEM_VENCEDOR.test(situacao) ? { situacao: "sem_vencedor", motivo: situacao.slice(0, 80) } : null;
+  }
+
+  // Texto curto do cartão do Funil: "Resultado: vencedor X, R$ Y" (um item) ou por item, até 3 linhas.
+  function textoVencedores(vencedores, dinheiro) {
+    const din = dinheiro || ((v) => `R$ ${Number(v).toFixed(2)}`);
+    const lista = (Array.isArray(vencedores) ? vencedores : []).filter((v) => v && v.situacao);
+    const linha = (v) => v.situacao === "vencedor"
+      ? `vencedor ${v.fornecedor?.nome || v.fornecedor?.cnpj || "não informado"}${v.total != null ? `, ${din(v.total)}` : ""}`
+      : `sem vencedor (${String(v.motivo || "").toLowerCase()})`;
+    if (!lista.length) return [];
+    if (lista.length === 1) return [`Resultado: ${linha(lista[0])}`];
+    const linhas = lista.slice(0, 3).map((v) => `Item ${v.numero}: ${linha(v)}`);
+    if (lista.length > 3) linhas.push(`e mais ${lista.length - 3} itens no processo`);
+    return linhas;
   }
 
   // Só itens que o CRM ainda tem como 'pendente' valem como sugestão: o que o usuário já decidiu nunca é sobrescrito.
@@ -263,7 +293,7 @@
     return `${c < 0n ? "-" : ""}R$ ${String(a / 100n).replace(/\B(?=(\d{3})+$)/g, ".")},${String(a % 100n).padStart(2, "0")}`;
   }
 
-  const api = { DIAS_PAGAMENTO_ATRASADO, NIVEIS_VENCIMENTO, cnpjLimpo, numero, classificarItem, itensAindaPendentes, dadosDoItem, textoSugestao,
+  const api = { DIAS_PAGAMENTO_ATRASADO, NIVEIS_VENCIMENTO, cnpjLimpo, numero, classificarItem, vencedorDoItem, textoVencedores, itensAindaPendentes, dadosDoItem, textoSugestao,
     liquidadoSemPagamento, montarLinha, situacaoContrato, textoVigencia, alertasDoContrato, htmlQuadroContrato,
     FASES, centavos, fasesExecucao, totaisFases, reaisDeCentavos };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

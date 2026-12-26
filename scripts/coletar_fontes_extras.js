@@ -47,6 +47,7 @@ const ADAPTADORES = {
   correios: require("./fontes/correios"),
   tce_ce: require("./fontes/tce_ce"),
   tce_se: require("./fontes/tce_se"),
+  // TCE-RN pulado no workflow desde 26/12/2026 (FONTES_PULAR): o tribunal bloqueia IP fora do Brasil. Religar lá.
   tce_rn: require("./fontes/tce_rn"),
   caixa_imoveis: require("./fontes/caixa_imoveis"),
   detran_am: require("./fontes/detran_am"),

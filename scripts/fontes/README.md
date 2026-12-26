@@ -149,7 +149,7 @@ São Paulo e erro dos nós dos EUA, Europa e Ásia):
 | `correios` | 302 para outra página no lugar da lista (F5) | `Correios: bloqueado fora do Brasil (...) — HTTP 302 em ...` |
 | `diario-dom-manaus` (coletar_diarios_am.js) | conexão derrubada ("fetch failed") em todas as rodadas do Actions desde 30/11; do Brasil, 200 (03/12/2026) | `[diario-dom-manaus] ERRO: fetch failed` |
 | `SEINFRA-CE` (coletar_bases_oficiais.js) | 403 fora do Brasil (check-host.net 22/12/2026); o runner recebe a conexão derrubada | `SEINFRA-CE: indisponivel (...): fetch failed (...) em https://www.ce.gov.br/...` |
-| `tce_rn` (não pulado: fica vermelho) | conexão esgotada em ~10 s nas 2 primeiras rodadas do Actions (26/12/2026); do Brasil, as 6 listas respondem; check-host.net: 200 de EUA (Los Angeles) e Alemanha, tempo esgotado na Holanda | `TCE-RN: o servidor do tribunal não respondeu ao robô (...). De IP no Brasil responde normal: provável bloqueio de IP de datacenter...` |
+| `tce_rn` (pulado desde 26/12/2026) | conexão esgotada em ~10 s nas 2 primeiras rodadas do Actions (26/12/2026); do Brasil, as 6 listas respondem; check-host.net: 200 de EUA (Los Angeles) e Alemanha, tempo esgotado na Holanda | `TCE-RN: o servidor do tribunal não respondeu ao robô (...). De IP no Brasil responde normal: provável bloqueio de IP de datacenter...` |
 | `CAIXA-SINAPI` (vigia_normas_obra.js) | 403 na página do SINAPI, mesmo firewall da CAIXA | `CAIXA-SINAPI (...): CAIXA: HTTP 403 na página do SINAPI` |
 
 O workflow pula essas fontes (`FONTES_PULAR` em coletar-fontes-extras.yml, `DIARIOS_PULAR` em coletar-diarios-am.yml,
@@ -226,7 +226,7 @@ Testado do Brasil com o User-Agent do robô, um pedido por vez. Nenhum dos sete 
 | TC | Situação | O que foi testado / motivo |
 |---|---|---|
 | TCE-SE | ligado (`tce_se`) | Relatório SAGRES `VisualizadorRelatorios/EditaisLicitacoes.aspx`: 1 GET, tabela no HTML, 108 editais com sessão futura; robots.txt libera; responde dos EUA. |
-| TCE-RN | ligado (`tce_rn`) | API do Licita Fácil (`siaiconsultas.tce.rn.gov.br/api/v1/Anexo38Edital`): sem login; lista sem filtro de data (~8 MB comprimidos por rodada nas 6 modalidades usadas); detalhe com prazo e edital, lido com memória em `dados_robo` (`fontes_tce_rn_editais`). Respondeu dos EUA no check-host.net, mas não do runner do GitHub (ver "Rodar do Brasil"). `apidadosabertos.tce.rn.gov.br` deu 503. |
+| TCE-RN | bloqueada (IP fora do Brasil): robô pronto, em `FONTES_PULAR` desde 26/12/2026 | API do Licita Fácil (`siaiconsultas.tce.rn.gov.br/api/v1/Anexo38Edital`): sem login; lista sem filtro de data (~8 MB comprimidos por rodada nas 6 modalidades usadas); detalhe com prazo e edital, lido com memória em `dados_robo` (`fontes_tce_rn_editais`). Respondeu dos EUA no check-host.net, mas não do runner do GitHub (ver "Rodar do Brasil"). `apidadosabertos.tce.rn.gov.br` deu 503. |
 | TCM-BA | fora | `controle-social/edital-licitacao-municipio/` só responde com reCAPTCHA v3 no formulário: não coletar. Sem API aberta de editais. |
 | TCE-BA | fora | Só as licitações do próprio tribunal; municípios são do TCM-BA e o Estado publica no Compras BA. |
 | TCE-MA | fora | Mural SACOP (`sacop-mural.apps.tcema.tc.br/api/v1/mural/licitacoes`) é aberto, mas só tem o legado até 2022 (SACOP foi substituído pelo Sinc-Contrata, IN 73/2022): com sessão a partir de hoje só 7 registros, todos homologados e com data digitada errada. `tce-api.apps.tcema.tc.br` deu 503. |

@@ -912,6 +912,10 @@
   .kanban-card-prazo.perto { background: rgba(242,137,26,0.18); color: var(--laranja-forte-texto); }
   .kanban-card-prazo.vencido { background: rgba(232,97,122,0.18); color: var(--vermelho-texto); }
   .kanban-card-esteira { margin-left: 4px; }
+  /* Sem verde (cor do concorrente): paleta ciano do projeto. Escuro é o padrão; html.tema-claro troca o texto para marinho. */
+  .kanban-card-resultado { margin-top: 8px; padding: 6px 8px; border-radius: 7px; border: 1px solid #22D3EE; border-left-width: 3px; background: rgba(34,211,238,0.12); color: #22D3EE; font-size: 11.5px; font-weight: 700; }
+  html.tema-claro .kanban-card-resultado { color: #071B70; }
+  .kanban-card-resultado p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   .kanban-card-esteira.lendo { background: rgba(46,141,255,0.12); color: var(--azul-texto); }
   .kanban-card-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .kanban-card-acoes button {
@@ -1680,6 +1684,7 @@
   <a href="propostas.html" title="Minhas propostas"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-file-text'></use></svg></span><span class="nav-label">Minhas propostas</span></a>
   <button data-alvo="diagnostico" title="Inteligência de Mercado"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-chart-bar'></use></svg></span><span class="nav-label">Inteligência de Mercado</span></button>
   <a href="prospeccao.html" title="Prospecção"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-target'></use></svg></span><span class="nav-label">Prospecção</span></a>
+  <button data-alvo="minha-empresa" title="Minha empresa"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-trophy'></use></svg></span><span class="nav-label">Minha empresa</span></button>
   <button data-alvo="empresa" title="Analisar concorrente"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-buildings'></use></svg></span><span class="nav-label">Analisar concorrente</span></button>
   <a href="orgao.html" title="Órgãos"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-bank'></use></svg></span><span class="nav-label">Órgãos</span></a>
   <button data-alvo="transparencia" title="Convênios e Emendas Federais"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-handshake'></use></svg></span><span class="nav-label">Convênios e Emendas Federais</span></button>
@@ -2341,6 +2346,17 @@
   })();
 
 </script>
+
+  <section id="minha-empresa" data-recurso="analise_cnpj">
+    <div class="boletim-cabecalho">
+      <div>
+        <h2 style="margin:0;"><svg class='icone-ph'><use href='#ph-trophy'></use></svg> Minha empresa</h2>
+        <p class="dica-clique" style="margin:4px 0 0;">O histórico de licitações da sua empresa: onde disputou, o que venceu, por quanto, para quais órgãos e em quais segmentos. Usamos o CNPJ da empresa ativa.</p>
+      </div>
+    </div>
+    <div id="me-topo" class="me-topo" hidden></div>
+    <div id="me-resultado"></div>
+  </section>
 
   <section id="empresa" data-recurso="analise_cnpj">
     <div class="secao-conteudo-principal">
@@ -4969,6 +4985,8 @@
   let esteiraPorProcesso = {};
   // Estado de cada etapa do robô por processo: marca sozinha as tarefas do checklist que a esteira já fez.
   let esteiraEtapasPorProcesso = {};
+  // Aviso de resultado (etapa 7 da esteira, detalhe.vencedores): quem venceu cada item no PNCP e por quanto.
+  let vencedoresPorProcesso = {};
   // Processos com status 'arquivado' da empresa ativa (aba Arquivados do Funil).
   let arquivadosFunil = [];
   // Qualquer etapa com falha pede atenção; as três feitas = pronto; o resto ainda está lendo.
@@ -5273,20 +5291,23 @@
     // Selo da esteira: leitura opcional; erro (tabela ausente, RLS) só deixa o cartão sem selo.
     const estadosEsteira = {};
     const etapasEsteira = {};
+    const vencedoresEsteira = {};
     try {
       for (let inicio = 0; inicio < idsProcesso.length; inicio += 100) {
         const { data, error } = await sb.from("operacao_esteira_tarefas")
-          .select("processo_id,etapa,estado").in("processo_id", idsProcesso.slice(inicio, inicio + 100));
+          .select("processo_id,etapa,estado,vencedores:detalhe->vencedores").in("processo_id", idsProcesso.slice(inicio, inicio + 100));
         if (error) break;
         for (const t of data || []) {
           (estadosEsteira[t.processo_id] ||= []).push(t.estado);
           (etapasEsteira[t.processo_id] ||= {})[t.etapa] = t.estado;
+          if (t.etapa === "resultado" && Array.isArray(t.vencedores)) vencedoresEsteira[t.processo_id] = t.vencedores;
         }
       }
     } catch (erro) { console.warn("Selo da esteira indisponível:", erro); }
     if (empresaId === empresaOperacionalId) {
       esteiraPorProcesso = Object.fromEntries(Object.entries(estadosEsteira).map(([id, estados]) => [id, seloEsteira(estados)]));
       esteiraEtapasPorProcesso = etapasEsteira;
+      vencedoresPorProcesso = vencedoresEsteira;
     }
     // O banco decide quais cartões pertencem à empresa; o navegador só guarda
     // detalhes de apresentação e anotações separados pelo ID da empresa.
@@ -5594,6 +5615,9 @@
     const linkOrgao = window.LicitaFichaOrgao?.linkFichaHtml({ controle: edital.numeroControlePNCP || id, nome: edital.orgao }, { texto: edital.orgao || "Ver ficha do órgão", classe: "kanban-card-orgao" });
     const selo = SELOS_ESTEIRA[esteiraPorProcesso[edital.processoId]];
     const seloHtml = selo ? `<span class="kanban-card-prazo kanban-card-esteira ${selo[0]}">${selo[1]}</span>` : "";
+    const linhasResultado = window.ContratoPublico?.textoVencedores(vencedoresPorProcesso[edital.processoId], formatarValor) || [];
+    const resultadoHtml = linhasResultado.length
+      ? `<div class="kanban-card-resultado" title="Resultado publicado no PNCP (dado público)">${linhasResultado.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}</div>` : "";
     const prazoHtml = edital.encerramento
       ? `<span class="kanban-card-prazo ${classePrazo || ""}"><svg class='icone-ph'><use href='#ph-timer'></use></svg> ${escapeHtml([textoPrazo(edital.encerramento), formatarPrazoPropostas(edital.encerramento).split(" (")[0]].filter(Boolean).join(" · "))}</span>`
       : (String(id).startsWith("fonte:") ? `<span class="kanban-card-prazo">Prazo a confirmar</span>` : "");
@@ -5618,6 +5642,7 @@
         <p class="kanban-card-meta"><svg class='icone-ph'><use href='#ph-bank'></use></svg> ${linkOrgao ? linkOrgao.replace("<a ", '<a draggable="false" ') : escapeHtml(edital.orgao || "Órgão não informado")}</p>
         <p class="kanban-card-meta"><svg class='icone-ph'><use href='#ph-map-pin'></use></svg> ${escapeHtml([edital.municipio, edital.uf].filter(Boolean).join(" / ") || "Não informado")}</p>
         ${prazoHtml}${seloHtml}${LicitaFunilCrm.htmlSeloParado(parado)}
+        ${resultadoHtml}
         ${motivoHtml}
         ${LicitaFunil.htmlContador(id, contagemChecklistFunil(id, edital))}
         ${htmlTarefasCardFunil(id, edital, valorStatus)}
@@ -10076,6 +10101,26 @@
     return resp.ok ? json : { erro: json.erro || "Não foi possível consultar agora." };
   }
 
+  // Mesma análise em Analisar concorrente e Minha empresa (alvo vazio recebe as seções do analise-cnpj-ui.js).
+  async function montarAnaliseCnpj(alvo, cnpj) {
+    // Ficha da BrasilAPI: só cabeçalho provisório enquanto o cadastro guardado (/api/analise-cnpj) não chega.
+    // Prazo de 3 s: sem ele, a BrasilAPI lenta segurava a análise inteira (o cadastro guardado chega depois de qualquer jeito).
+    const ficha = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const comToken = async (url, opcoes = {}) => {
+      const token = await obterTokenSessao();
+      const resp = await fetch(url, { ...opcoes, headers: { ...(opcoes.headers || {}), Authorization: `Bearer ${token}` } });
+      const json = await resp.json().catch(() => ({}));
+      return resp.ok ? json : { erro: json.erro || "indisponível agora" };
+    };
+    return window.LicitaAnaliseCnpj.montar({ alvo, cnpj, ficha, sb: window.__sbClient,
+      requisitar: requisitarAnaliseCnpj, LicitaSancoes: window.LicitaSancoes, hoje: new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10),
+      sancoes: () => comToken(`/api/sancoes-cnpj?cnpj=${cnpj}`),
+      // Selo de sanção nos vencedores das disputas perdidas: uma consulta em lote (até 200 CNPJs).
+      sancoesLote: (cnpjs) => comToken("/api/sancoes-cnpj", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cnpjs }) }),
+      // Pagamentos federais (mesma function do Raio-X Financeiro), mostrados dentro da análise.
+      pagamentos: () => comToken(`/api/despesas-fornecedor?cnpj=${cnpj}`) });
+  }
+
   document.getElementById("emp-buscar").addEventListener("click", async () => {
     empJaBuscado = true;
     const cnpj = soDigitos(document.getElementById("emp-cnpj").value);
@@ -10110,23 +10155,8 @@
       : '<div id="emp-analise-cnpj"><div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Consultando os dados da empresa...</div></div>';
     // Com a análise guardada na tela, a nova é montada fora dela e entra no lugar quando termina.
     const destino = salvo ? Object.assign(document.createElement("div"), { id: "emp-analise-cnpj" }) : document.getElementById("emp-analise-cnpj");
-    // Ficha da BrasilAPI: só cabeçalho provisório enquanto o cadastro guardado (/api/analise-cnpj) não chega.
-    // Prazo de 3 s: sem ele, a BrasilAPI lenta segurava a análise inteira (o cadastro guardado chega depois de qualquer jeito).
-    const ficha = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const comToken = async (url, opcoes = {}) => {
-      const token = await obterTokenSessao();
-      const resp = await fetch(url, { ...opcoes, headers: { ...(opcoes.headers || {}), Authorization: `Bearer ${token}` } });
-      const json = await resp.json().catch(() => ({}));
-      return resp.ok ? json : { erro: json.erro || "indisponível agora" };
-    };
     try {
-      const montada = await window.LicitaAnaliseCnpj.montar({ alvo: destino, cnpj, ficha, sb: window.__sbClient,
-        requisitar: requisitarAnaliseCnpj, LicitaSancoes: window.LicitaSancoes, hoje: new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10),
-        sancoes: () => comToken(`/api/sancoes-cnpj?cnpj=${cnpj}`),
-        // Selo de sanção nos vencedores das disputas perdidas: uma consulta em lote (até 200 CNPJs).
-        sancoesLote: (cnpjs) => comToken("/api/sancoes-cnpj", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cnpjs }) }),
-        // Pagamentos federais (mesma function do Raio-X Financeiro), mostrados dentro da análise.
-        pagamentos: () => comToken(`/api/despesas-fornecedor?cnpj=${cnpj}`) });
+      const montada = await montarAnaliseCnpj(destino, cnpj);
       // Outra busca começou enquanto esta montava fora da tela: não troca por cima dela.
       const naTela = alvo.querySelector("#emp-analise-cnpj[inert]");
       // Falhou com a análise guardada na tela: ela fica (agora clicável). Outra busca começou no meio: não troca por cima.
@@ -10140,6 +10170,61 @@
       btn.disabled = false;
     }
   });
+
+  // ---------- Minha empresa (26/12, dono: "Meu histórico" como o ConLicitação) ----------
+  // A mesma análise do concorrente, com o CNPJ da empresa ativa. O CNPJ vem de operacao_empresas (RLS da organização):
+  // o cliente nunca digita um CNPJ aqui, então só vê o da própria empresa.
+  let meCnpjNaTela = null, meCarregando = null;
+  function abrirMinhaEmpresa(forcar = false) {
+    if (!meCarregando) meCarregando = montarMinhaEmpresa(forcar).finally(() => { meCarregando = null; });
+    return meCarregando;
+  }
+  async function montarMinhaEmpresa(forcar) {
+    const alvo = document.getElementById("me-resultado");
+    const topo = document.getElementById("me-topo");
+    let empresa = null;
+    try {
+      ({ empresa } = await empresaOperacionalParaDossie());
+    } catch (erro) {
+      const base = contextoOperacionalPromise && await contextoOperacionalPromise.catch(() => null);
+      if (!base || base.empresas.length) {
+        meCnpjNaTela = null;
+        topo.hidden = true;
+        alvo.innerHTML = '<div class="aviso">Não foi possível carregar a sua empresa agora. Confira a internet e abra a tela de novo.</div>';
+        return;
+      }
+    }
+    const cnpj = soDigitos(empresa?.cnpj || "");
+    if (cnpj.length !== 14) {
+      meCnpjNaTela = null;
+      topo.hidden = true;
+      alvo.innerHTML = `<div class="estado-vazio me-vazio"><p class="estado-vazio-titulo">${empresa ? `A empresa ${escapeHtml(empresa.razao_social || "ativa")} está sem CNPJ cadastrado` : "Você ainda não cadastrou a sua empresa"}</p><p>Com o CNPJ, mostramos aqui onde a sua empresa disputou, o que venceu, os valores, os órgãos e os segmentos.</p><a class="btn-buscar me-vazio-link" href="operacao.html">${empresa ? "Cadastrar o CNPJ" : "Cadastrar minha empresa"}</a></div>`;
+      return;
+    }
+    if (cnpj === meCnpjNaTela && !forcar) return;
+    meCnpjNaTela = cnpj;
+    const cnpjTexto = cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+    topo.innerHTML = `<div class="me-topo-empresa"><span class="me-topo-rotulo">Empresa ativa</span><strong>${escapeHtml(empresa.razao_social || "Minha empresa")}</strong><span class="me-topo-cnpj">CNPJ ${cnpjTexto}</span></div><div class="me-topo-acoes"><a href="operacao.html">Trocar ou editar empresa</a><button type="button" class="btn-imprimir" id="me-atualizar">Atualizar histórico</button></div>`;
+    topo.hidden = false;
+    document.getElementById("me-atualizar").addEventListener("click", () => abrirMinhaEmpresa(true));
+    alvo.innerHTML = '<div class="carregando carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Buscando o histórico da sua empresa...</div>';
+    if (!window.LicitaAnaliseCnpj) {
+      alvo.innerHTML = '<div class="aviso">Não foi possível carregar a análise. Recarregue a página.</div>';
+      return;
+    }
+    try {
+      const montada = await montarAnaliseCnpj(alvo, cnpj);
+      if (!montada) meCnpjNaTela = null; // falhou: abrir de novo tenta outra vez
+    } catch (e) {
+      console.warn("minha-empresa:", e);
+      meCnpjNaTela = null;
+      alvo.innerHTML = '<div class="aviso">Não foi possível montar o histórico agora. Tente de novo em alguns instantes.</div>';
+    }
+  }
+  window.__quandoAbrirSecao(["minha-empresa"], () => void abrirMinhaEmpresa());
+  document.querySelector('nav button[data-alvo="minha-empresa"]').addEventListener("click", () => void abrirMinhaEmpresa());
+  // Trocou a empresa ativa: com a tela aberta, troca o histórico na hora; fechada, troca quando abrir (CNPJ diferente).
+  window.addEventListener("lp:empresa-ativa", () => { if (document.getElementById("minha-empresa").classList.contains("ativa")) void abrirMinhaEmpresa(); });
 
   // ---------- Convênios e Emendas Federais: Radar de Convênios + Raio-X de Fornecedor (dados via Portal da Transparência) ----------
   let cacheConvenios = null;
