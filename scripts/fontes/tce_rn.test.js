@@ -92,3 +92,15 @@ test("TCE-RN: link com % solto vira null; data sem hora fica só data", () => {
   assert.equal(rn.urlArquivo("https://x/a b.pdf"), "https://x/a%20b.pdf");
   assert.equal(rn.dataHora("10/12/2026", ""), "2026-12-10");
 });
+
+test("TCE-RN: lista que falha não derruba as outras; todas sem resposta de rede = erro com o motivo (bloqueio de IP)", async () => {
+  const cliente = { json: async () => { throw new Error("não devia ler detalhe"); } };
+  const rede = Object.assign(new Error("fetch failed (UND_ERR_CONNECT_TIMEOUT) em https://siaiconsultas.tce.rn.gov.br/x"), { rede: true });
+  const parcial = { json: async (url) => { if (/Modalidade\w*=9$/.test(url)) return LISTA; throw rede; } };
+  const itens = await rn.listar({ cliente, clienteLista: parcial, hojeIso: HOJE, linhasPncp: null, memoria: {}, pausaMs: 0 });
+  assert.ok(itens.length > 0, "a modalidade que respondeu entra");
+  const caido = { json: async () => { throw rede; } };
+  await assert.rejects(rn.listar({ cliente, clienteLista: caido, hojeIso: HOJE, linhasPncp: null, memoria: {}, pausaMs: 0 }), /não respondeu ao robô \(fetch failed \(UND_ERR_CONNECT_TIMEOUT\).*bloqueio de IP de datacenter/);
+  const http = { json: async () => { throw new Error("HTTP 500 em x"); } };
+  await assert.rejects(rn.listar({ cliente, clienteLista: http, hojeIso: HOJE, linhasPncp: null, memoria: {}, pausaMs: 0 }), /nenhuma lista de editais respondeu \(HTTP 500 em x\)/);
+});

@@ -170,13 +170,13 @@ test("Effecti: robots proíbe ou responde 5xx = não busca a página; 404 segue"
 });
 
 test("PNCP falhou: mantém o bloco e o volume do registro anterior em vez de gravar zerado", async () => {
-  const anterior = { em: "2026-11-02T09:23:00.000Z", pncp: { ok: true, editais: 900, hosts: 1, completo: true, porHost: { "bec.sp.gov.br": 120 } } };
+  const anterior = { em: "2026-11-02T09:23:00.000Z", pncp: { ok: true, editais: 900, hosts: 1, completo: true, porHost: { "bbmnet.com.br": 120 } } };
   const estado = await V.rodar({ buscar: async () => { throw new Error("rede"); }, rest: async () => { throw new Error("HTTP 401"); },
     salvar: null, lerAnterior: async () => anterior, inv: INV });
   assert.equal(estado.pncp.editais, 900);
   assert.equal(estado.pncp.reaproveitadoDe, "2026-11-02T09:23:00.000Z");
   assert.match(estado.pncp.erroAgora, /401/);
-  assert.equal(estado.afazer.find((i) => i.id === "bec_sp").volume, 120);
+  assert.equal(estado.afazer.find((i) => i.id === "bbmnet").volume, 120);
   const semAnterior = await V.rodar({ buscar: async () => { throw new Error("rede"); }, rest: async () => { throw new Error("HTTP 401"); },
     salvar: null, lerAnterior: async () => null, inv: INV });
   assert.equal(semAnterior.pncp.ok, false);
