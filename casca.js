@@ -159,6 +159,7 @@
     if (!u) return;
     const tela = telaDe(u.pathname), destino = '/' + tela + u.search + u.hash;
     let t = vivas.get(tela);
+    if (t && t.empresaMudou && t.empresa !== undefined && t.empresa === empresaAtiva()) t.empresaMudou = false; // trocou e voltou: nada mudou
     if (!t) t = criar(tela, destino);
     else if (recarregarAoMostrar(t, empresaAtiva())) {
       // Pré-carregada e nunca vista, com a empresa ativa trocada: abre de novo (nada digitado nela) já na empresa certa,
@@ -214,6 +215,7 @@
   }
 
   function exibir(t, historico, pedidaRota) {
+    if (t.pronta && !t.empresaMudou) t.empresa = empresaAtiva(); // empresa que esta tela passa a mostrar
     const antes = ativa;
     if (antes && antes !== t) {
       antes.frame.classList.remove('ativa');
@@ -357,7 +359,9 @@
     marcarDaTela(t);
   }
   // A tela recebeu o evento "storage" da empresa ativa: foi outra tela que trocou (quem grava não recebe o evento).
-  function empresaMudou(win) { const t = donaDe(win); if (t && t !== ativa) t.empresaMudou = true; }
+  // Só conta se a empresa ficou diferente da que a tela mostra: telas que abrem (pré-carga) regravam a mesma escolha
+  // ou a normalizam, e isso não é troca feita pela pessoa (gerava o aviso "A empresa ativa mudou" sem ninguém trocar).
+  function empresaMudou(win) { const t = donaDe(win); if (t && t !== ativa && (t.empresa === undefined || t.empresa !== empresaAtiva())) t.empresaMudou = true; }
   // Gravação de tela pré-carregada que ninguém viu ainda (preparo ao abrir) não é mudança feita pela pessoa.
   function dadosMudaram(win) { const t = donaDe(win); if (t && !t.vista) return; mudanca = { em: Date.now(), tela: t ? t.tela : '' }; }
   function pronta(win) { const t = donaDe(win); if (t && t.frame.contentWindow.location.href !== 'about:blank') marcarPronta(t); }
