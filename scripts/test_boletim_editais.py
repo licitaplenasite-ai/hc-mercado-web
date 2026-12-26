@@ -1044,7 +1044,7 @@ def test_ler_estado_fora_do_pool_valida_numero_e_junta_coleta(monkeypatch):
     def get(caminho):
         caminhos.append(caminho)
         if caminho.startswith("operacao_monitor_processos"):
-            return [{"numero_controle_pncp": "11222333000181-1-000005/2026", "situacao": "Revogada", "encerramento_propostas": "2026-12-30T13:00:00+00:00",
+            return [{"numero_controle_pncp": "11222333000181-1-000005/2026", "situacao": "Revogada", "encerramento": "2026-12-30T13:00:00+00:00",
                      "verificado_em": "2026-12-26T10:00:00+00:00", "atualizacao": "2026-12-26T09:00:00"}]
         return [{"chave": "11222333000181-1-000005/2026", "objeto": "Papel", "orgao": "Prefeitura X"}]
     monkeypatch.setattr(be, "_get_json", get)
@@ -1100,3 +1100,59 @@ def test_rodada_so_com_alteracoes_nao_diz_nenhuma_licitacao():
                   be.montar_email_texto("HCM", "papel", dia, 0, "https://x", alteracoes=alt)):
         assert "Atualizações nos editais que você recebeu" in corpo and "Nenhuma licitação nova" not in corpo
     assert "Nenhuma licitação nova publicada hoje" in be.montar_email_texto("HCM", "papel", dia, 0, "https://x")
+
+
+def test_regressao_troca_pool_para_monitor_nao_vira_retificado():
+    # Achado 1 (revisor 26/12): o monitor grava dataAtualizacaoGlobal, outro campo que o dataAtualizacao do pool.
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(1, atualizacao="2026-12-20T10:00:00")
+    n = ed["numeroControlePNCP"]
+    _, retrato = be.alteracoes_do_cliente([ed], {n}, {n}, None, agora)
+    fora = lambda ns: {n: dict(ed, dataAtualizacao="2026-12-22T08:00:00")}
+    alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)
+    assert alt == [] and retrato[n][2:] == ["2026-12-22T08:00:00", "monitor"]
+    # Dali em diante monitor contra monitor: a retificação de verdade é avisada.
+    fora = lambda ns: {n: dict(ed, dataAtualizacao="2026-12-24T08:00:00")}
+    assert [a["tipo"] for a in be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)[0]] == ["Retificado"]
+    # Retrato antigo de 3 campos vale como do pool.
+    assert be.tipo_da_alteracao(be.estado_do_edital(ed)[:3], be.estado_do_edital(dict(ed, dataAtualizacao="x"))) == "Retificado"
+
+
+def test_regressao_monitor_usa_so_o_prazo_do_pncp_nunca_o_digitado(monkeypatch):
+    # Achado 2: encerramento_propostas pode ter sido editado à mão por outra empresa (Prorrogado falso e vazamento).
+    caminhos = []
+
+    def get(caminho):
+        caminhos.append(caminho)
+        if caminho.startswith("operacao_monitor_processos"):
+            return [{"numero_controle_pncp": "11222333000181-1-000005/2026", "encerramento_propostas": "2027-01-05T13:00:00+00:00",
+                     "encerramento": "2026-12-30T13:00:00+00:00", "verificado_em": "2026-12-26T10:00:00+00:00"}]
+        return []
+    monkeypatch.setattr(be, "_get_json", get)
+    e = be.ler_estado_fora_do_pool(["11222333000181-1-000005/2026"])["11222333000181-1-000005/2026"]
+    assert e["dataEncerramentoProposta"] == "2026-12-30T13:00:00+00:00"
+    assert "encerramento_propostas" not in caminhos[0] and "encerramento:retrato->compra->>encerramento" in caminhos[0]
+    assert not be.NUMERO_PNCP.fullmatch("11222333000181-1-000005/2026\n")
+
+
+def test_regressao_rodada_de_reserva_nao_apaga_a_situacao():
+    # Achado 3: a coleta de reserva vem sem situação/atualização; o retrato mantém as de antes e a revogação é avisada.
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(1)
+    n = ed["numeroControlePNCP"]
+    _, retrato = be.alteracoes_do_cliente([ed], {n}, {n}, None, agora)
+    reserva = dict(ed, situacaoCompraNome=None, dataAtualizacao=None)
+    alt, retrato = be.alteracoes_do_cliente([reserva], {n}, {n}, retrato, agora)
+    assert alt == [] and retrato[n] == be.estado_do_edital(ed)
+    fora = lambda ns: {n: dict(ed, situacaoCompraNome="Revogada")}
+    assert [a["tipo"] for a in be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)[0]] == ["Revogado"]
+    # A coleta gravada repassa situação e atualização quando tem.
+    conv = be.edital_fora_do_pncp({"numeroControlePNCP": n, "situacaoCompraNome": "Suspensa", "dataAtualizacao": "2026-12-25"})
+    assert conv["situacaoCompraNome"] == "Suspensa" and conv["dataAtualizacao"] == "2026-12-25"
+
+
+def test_bloco_alteracoes_acima_do_limite_diz_quantas_ficaram_de_fora():
+    alt = [{"tipo": "Retificado", "orgao": "P", "objeto": "Papel", "link": "https://x/" + str(i)} for i in range(be.LIMITE_ALTERACOES + 5)]
+    texto, corpo = be.bloco_alteracoes_texto(alt), be.bloco_alteracoes_html(alt)
+    assert "E mais 5 alteração(ões)" in texto and be.URL_AJUSTAR_FILTROS in texto and texto.count("https://x/") == be.LIMITE_ALTERACOES
+    assert "E mais 5 alteração(ões)" in corpo and "Ver no painel" in corpo

@@ -581,6 +581,8 @@ def edital_fora_do_pncp(dado):
         "dataPublicacaoPncp": dado.get("publicacao"),
         "dataEncerramentoProposta": dado.get("encerramento"),
         "dataSessao": dado.get("dataSessao"),
+        "situacaoCompraNome": dado.get("situacaoCompraNome"),
+        "dataAtualizacao": dado.get("dataAtualizacao"),
         "numeroControlePNCP": dado.get("numeroControlePNCP"),
         "modalidadeNome": dado.get("modalidadeNome"),
         "srp": dado.get("srp"),
@@ -1887,7 +1889,7 @@ def enviar_jornal(j, pool, historico, cabecalhos=None, achados=None):
 # ---- Bloco "Alterações" (pedido do dono 26/12, como o ConLicitação) ----
 # Edital que o cliente já recebeu, que ainda bate no filtro dele e que mudou depois: prorrogado, suspenso, retificado,
 # revogado ou anulado. O histórico guarda por cliente o último estado já avisado (chave "retrato:<chave do histórico>",
-# {numero: [prazo, situação, data de atualização]}). Cada rodada compara o estado de agora com esse retrato; o retrato
+# {numero: [prazo, situação, data de atualização, fonte da data de atualização]}). Cada rodada compara o estado de agora com esse retrato; o retrato
 # novo só é gravado quando a rodada termina sem erro (depois do envio), então a mesma alteração não volta no boletim
 # seguinte e uma falha de envio não perde a alteração. Fontes: o próprio pool do PNCP (situacaoCompraNome,
 # dataEncerramentoProposta, dataAtualizacao) e, para edital que saiu do pool, o monitor de processos.
@@ -1895,14 +1897,31 @@ PREFIXO_RETRATO = "retrato:"
 DIAS_RETRATO = 7  # depois de 7 dias do prazo vencido a alteração não interessa mais: o retrato esquece o edital
 LIMITE_ALTERACOES = 20
 LOTE_FORA_DO_POOL = 100  # números por consulta ao Supabase (tamanho da URL)
-NUMERO_PNCP = re.compile(r"^\d{14}-\d-\d{6}/\d{4}$")
+NUMERO_PNCP = re.compile(r"\d{14}-\d-\d{6}/\d{4}")  # use fullmatch: com match, "numero\n" passaria
 SITUACOES_PARADAS = [(re.compile("revog", re.I), "Revogado"), (re.compile("anulad", re.I), "Anulado"),
                      (re.compile("suspens", re.I), "Suspenso")]
 
 
-def estado_do_edital(e):
+def estado_do_edital(e, fonte="pncp"):
+    # fonte: de onde veio a data de atualização. O pool traz dataAtualizacao; o monitor grava dataAtualizacaoGlobal,
+    # outro campo, então as duas não se comparam (a troca de fonte viraria "Retificado" falso).
     return [e.get("dataEncerramentoProposta") or e.get("dataSessao") or None,
-            e.get("situacaoCompraNome") or None, e.get("dataAtualizacao") or None]
+            e.get("situacaoCompraNome") or None, e.get("dataAtualizacao") or None, fonte]
+
+
+def _estado4(estado):
+    # Retrato gravado antes da fonte (3 campos) era sempre do pool do PNCP.
+    return list(estado) + ["pncp"] if len(estado) == 3 else list(estado)
+
+
+def mesclar_estado(antes, agora):
+    # Campo que veio vazio (coleta de reserva sem situação nem atualização) mantém o valor já avisado: senão a
+    # revogação seguinte não teria com o que comparar. A data de atualização anda junto com a fonte dela.
+    if not (isinstance(antes, list) and len(antes) in (3, 4)):
+        return agora
+    antes, agora = _estado4(antes), _estado4(agora)
+    atu = agora[2:4] if agora[2] else antes[2:4]
+    return [agora[0] or antes[0], agora[1] or antes[1]] + atu
 
 
 def _situacao_parada(texto):
@@ -1912,9 +1931,9 @@ def _situacao_parada(texto):
 def tipo_da_alteracao(antes, agora):
     # Só compara o campo que existe nos dois lados: a coleta de reserva (abertas_da_coleta) não traz situação nem
     # data de atualização, e isso não pode virar alteração. Uma linha por edital, a mudança mais forte primeiro.
-    if not (isinstance(antes, list) and len(antes) == 3):
+    if not (isinstance(antes, list) and len(antes) in (3, 4)):
         return None
-    (fim_a, sit_a, atu_a), (fim_b, sit_b, atu_b) = antes, agora
+    (fim_a, sit_a, atu_a, fonte_a), (fim_b, sit_b, atu_b, fonte_b) = _estado4(antes), _estado4(agora)
     parada = _situacao_parada(sit_b)
     if sit_a and parada and parada != _situacao_parada(sit_a):
         return parada
@@ -1923,7 +1942,7 @@ def tipo_da_alteracao(antes, agora):
     if prazo_a and prazo_b and prazo_a != prazo_b:
         return "Prorrogado" if prazo_b > prazo_a else "Data alterada"
     # No PNCP toda edição da contratação pelo órgão é uma retificação e muda dataAtualizacao.
-    if atu_a and atu_b and atu_a != atu_b:
+    if atu_a and atu_b and fonte_a == fonte_b and atu_a != atu_b:
         return "Retificado"
     return None
 
@@ -1936,12 +1955,14 @@ def _data_curta(valor):
 def ler_estado_fora_do_pool(numeros):
     # Edital que saiu do pool do PNCP (prazo vencido, revogado) e virou processo de algum cliente: o monitor de
     # processos (operacao_monitor_processos) segue conferindo a compra no PNCP. Órgão e objeto vêm da coleta gravada.
-    numeros = [n for n in numeros if NUMERO_PNCP.match(n or "")]
+    numeros = [n for n in numeros if NUMERO_PNCP.fullmatch(n or "")]
     saida = {}
     for i in range(0, len(numeros), LOTE_FORA_DO_POOL):
         lista = ",".join(urllib.parse.quote(n, safe="") for n in numeros[i:i + LOTE_FORA_DO_POOL])
-        processos = _get_json("operacao_monitor_processos?select=numero_controle_pncp,situacao,encerramento_propostas,"
-                              "verificado_em,atualizacao:retrato->compra->>atualizacao&verificado_em=not.is.null"
+        # Só o retrato da consulta ao PNCP: encerramento_propostas pode ter sido digitado à mão por outra empresa.
+        processos = _get_json("operacao_monitor_processos?select=numero_controle_pncp,situacao:retrato->compra->>situacao,"
+                              "encerramento:retrato->compra->>encerramento,verificado_em,atualizacao:retrato->compra->>atualizacao"
+                              "&verificado_em=not.is.null"
                               "&numero_controle_pncp=in.(" + lista + ")")
         if not processos:
             continue
@@ -1951,7 +1972,7 @@ def ler_estado_fora_do_pool(numeros):
         for p in sorted(processos, key=lambda p: str(p.get("verificado_em") or "")):
             n = p.get("numero_controle_pncp")
             c = coleta.get(n) or {}
-            saida[n] = {"numeroControlePNCP": n, "dataEncerramentoProposta": p.get("encerramento_propostas"),
+            saida[n] = {"numeroControlePNCP": n, "dataEncerramentoProposta": p.get("encerramento"),
                         "situacaoCompraNome": p.get("situacao"), "dataAtualizacao": p.get("atualizacao"),
                         "objetoCompra": c.get("objeto") or "", "orgaoEntidade": {"razaoSocial": c.get("orgao") or ""}}
     return saida
@@ -1972,14 +1993,16 @@ def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_for
             log("AVISO: monitor de processos indisponível para o bloco Alterações (" + str(e) + ").")
     alteracoes, novo = [], {}
     for n, antes in retrato.items():
-        e = atuais.get(n) or fora.get(n)
+        e, fonte = atuais.get(n), "pncp"
+        if e is None:
+            e, fonte = fora.get(n), "monitor"
         if e is None:
             prazo = _instante_prazo({"dataEncerramentoProposta": (antes or [None])[0]}) if isinstance(antes, list) else None
             if n not in no_pool and prazo and prazo >= agora - timedelta(days=DIAS_RETRATO):
                 novo[n] = antes  # sumiu e ninguém confere: guarda até o prazo ficar velho
             continue
-        estado = estado_do_edital(e)
-        novo[n] = estado
+        estado = estado_do_edital(e, fonte)
+        novo[n] = mesclar_estado(antes, estado)
         tipo = tipo_da_alteracao(antes, estado)
         if tipo:
             datas = tipo in ("Prorrogado", "Data alterada")
@@ -1989,7 +2012,8 @@ def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_for
                                "link": montar_link_pncp(e)})
     for n, e in atuais.items():
         novo.setdefault(n, estado_do_edital(e))
-    return alteracoes[:LIMITE_ALTERACOES], novo
+    # Todas contam como avisadas: o e-mail mostra LIMITE_ALTERACOES e diz quantas ficaram de fora, com o link do painel.
+    return alteracoes, novo
 
 
 def _linha_alteracao_texto(a):
@@ -2007,7 +2031,12 @@ def bloco_alteracoes_html(alteracoes):
         + (' de ' + esc(a["de"]) + ' para <b>' + esc(a["para"]) + '</b>' if a.get("de") and a.get("para") else '')
         + '<br>' + esc(a["orgao"] or "Órgão não informado") + ' · ' + esc(a["objeto"])
         + '<br><a href="' + esc(a["link"], quote=True) + '" style="color:' + ROYAL + ';text-decoration:underline;">Ver o edital</a></div>'
-        for a in alteracoes)
+        for a in alteracoes[:LIMITE_ALTERACOES])
+    resto = len(alteracoes) - LIMITE_ALTERACOES
+    if resto > 0:
+        linhas += ('<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 10px 0;">E mais '
+                   + str(resto) + ' alteração(ões). <a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="color:' + ROYAL
+                   + ';text-decoration:underline;">Ver no painel</a></div>')
     return ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-left:4px solid ' + ROYAL + ';padding:4px 0 4px 14px;">'
             '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 8px 0;">'
             'Alterações em editais que você já recebeu</div>' + linhas + '</div></td></tr>')
@@ -2017,7 +2046,9 @@ def bloco_alteracoes_texto(alteracoes):
     if not alteracoes:
         return ""
     return ("\nALTERAÇÕES EM EDITAIS QUE VOCÊ JÁ RECEBEU:\n"
-            + "".join("- " + _linha_alteracao_texto(a) + "\n  " + a["link"] + "\n" for a in alteracoes))
+            + "".join("- " + _linha_alteracao_texto(a) + "\n  " + a["link"] + "\n" for a in alteracoes[:LIMITE_ALTERACOES])
+            + ("E mais " + str(len(alteracoes) - LIMITE_ALTERACOES) + " alteração(ões). Ver no painel: " + URL_AJUSTAR_FILTROS + "\n"
+               if len(alteracoes) > LIMITE_ALTERACOES else ""))
 
 
 if __name__ == "__main__":
