@@ -15,16 +15,16 @@ test("boletim sincroniza o Kanban com um dossiê operacional", () => {
   assert.match(html, /origem_externa_id/);
 });
 
-test("resumo dos filtros não depende de helper declarado em script posterior", () => {
+// 26/12: o recolhível antigo (hc_oportunidades_filtros_colapsado, com o resumo que dependia de helper posterior) saiu;
+// os filtros foram para a coluna lateral do design system (filtros-coluna.js + interno-premium.css).
+test("Encontrar Licitações usa a coluna lateral de filtros, com o botão de buscar no rodapé", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "..", "painel.html"), "utf8");
-  const inicio = html.indexOf('const CHAVE = "hc_oportunidades_filtros_colapsado"');
-  const fim = html.indexOf("</script>", inicio);
-  const bloco = html.slice(inicio, fim);
-  assert.ok(inicio >= 0 && fim > inicio);
-  assert.doesNotMatch(bloco, /ufsDoSelect\(/);
-  assert.doesNotMatch(bloco, /textoUfs\(/);
+  assert.match(html, /<script src="filtros-coluna\.js"><\/script>/);
+  assert.match(html, /<div class="layout-filtros" data-filtros="oportunidades">/);
+  assert.match(html, /<div class="filtros-coluna-rodape"><button class="btn-buscar" id="op-buscar">/);
+  assert.doesNotMatch(html, /hc_oportunidades_filtros_colapsado/);
 });
 
 test("status usa a atualização real das tabelas que migraram para o Supabase", () => {

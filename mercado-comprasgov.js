@@ -238,7 +238,7 @@
     const resumoEl = h('div', { classe: 'mercado-resumo', 'aria-live': 'polite' });
     const marcasEl = h('div', { classe: 'mercado-marcas-caixa' });
     const lista = h('div', { classe: 'mercado-compras' });
-    const form = h('form', { classe: 'mercado-busca', role: 'search' }, h('label', { for: campo.id, texto: 'Produto' }), h('div', { classe: 'mercado-linha' }, campo, ufCaixa, botao));
+    const form = h('form', { classe: 'mercado-busca', role: 'search' }, h('label', { for: campo.id, texto: 'Produto' }), h('div', { classe: 'mercado-linha barra-filtros' }, campo, ufCaixa, botao));
     alvo.replaceChildren(form, sugestoesEl, status, chipsEl, filtros, resumoEl, marcasEl, lista,
       h('p', { classe: 'nota', texto: 'Fonte: Pesquisa de Preços e Catálogo do Compras.gov (dados abertos), de todos os estados: compras homologadas no Compras.gov, principalmente de órgãos federais e dos estaduais e municipais que usam o sistema. Quando ele traz pouco, entram também resultados homologados publicados no PNCP por estados e municípios (marcados "PNCP"; essa fonte não informa marca). Preço homologado pago pelo órgão: serve de referência, não é o seu custo. Marca e modelo são o que o fornecedor vencedor declarou.' }));
     if (variosEstados) global.criarSeletorUfs(ufCampo); // só depois de o campo estar na página: o menu entra ao lado dele

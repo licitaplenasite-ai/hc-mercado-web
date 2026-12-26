@@ -221,7 +221,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 
   // ---------- Busca com autocompletar (catálogo de órgãos; PNCP ao vivo de reserva) ----------
   function formBusca(valor) {
-    return `<form class="fo-busca" id="fo-busca" role="search" novalidate>
+    return `<form class="fo-busca barra-filtros" id="fo-busca" role="search" novalidate>
       <div class="fo-busca-campo"><label for="fo-busca-termo">Nome, cidade, sigla, UASG ou CNPJ do órgão</label>
         <input id="fo-busca-termo" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fo-sugestoes" aria-describedby="fo-busca-status" maxlength="120" value="${esc(valor || '')}" placeholder="Ex.: prefeitura de manaus, ufam, sec saude amazonas ou 04.312.369/0001-90" autocomplete="off" spellcheck="false">
         <ul id="fo-sugestoes" class="fo-sugestoes" role="listbox" aria-label="Órgãos encontrados" hidden></ul></div>
