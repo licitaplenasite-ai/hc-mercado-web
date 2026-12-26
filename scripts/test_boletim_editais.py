@@ -873,7 +873,7 @@ def _rodar_main(monkeypatch, pool, historico, agora, falha_envio=False):
     edicoes, enviados = [], []
     monkeypatch.setattr(be, "registrar_edicao", lambda d, dia, eds, filtro_id, *a: edicoes.append((dia, len(eds), filtro_id)) or 1101)
 
-    def enviar(email, nome, eds, filtro, filtro_id, cab, abertas, vencendo, total_dia):
+    def enviar(email, nome, eds, filtro, filtro_id, cab, abertas, vencendo, total_dia, alteracoes=None):
         if falha_envio:
             raise RuntimeError("ZeptoMail fora do ar")
         enviados.append((len(eds), len(vencendo or []), cab["numero"], total_dia))
@@ -956,3 +956,115 @@ def test_pncp_mudo_para_de_insistir_e_usa_a_coleta_nas_demais_ufs(monkeypatch):
     assert consultadas == ["AC", "AL"]
     assert [[e["numeroControlePNCP"] for e in pool[uf]] for uf in pool] == [["1"]] * 4
     assert pool["AP"][0]["valorTotalEstimado"] == 50000 and pool["AP"][0]["orgaoEntidade"]["esferaId"] == "M"
+
+
+# ---- Bloco "Alterações" (26/12) ----
+def _ed_alt(n, fim="2026-12-30T10:00:00", situacao="Divulgada no PNCP", atualizacao="2026-12-10T08:00:00", **extra):
+    return _edital(n, "Papel A4 para secretarias", dataPublicacaoPncp="2026-12-10T09:00:00", dataEncerramentoProposta=fim,
+                   situacaoCompraNome=situacao, dataAtualizacao=atualizacao, **extra)
+
+
+def test_tipo_da_alteracao_cada_mudanca_e_campo_vazio_nao_conta():
+    base = be.estado_do_edital(_ed_alt(1))
+    t = lambda **k: be.tipo_da_alteracao(base, be.estado_do_edital(_ed_alt(1, **k)))
+    assert t() is None
+    assert t(fim="2027-01-05T10:00:00") == "Prorrogado"
+    assert t(fim="2026-12-28T10:00:00") == "Data alterada"
+    assert t(situacao="Suspensa", fim="2027-01-05T10:00:00") == "Suspenso"  # situação parada vence a data
+    assert t(situacao="Revogada") == "Revogado" and t(situacao="Anulada") == "Anulado"
+    assert t(atualizacao="2026-12-20T08:00:00") == "Retificado"
+    # Coleta de reserva não traz situação nem atualização: não é alteração.
+    assert t(situacao=None, atualizacao=None) is None
+    # Já estava suspensa e continua: não repete.
+    assert be.tipo_da_alteracao(be.estado_do_edital(_ed_alt(1, situacao="Suspensa")), be.estado_do_edital(_ed_alt(1, situacao="Suspensa"))) is None
+    assert be.tipo_da_alteracao(None, base) is None
+
+
+def test_alteracoes_so_do_recebido_no_filtro_e_retrato_novo():
+    agora = _br(2026, 12, 26, 12, 20)
+    recebido, nao_recebido, fora_filtro = _ed_alt(1), _ed_alt(2), _ed_alt(3)
+    retrato = {n["numeroControlePNCP"]: be.estado_do_edital(n) for n in (recebido, fora_filtro)}
+    prorrogado = dict(recebido, dataEncerramentoProposta="2027-01-08T10:00:00")
+    no_pool = {e["numeroControlePNCP"] for e in (prorrogado, nao_recebido, fora_filtro)}
+    recebidos = {recebido["numeroControlePNCP"], fora_filtro["numeroControlePNCP"]}
+    alt, novo = be.alteracoes_do_cliente([prorrogado, dict(nao_recebido, situacaoCompraNome="Suspensa")], no_pool, recebidos,
+                                         retrato, agora, ler_fora=lambda ns: pytest.fail("nada sumiu do pool"))
+    assert alt == [{"tipo": "Prorrogado", "orgao": "Prefeitura", "objeto": "Papel A4 para secretarias", "de": "30/12/2026",
+                    "para": "08/01/2027", "link": "https://pncp.gov.br/app/editais/11222333000181/2026/1"}]
+    # Fora do filtro agora (cliente mudou o filtro): sai do retrato. O retrato guarda o estado novo: não repete.
+    assert set(novo) == {recebido["numeroControlePNCP"]}
+    alt2, _ = be.alteracoes_do_cliente([prorrogado], no_pool, recebidos, novo, agora)
+    assert alt2 == []
+
+
+def test_alteracao_de_edital_que_saiu_do_pool_vem_do_monitor():
+    agora = _br(2026, 12, 26, 12, 20)
+    sumiu, velho, perdido = _ed_alt(5), _ed_alt(6, fim="2026-12-01T10:00:00"), _ed_alt(7)
+    retrato = {e["numeroControlePNCP"]: be.estado_do_edital(e) for e in (sumiu, velho, perdido)}
+    pedidos = []
+
+    def ler_fora(ns):
+        pedidos.append(sorted(ns))
+        return {sumiu["numeroControlePNCP"]: dict(sumiu, situacaoCompraNome="Revogada")}
+    alt, novo = be.alteracoes_do_cliente([], set(), set(retrato), retrato, agora, ler_fora)
+    assert pedidos == [sorted(retrato)] and [a["tipo"] for a in alt] == ["Revogado"] and alt[0]["de"] == ""
+    # Sem fonte: o que vence há pouco continua guardado; o vencido há mais de 7 dias é esquecido.
+    assert set(novo) == {sumiu["numeroControlePNCP"], perdido["numeroControlePNCP"]}
+    # Monitor fora do ar não derruba o boletim.
+    alt, _ = be.alteracoes_do_cliente([], set(), set(retrato), retrato, agora, lambda ns: 1 / 0)
+    assert alt == []
+
+
+def test_ler_estado_fora_do_pool_valida_numero_e_junta_coleta(monkeypatch):
+    caminhos = []
+
+    def get(caminho):
+        caminhos.append(caminho)
+        if caminho.startswith("operacao_monitor_processos"):
+            return [{"numero_controle_pncp": "11222333000181-1-000005/2026", "situacao": "Revogada", "encerramento_propostas": "2026-12-30T13:00:00+00:00",
+                     "verificado_em": "2026-12-26T10:00:00+00:00", "atualizacao": "2026-12-26T09:00:00"}]
+        return [{"chave": "11222333000181-1-000005/2026", "objeto": "Papel", "orgao": "Prefeitura X"}]
+    monkeypatch.setattr(be, "_get_json", get)
+    saida = be.ler_estado_fora_do_pool(["11222333000181-1-000005/2026", "fonte:x:1", "1)&x=1"])
+    assert "fonte" not in caminhos[0] and "x=1" not in caminhos[0] and "11222333000181-1-000005%2F2026" in caminhos[0]
+    e = saida["11222333000181-1-000005/2026"]
+    assert e["situacaoCompraNome"] == "Revogada" and e["orgaoEntidade"]["razaoSocial"] == "Prefeitura X"
+    assert be.ler_estado_fora_do_pool(["lixo"]) == {} and len(caminhos) == 2
+
+
+def test_bloco_alteracoes_no_email_depois_do_vencendo_e_escapado():
+    alt = [{"tipo": "Prorrogado", "orgao": "<Prefeitura>", "objeto": "Papel", "de": "30/12/2026", "para": "08/01/2027",
+            "link": "https://pncp.gov.br/app/editais/1/2026/1"}]
+    html = be.montar_email_html("HCM", "papel", be.date(2026, 12, 26), 2, "https://x", None, None, ["2 abertas"], ["1 vence"], alt)
+    texto = be.montar_email_texto("HCM", "papel", be.date(2026, 12, 26), 2, "https://x", None, None, ["2 abertas"], ["1 vence"], alt)
+    for doc, titulo in ((html, "Alterações em editais que você já recebeu"), (texto, "ALTERAÇÕES EM EDITAIS")):
+        assert doc.index("Vencendo" if doc is html else "VENCENDO") < doc.index(titulo) < doc.index("Ainda abertas")
+    assert "&lt;Prefeitura&gt;" in html and "<Prefeitura>" not in html and "08/01/2027" in html
+    assert "Prorrogado: de 30/12/2026 para 08/01/2027" in texto
+    # Sem alteração, nada do bloco; a contagem do dia não muda.
+    assert "Alterações" not in be.montar_email_html("HCM", "papel", be.date(2026, 12, 26), 2, "https://x")
+
+
+def test_main_manda_alteracao_uma_vez_so_e_dia_continua_so_com_publicados(monkeypatch):
+    agora = _br(2026, 12, 16, 12, 20)
+    antigo = _ed_alt(8)
+    historico = {"empresa:e1": [antigo["numeroControlePNCP"]], "retrato:empresa:e1": {antigo["numeroControlePNCP"]: be.estado_do_edital(antigo)},
+                 "enviado:empresa:e1": {"dia": "2026-12-16", "numeros": []}}
+    capturados = []
+    monkeypatch.setattr(be, "montar_email_texto", lambda *a: capturados.append(a) or "")
+    monkeypatch.setattr(be, "montar_email_html", lambda *a: "")
+    monkeypatch.setattr(be, "enviar_zeptomail", lambda *a: None)
+    monkeypatch.setenv("ZEPTOMAIL_TOKEN", "x")
+    monkeypatch.setattr(be, "montar_lista_destinatarios", lambda: [
+        {"id": "c1", "nome": "HCM", "email": "dono@example.invalid", "ufs": ["AM"], "palavras_chave": ["papel"], "whatsapp": None, "chave_historico": "empresa:e1"}])
+    for nome, f in {"agora_brasilia": lambda: agora, "carregar_historico": lambda: historico, "salvar_historico": lambda h: None,
+                    "registrar_log_boletim": lambda *a, **k: None, "carregar_prospecta": lambda: {}, "registrar_edicao": lambda *a, **k: 7,
+                    "carregar_cabecalhos": lambda ids, hoje=None: {}, "e_rodada_dos_jornais": lambda agora=None: False}.items():
+        monkeypatch.setattr(be, nome, f)
+    prorrogado = dict(antigo, dataEncerramentoProposta="2027-01-08T10:00:00")
+    monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [prorrogado]})
+    be.main()
+    # Só a alteração dispara o aviso: o dia vai com 0 publicados (o edital antigo não volta como novo).
+    assert len(capturados) == 1 and capturados[0][3] == 0 and [a["tipo"] for a in capturados[0][9]] == ["Prorrogado"]
+    be.main()
+    assert len(capturados) == 1  # rodada seguinte: a mesma alteração não volta
