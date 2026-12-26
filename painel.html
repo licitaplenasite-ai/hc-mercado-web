@@ -10194,8 +10194,9 @@
     let registros = dados.registros || [];
     registros = registros.filter((r) => ufEstaSelecionada(siglaUf(r.uf), ufs));
     if (municipioFiltro) {
-      const mf = municipioFiltro.toLowerCase();
-      registros = registros.filter((r) => (r.municipio || "").toLowerCase().includes(mf));
+      // O CSV da CGU traz o município em maiúsculas e sem acento ("MAUA"); a lista do filtro tem "Mauá".
+      const mf = normalizar(municipioFiltro);
+      registros = registros.filter((r) => normalizar(r.municipio).includes(mf));
     }
     if (palavras.length > 0) {
       registros = registros.filter((r) => bateComSegmento(`${r.objeto} ${r.convenente}`, palavras));
@@ -10303,7 +10304,7 @@
     // O recorte do último filtro fica guardado (estado-tela.js, por conta + empresa + filtro): abre na hora em outra
     // carga de página e a lista do robô só é baixada de novo depois de 15 min, sem "Carregando" por cima.
     const E = window.EstadoTela;
-    const nome = "convenios:" + JSON.stringify([[...ufs].sort().join(","), municipioFiltro.toLowerCase(), palavras]);
+    const nome = "convenios:" + JSON.stringify([[...ufs].sort().join(","), normalizar(municipioFiltro), palavras]);
     const vez = ++cvBuscaSeq;
     // Recebe o recorte já filtrado; filtrar de novo com o mesmo filtro dá a mesma lista.
     const mostrar = (dados) => { if (vez === cvBuscaSeq) renderizarConvenios(dados, ufs, municipioFiltro, palavras); };
