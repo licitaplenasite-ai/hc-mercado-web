@@ -394,3 +394,9 @@
   html::-webkit-scrollbar-thumb { background: #9aa6b8; border: 3px solid #eef1f6; border-radius: 10px; }
   html::-webkit-scrollbar-thumb:hover { background: #6b7a90; }
 }
+
+/* Menos moldura em volta dos cartões (26/12, dono: "esse espaço na lateral rouba espaço do card"): eram 3 caixas
+   aninhadas (main 32 px + seção 16 px + caixa da lista 16 px) = 66 px de cada lado. A caixa que só embrulha a lista
+   some e o respiro à direita do main cai para 12 px, colado na barra de rolagem como nos outros sistemas. */
+@media screen and (min-width: 901px) { body main { padding-right: 12px; } }
+.caixa-interna:has(> .lista-boletim) { padding: 0; border: 0; background: transparent; box-shadow: none; }
