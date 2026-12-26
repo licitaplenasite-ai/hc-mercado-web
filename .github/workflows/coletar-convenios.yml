@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Instalar dependencias (adm-zip para o ZIP da CGU)
+        run: npm ci
+
       - name: Rodar robo de coleta de convenios
         env:
           TRANSPARENCIA_TOKEN: ${{ secrets.TRANSPARENCIA_TOKEN }}
