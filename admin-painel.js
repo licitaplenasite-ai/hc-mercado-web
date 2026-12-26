@@ -106,10 +106,14 @@
   function resumoFontesExtras(s, agora) {
     const fontes = s && s.fontes && typeof s.fontes === 'object' ? Object.entries(s.fontes) : [];
     if (!s || !s.em || !fontes.length) return 'Editais fora do PNCP: ainda sem registro do robô.';
-    const falhas = fontes.filter(([, f]) => !f || !f.ok).map(([id]) => id);
+    // Pulada por falta de tempo não foi chamada nesta rodada: nem "respondeu" nem "sem resposta".
+    const puladas = fontes.filter(([, f]) => f && f.pulada).map(([id]) => id);
+    const chamadas = fontes.filter(([, f]) => !(f && f.pulada));
+    const falhas = chamadas.filter(([, f]) => !f || !f.ok).map(([id]) => id);
     const abertas = fontes.reduce((t, [, f]) => t + (Number(f && f.abertas) || 0), 0);
-    return `Editais fora do PNCP: última rodada ${haQuanto(s.em, agora)}, ${fontes.length - falhas.length} de ${fontes.length} portais responderam, ${abertas} edital(is) aberto(s).`
-      + (falhas.length ? ` Sem resposta: ${falhas.join(', ')}.` : '');
+    return `Editais fora do PNCP: última rodada ${haQuanto(s.em, agora)}, ${chamadas.length - falhas.length} de ${chamadas.length} portais responderam, ${abertas} edital(is) aberto(s).`
+      + (falhas.length ? ` Sem resposta: ${falhas.join(', ')}.` : '')
+      + (puladas.length ? ` Puladas por tempo (vão primeiro na próxima): ${puladas.join(', ')}.` : '');
   }
 
   // Auditoria automática (dados_robo.auditoria_robos, gravado por scripts/auditar_robos.js a cada 30 min): todos os

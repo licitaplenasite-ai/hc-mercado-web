@@ -119,3 +119,12 @@ test('quadroAuditoria: auditoria velha fica laranja (> 1 h) e vermelha (> 3 h); 
     assert.deepEqual([v.auditoria.nivel, v.itens.length, v.contagem.total], ['sem_registro', 0, 0]);
   }
 });
+
+test('resumoFontesExtras: fonte pulada por tempo não conta como sem resposta', () => {
+  const { resumoFontesExtras } = require('./admin-painel');
+  const agora = new Date('2026-12-26T12:00:00Z');
+  const r = resumoFontesExtras({ em: '2026-12-26T11:00:00Z', fontes: { a: { ok: true, abertas: 2 }, x: { pulada: 'sem tempo', falhasSeguidas: 0 } } }, agora);
+  assert.match(r, /1 de 1 portais responderam/);
+  assert.doesNotMatch(r, /Sem resposta/);
+  assert.match(r, /Puladas por tempo .*: x\./);
+});
