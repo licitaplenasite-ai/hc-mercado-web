@@ -25,6 +25,8 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `banrisul.js` | `banrisul` | Banrisul — Pregão Online Banrisul | `coletar_fontes_extras.js` |
 | `correios.js` | `correios` | Correios — Portal do Fornecedor (licitações a ser abertas) | `coletar_fontes_extras.js` |
 | `tce_ce.js` | `tce_ce` | TCE-CE — licitações dos municípios do Ceará | `coletar_fontes_extras.js` |
+| `tce_se.js` | `tce_se` | TCE-SE — editais dos jurisdicionados de Sergipe (SAGRES) | `coletar_fontes_extras.js` |
+| `tce_rn.js` | `tce_rn` | TCE-RN — editais dos jurisdicionados do RN (Anexo 38 / Licita Fácil) | `coletar_fontes_extras.js` |
 | `caixa_imoveis.js` | `caixa_imoveis` | CAIXA — imóveis em Leilão SFI e Licitação Aberta | `coletar_fontes_extras.js` |
 | `detran_am.js` | `detran_am` | DETRAN-AM — leilões de veículos | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
@@ -35,14 +37,14 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `dou.js` | `dou` | Diário Oficial da União — Seção 3 (INLABS) | `coletar_diarios_oficiais.js` |
 | `querido_diario.js` | `qd` | Diários municipais do Querido Diário (Open Knowledge Brasil) | `coletar_diarios_oficiais.js` |
 
-Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `diario_extracao.js`, `avisos_texto.js`,
+Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `tc_pncp.js` (cruzamento com o PNCP da UF para TCE-SE/RN), `diario_extracao.js`, `avisos_texto.js`,
 `html_texto.js` (extração de avisos dos diários).
 
 ## Robôs e workflows
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `tce_se`, `tce_rn`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -181,3 +183,16 @@ associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda se
 `amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
 robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
 único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
+
+## Tribunais de Contas avaliados (26/12/2026, lote BA/MA/SE/AL/RJ/RN/PA)
+
+| TC | Situação | O que foi testado / motivo |
+|---|---|---|
+| TCE-SE | ligado (`tce_se`) | Relatório SAGRES `VisualizadorRelatorios/EditaisLicitacoes.aspx`: 1 GET, tabela no HTML, 108 editais com sessão futura; robots.txt libera; responde dos EUA. |
+| TCE-RN | ligado (`tce_rn`) | API do Licita Fácil (`siaiconsultas.tce.rn.gov.br/api/v1/Anexo38Edital`): sem login; lista sem filtro de data (~8 MB comprimidos por rodada nas 6 modalidades usadas); detalhe com prazo e edital, lido com memória em `dados_robo` (`fontes_tce_rn_editais`). Responde dos EUA. `apidadosabertos.tce.rn.gov.br` deu 503. |
+| TCM-BA | fora | `controle-social/edital-licitacao-municipio/` só responde com reCAPTCHA v3 no formulário: não coletar. Sem API aberta de editais. |
+| TCE-BA | fora | Só as licitações do próprio tribunal; municípios são do TCM-BA e o Estado publica no Compras BA. |
+| TCE-MA | fora | Mural SACOP (`sacop-mural.apps.tcema.tc.br/api/v1/mural/licitacoes`) é aberto, mas só tem o legado até 2022 (SACOP foi substituído pelo Sinc-Contrata, IN 73/2022): com sessão a partir de hoje só 7 registros, todos homologados e com data digitada errada. `tce-api.apps.tcema.tc.br` deu 503. |
+| TCE-AL | fora | `licitacao.tceal.tc.br/consulta.php` lista só as licitações do próprio TCE-AL (já vão ao PNCP); não há mural público dos municípios. |
+| TCE-RJ | fora | API `dados.tcerj.tc.br/api/v1/licitacoes` (SIGFIS) é aberta, mas o município informa depois da homologação: as 1.000 de 2026 lidas tinham `DataHomologacao`; não serve para edital aberto. |
+| TCM-PA | fora | `www.tcm.pa.gov.br` (Mural de Licitações): 403 do Cloudflare para EUA/Alemanha (check-host.net) e 522 (origem fora do ar) do Brasil em 26/12. Geobloqueado: só com runner no Brasil, e quando o site voltar. |
