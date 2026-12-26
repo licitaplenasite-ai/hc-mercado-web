@@ -1236,9 +1236,9 @@
     background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio);
     box-shadow: var(--sombra); overflow: hidden; position: relative;
     border-left: 4px solid var(--verde);
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    transition: none; /* hover sem animação: ver interno-premium.css (rolagem com mouse sobre os cartões) */
   }
-  .boletim-card:hover { box-shadow: var(--sombra-forte); }
+  .boletim-card:hover { box-shadow: var(--sombra); }
   .boletim-card.lido { border-left-color: var(--borda); opacity: 0.82; }
   .boletim-card.favorito { border-left-color: var(--laranja); }
   .boletim-card.oculto, .boletim-card.oculto-portal { display: none; }

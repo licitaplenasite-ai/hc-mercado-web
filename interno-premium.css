@@ -138,11 +138,16 @@
     border-color: var(--border-default); box-shadow: var(--sombra-cartao);
   }
   .secao-conteudo-principal > .painel-filtros, .secao-conteudo-principal .filtros-lateral { box-shadow: none; }
-  .boletim-card, .processo, .kanban-card, .mural-item, .arquivo-linha, .dash-atalho, .angulo-card, .hc-acao-explorar, a.card {
+  .dash-atalho, .angulo-card, .hc-acao-explorar, a.card {
     transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease;
   }
-  .boletim-card:hover, .processo:hover, .kanban-card:hover, .mural-item:hover, a.card:hover {
-    transform: translateY(-2px); border-color: rgba(var(--medio-rgb), 0.45); box-shadow: var(--sombra-cartao-forte);
+  a.card:hover { transform: translateY(-2px); border-color: rgba(var(--medio-rgb), 0.45); box-shadow: var(--sombra-cartao-forte); }
+  /* Cartões de lista (26/12, dono: "com o mouse em cima dos cards a rolagem trava; na lateral flui"): ao rolar, cada
+     cartão passa sob o mouse e o hover com sombra grande + animação de 0,3 s redesenhava o cartão inteiro a cada um.
+     Hover de lista = só a cor da borda, sem animação, sem sombra, sem deslocar. */
+  .boletim-card, .processo, .kanban-card, .mural-item, .arquivo-linha { transition: none; }
+  .boletim-card:hover, .processo:hover, .kanban-card:hover, .mural-item:hover {
+    transform: none; border-color: rgba(var(--medio-rgb), 0.45); box-shadow: var(--sombra-cartao);
   }
   .boletim-topo { background: var(--marca-claro-2); }
   .boletim-numero { border-radius: 999px; }
@@ -377,4 +382,15 @@
   .carregando-logo::before { display: none; }
   .carregando-logo-marca::before, .carregando-logo-marca::after { animation: none; }
   .carregando-logo-marca { animation: cl-pulso 1.6s ease-in-out infinite; }
+}
+
+/* Barra de rolagem da página visível e fácil de pegar com o mouse, como nos outros sistemas (26/12, dono: "a barrinha
+   fica lá atrás, quase sumida"). Trilho cinza claro e alça média; o menu escuro mantém a dele (#menu-principal acima). */
+@media screen and (pointer: fine) {
+  html { scrollbar-color: #9aa6b8 #eef1f6; }
+  [data-theme="dark"] { scrollbar-color: #4b5d7a #0f1a2e; }
+  html::-webkit-scrollbar { width: 14px; height: 14px; }
+  html::-webkit-scrollbar-track { background: #eef1f6; }
+  html::-webkit-scrollbar-thumb { background: #9aa6b8; border: 3px solid #eef1f6; border-radius: 10px; }
+  html::-webkit-scrollbar-thumb:hover { background: #6b7a90; }
 }
