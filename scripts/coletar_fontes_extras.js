@@ -74,11 +74,12 @@ function familia(modalidade) {
 // Sem prazo conhecido, só vale até JANELA_SEM_PRAZO_DIAS da publicação (ou do 1º dia visto): nada fica aberto para
 // sempre. semDataVale: antes do detalhe, item sem prazo nem publicação passa (o detalhe é quem traz as datas).
 const hojeBrasilia = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
-const corteSemPrazo = (hoje) => new Date(Date.parse(hoje) - JANELA_SEM_PRAZO_DIAS * 86400000).toISOString().slice(0, 10);
+// item.janelaSemPrazoDias: a fonte conhece o prazo mínimo de propostas da modalidade (CSC/AM, técnica e preço ~50 dias).
+const corteSemPrazo = (hoje, dias = JANELA_SEM_PRAZO_DIAS) => new Date(Date.parse(hoje) - dias * 86400000).toISOString().slice(0, 10);
 function vigente(item, hoje, semDataVale = true) {
   if (!item.aberto) return false;
   if (item.encerramento) return String(item.encerramento).slice(0, 10) >= hoje;
-  return item.publicacao ? String(item.publicacao).slice(0, 10) >= corteSemPrazo(hoje) : semDataVale;
+  return item.publicacao ? String(item.publicacao).slice(0, 10) >= corteSemPrazo(hoje, item.janelaSemPrazoDias) : semDataVale;
 }
 const chaveComparacao = (modalidade, numero, ano) => (numero && ano ? `${familia(modalidade)}|${Number(String(numero).split("/")[0])}|${Number(ano)}` : null);
 
@@ -169,7 +170,7 @@ async function coletarFonte(adaptador, { banco, simular, desdeIso, cliente }) {
   // Prazo vencido sai mesmo sem a fonte publicar resultado (mesmo padrão dos robôs de diário).
   await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&encerramento=lt.${hoje}`, { method: "DELETE" });
   // Sem prazo e publicada há mais de JANELA_SEM_PRAZO_DIAS: sai mesmo que o portal tenha tirado da lista.
-  await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&encerramento=is.null&publicacao=lt.${corteSemPrazo(hoje)}`, { method: "DELETE" });
+  await banco.restFetch(`${TABELA}?chave=like.${encodeURIComponent(chaveFonte(fonte.id, "*"))}&encerramento=is.null&publicacao=lt.${corteSemPrazo(hoje, Math.max(JANELA_SEM_PRAZO_DIAS, ...todos.map((i) => i.janelaSemPrazoDias || 0)))}`, { method: "DELETE" });
   return resumo;
 }
 
