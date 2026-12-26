@@ -22,7 +22,7 @@
       if (erro?.code === "P0001" && texto) return texto;
       if (erro?.code === "42501") return "Sem permissão para isso. Peça acesso ao responsável da conta.";
       if (erro?.code === "PGRST301" || /JWT/i.test(texto)) return "Sua sessão expirou. Entre de novo.";
-      if (typeof erro?.code !== "string" && texto) return texto;
+      if (typeof erro?.code !== "string" && texto && !erro?.__isStorageError && !("statusCode" in Object(erro))) return texto;
       console.warn("Acompanhamento: erro do banco", erro);
       return "Tente de novo em instantes.";
     };
