@@ -24,6 +24,7 @@ const FONTE = {
   paginaOficial: `${BASE}/publicacoes/`,
   uf: "MT",
 };
+const SEM_PUBLICACAO = "Nenhuma publicação encontrada";
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
 const limpo = (html) => limparEspacos(decodificarEntidades(String(html).replace(/<[^>]+>/g, " ")));
@@ -71,10 +72,19 @@ async function listar(ctx) {
   const porId = new Map();
   let caminho = `/publicacoes/?dates=${dias(ctx.desde, ctx.ate).join(",")}`;
   for (let pagina = 1; caminho && pagina <= MAX_PAGINAS; pagina++) {
-    if (ctx.tempoRestanteMs() < 60000) break;
+    if (ctx.tempoRestanteMs() < 60000) {
+      // Sem tempo nem para a 1ª página: falha do diário, não "dia sem publicação".
+      if (pagina === 1) throw new Error("sem tempo para ler a lista");
+      console.log(`[${FONTE.id}] Sem tempo na página ${pagina} da lista; segue com ${porId.size} publicações.`);
+      break;
+    }
     let lido;
     try {
-      lido = lerLista(await ctx.cliente.texto(`${BASE}${caminho}`));
+      const html = await ctx.cliente.texto(`${BASE}${caminho}`);
+      lido = lerLista(html);
+      // Dia sem edição (feriado, fim de semana) traz "Nenhuma publicação encontrada."; zero cartões sem essa frase é
+      // estrutura mudada ou página de bloqueio (Cloudflare) e não pode passar calado.
+      if (pagina === 1 && !lido.cartoes.length && !html.includes(SEM_PUBLICACAO)) throw new Error("lista sem publicações e sem o aviso de 'nenhuma publicação' (o site mudou ou bloqueou?)");
     } catch (e) {
       // A primeira página falhou: falha do diário. Depois disso, fica com o que já leu.
       if (pagina === 1) throw e;
@@ -85,6 +95,7 @@ async function listar(ctx) {
     caminho = lido.proxima;
     if (caminho && pagina === MAX_PAGINAS) console.log(`[${FONTE.id}] Lista com mais de ${MAX_PAGINAS} páginas; o resto fica para a próxima rodada.`);
   }
+  console.log(`[${FONTE.id}] Lista de ${ctx.desde} a ${ctx.ate}: ${porId.size} publicações de todos os tipos${porId.size ? "" : " (sem edição no período)"}.`);
   const publicacoes = [];
   const lidas = [];
   for (const c of porId.values()) {
@@ -99,7 +110,7 @@ async function listar(ctx) {
       texto: null,
     };
     if (!TIPOS_OPORTUNIDADE.has(tipo) || ctx.lidos.has(c.id)) { publicacoes.push({ ...base, jaLida: ctx.lidos.has(c.id) }); continue; }
-    if (ctx.tempoRestanteMs() < 30000) break;
+    if (ctx.tempoRestanteMs() < 30000) { console.log(`[${FONTE.id}] Sem tempo para abrir as publicações; o resto fica para a próxima rodada.`); break; }
     try {
       publicacoes.push({ ...base, texto: textoDaPublicacao(await ctx.cliente.texto(base.linkOficial)) });
       lidas.push(c.id);

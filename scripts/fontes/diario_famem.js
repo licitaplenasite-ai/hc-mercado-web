@@ -48,14 +48,26 @@ function lerDetalhe(html) {
   return { texto, linkEdicao: pdf ? pdf[1] : null };
 }
 
-async function listar(ctx) {
-  const corpo = new URLSearchParams({ caxPesquisa: "", caxDtInicio: dataBr(ctx.desde), caxDtFim: dataBr(ctx.ate) });
-  await ctx.cliente.texto(`${BASE}/todasPublicacoes/`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
-  const resposta = await ctx.cliente.json(`${BASE}/pesquisaPublicacoes/`);
+// Filtro na sessão (POST) e a lista do período (GET). Sem o filtro (cookie perdido) a FAMEM devolve data: [].
+async function pesquisar(cliente, desde, ate) {
+  const corpo = new URLSearchParams({ caxPesquisa: "", caxDtInicio: dataBr(desde), caxDtFim: dataBr(ate) });
+  await cliente.texto(`${BASE}/todasPublicacoes/`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
+  const resposta = await cliente.json(`${BASE}/pesquisaPublicacoes/`);
   if (!Array.isArray(resposta?.data)) throw new Error("FAMEM: resposta sem lista de publicações (o site mudou?)");
+  return resposta.data;
+}
+
+async function listar(ctx) {
+  const dados = await pesquisar(ctx.cliente, ctx.desde, ctx.ate);
+  if (!dados.length) {
+    // Lista vazia é feriado/fim de semana ou filtro que não pegou: 10 dias sempre têm edição, então confere neles.
+    const dezDias = new Date(Date.parse(ctx.ate) - 9 * 86400000).toISOString().slice(0, 10);
+    if (!(await pesquisar(ctx.cliente, dezDias, ctx.ate)).length) throw new Error("FAMEM: nenhuma publicação nem nos últimos 10 dias (filtro da sessão falhou ou o site mudou?)");
+  }
+  console.log(`[${FONTE.id}] Lista de ${ctx.desde} a ${ctx.ate}: ${dados.length} publicações de todos os tipos${dados.length ? "" : " (sem edição no período)"}.`);
   const publicacoes = [];
   const lidas = [];
-  for (const c of resposta.data.map(cartaoDe)) {
+  for (const c of dados.map(cartaoDe)) {
     // TDC_ID vai para a URL e para a chave: só número. Sem data de publicação a retenção nunca apagaria a linha.
     if (!c.tipo || !/^\d+$/.test(c.id) || !/^\d{4}-\d{2}-\d{2}$/.test(c.publicacao || "")) continue;
     const base = {
@@ -66,7 +78,7 @@ async function listar(ctx) {
       texto: null,
     };
     if (!TIPOS_OPORTUNIDADE.has(c.tipo) || ctx.lidos.has(c.id)) { publicacoes.push({ ...base, jaLida: ctx.lidos.has(c.id) }); continue; }
-    if (ctx.tempoRestanteMs() < 30000) break;
+    if (ctx.tempoRestanteMs() < 30000) { console.log(`[${FONTE.id}] Sem tempo para abrir as publicações; o resto fica para a próxima rodada.`); break; }
     try {
       publicacoes.push({ ...base, ...lerDetalhe(await ctx.cliente.texto(base.linkOficial)) });
       lidas.push(c.id);
