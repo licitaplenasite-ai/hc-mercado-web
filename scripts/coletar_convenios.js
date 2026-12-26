@@ -28,6 +28,10 @@ const LIMITE_MS = LIMITE_MINUTOS * 60 * 1000;
 // A janela antiga (ultima dataFinal - 3 dias) so olhava dias ainda vazios e deu 0 de 30/09 a 26/12 sem erro.
 const DIAS_JANELA = parseInt(process.env.DIAS_JANELA || "45", 10);
 const PAUSA_MS = 700; // ~85 req/min, abaixo do limite de ~90/min do Portal (token compartilhado)
+const TETO_PAGINAS = 100; // por dia (ou por dia+UF); dia que bate no teto e refeito por UF
+const TAMANHO_PAGINA = 15; // a API devolve 15 por pagina: menos que isso e a ultima
+const RETENTAR_NUMERO_DIAS = 7;
+const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
 const BASE_URL = "https://api.portaldatransparencia.gov.br/api-de-dados";
 
 const inicioExecucao = Date.now();
@@ -122,12 +126,15 @@ function chaveConvenio(r) {
 // coleta so revisita os ultimos DIAS_JANELA: sem isso o link desses caia na tela de pesquisa.
 // Completa pelo id (/convenios/id), aos poucos, dentro do orcamento de tempo; o que faltar fica pra proxima rodada.
 // Pausa entre chamadas: o Portal limita ~90 req/min de dia (700 ms ≈ 85/min) e o token é o mesmo do pagômetro.
-// So `null` (rede/429/erro HTTP) conta falha; resposta sem número marca `numeroTentado` pra fila não travar nele.
-async function completarNumeros(registros, pausaMs = 700) {
+// So `null` (rede/429/erro HTTP) conta falha; resposta sem número marca `numeroTentadoEm` pra fila não travar nele.
+// A marca vence em RETENTAR_NUMERO_DIAS: uma instabilidade do Portal não condena o registro para sempre.
+async function completarNumeros(registros, pausaMs = 700, agora = Date.now()) {
   let completados = 0;
   let falhasSeguidas = 0;
+  const validadeMs = RETENTAR_NUMERO_DIAS * 24 * 60 * 60 * 1000;
   for (const r of registros) {
-    if (r.numero || !r.id || r.numeroTentado) continue;
+    if (r.numero || !r.id) continue;
+    if (r.numeroTentadoEm && agora - Date.parse(r.numeroTentadoEm) < validadeMs) continue;
     if (tempoRestanteMs() < 15000) break;
     if (falhasSeguidas >= 3) {
       console.warn("[convenios] Completar número parou: 3 falhas seguidas da API (rede ou limite 429).");
@@ -138,16 +145,108 @@ async function completarNumeros(registros, pausaMs = 700) {
     if (!item) { falhasSeguidas += 1; continue; }
     falhasSeguidas = 0;
     const numero = item !== NAO_ENCONTRADO && item.dimConvenio && item.dimConvenio.numero;
-    if (!numero) { r.numeroTentado = true; continue; }
+    delete r.numeroTentado; // marca antiga, permanente
+    if (!numero) { r.numeroTentadoEm = new Date(agora).toISOString(); continue; }
+    delete r.numeroTentadoEm;
     r.numero = String(numero);
     completados += 1;
   }
   return completados;
 }
 
+function paraRegistro(item) {
+  const localidade = item.localidadePessoa || {};
+  const municipioConv = item.municipioConvenente || {};
+  // A API devolve "convenente" e "tipoInstrumento" como OBJETOS (nao strings) -
+  // precisa extrair o campo textual de dentro deles.
+  const tipoInstrumentoDesc = (item.tipoInstrumento && item.tipoInstrumento.descricao) || "";
+  const convenenteNome = (item.convenente && (item.convenente.nome || item.convenente.razaoSocialReceita)) || "";
+  return {
+    id: item.id || null,
+    // Numero SIAFI do convenio: e ele que a pagina publica do Portal usa (/convenios/<numero>); o id da API da 404 la.
+    numero: (item.dimConvenio && item.dimConvenio.numero) || "",
+    numeroProcesso: item.numeroProcesso || "",
+    objeto: (item.dimConvenio && item.dimConvenio.objeto) || tipoInstrumentoDesc || "",
+    situacao: item.situacao || "",
+    tipoInstrumento: tipoInstrumentoDesc,
+    convenente: convenenteNome,
+    orgao: (item.orgao && item.orgao.nome) || "",
+    unidadeGestora: (item.unidadeGestora && item.unidadeGestora.nome) || "",
+    municipio: municipioConv.nomeIBGE || localidade.municipio || "",
+    uf: (municipioConv.uf && municipioConv.uf.sigla) || localidade.uf || "",
+    valor: Number(item.valor || 0),
+    valorLiberado: Number(item.valorLiberado || 0),
+    valorContrapartida: Number(item.valorContrapartida || 0),
+    dataPublicacao: paraIso(item.dataPublicacao),
+    dataInicioVigencia: paraIso(item.dataInicioVigencia),
+    dataFinalVigencia: paraIso(item.dataFinalVigencia),
+    dataUltimaLiberacao: paraIso(item.dataUltimaLiberacao),
+  };
+}
+
+// Pagina um dia (opcionalmente so uma UF) ate a pagina curta ou o teto.
+// IMPORTANTE: a API /convenios exige "Periodo de no maximo 1 dia" (limite documentado
+// no proprio Swagger). Uma janela maior nao da erro - devolve lista vazia.
+async function varrerDia(diaBr, uf, pausaMs) {
+  const res = { itens: [], paginas: 0, noTeto: false, falhou: false, semTempo: false };
+  for (let pagina = 1; ; pagina++) {
+    if (pagina > TETO_PAGINAS) { res.noTeto = true; break; }
+    if (tempoRestanteMs() < 15000) { res.semTempo = true; break; }
+    if (pausaMs) await new Promise((r) => setTimeout(r, pausaMs));
+    const dados = await fetchApi(`/convenios?dataInicial=${diaBr}&dataFinal=${diaBr}${uf ? `&uf=${uf}` : ""}&pagina=${pagina}`);
+    if (dados === null) { res.falhou = true; break; }
+    if (!Array.isArray(dados)) {
+      console.error(`[convenios] Resposta fora do formato (nao e lista) em ${diaBr}${uf ? ` ${uf}` : ""} pagina ${pagina}: ${JSON.stringify(dados).slice(0, 200)}`);
+      break;
+    }
+    if (dados.length === 0) break;
+    res.paginas += 1;
+    for (const item of dados) res.itens.push(paraRegistro(item));
+    if (dados.length < TAMANHO_PAGINA) break;
+  }
+  return res;
+}
+
+// Dia que bate no teto (o Portal joga a carga inteira na mesma data de referencia) e refeito UF por UF, cada uma com seu teto.
+async function coletarDia(diaBr, pausaMs = PAUSA_MS) {
+  const geral = await varrerDia(diaBr, null, pausaMs);
+  if (!geral.noTeto) return { ...geral, ufsNoTeto: [] };
+  console.warn(`[convenios] ${diaBr} bateu no teto de ${TETO_PAGINAS} paginas; refazendo por UF.`);
+  const res = { itens: geral.itens, paginas: geral.paginas, noTeto: true, falhou: false, semTempo: false, ufsNoTeto: [] };
+  for (const uf of UFS) {
+    const r = await varrerDia(diaBr, uf, pausaMs);
+    res.itens.push(...r.itens);
+    res.paginas += r.paginas;
+    if (r.noTeto) { res.ufsNoTeto.push(uf); console.warn(`[convenios] ${diaBr} ${uf} tambem bateu no teto de ${TETO_PAGINAS} paginas.`); }
+    if (r.falhou) res.falhou = true;
+    if (r.semTempo) { res.semTempo = true; break; }
+  }
+  return res;
+}
+
+// De hoje para tras: o mais recente primeiro. Falha (null) pula so aquele dia; sem tempo, para a janela.
+async function varrerJanela(hoje, dias, pausaMs = PAUSA_MS) {
+  const out = { novos: [], paginas: 0, diasVarridos: 0, parcial: false, diasNoTeto: [], diasComFalha: [] };
+  for (let i = 0; i <= dias; i++) {
+    const cursor = new Date(hoje);
+    cursor.setDate(cursor.getDate() - i);
+    const diaBr = fmtDataBR(cursor);
+    const r = await coletarDia(diaBr, pausaMs);
+    out.novos.push(...r.itens);
+    out.paginas += r.paginas;
+    if (r.paginas) console.log(`[convenios] ${diaBr}: ${r.paginas} pagina(s), ${r.itens.length} registro(s).`);
+    if (r.noTeto) out.diasNoTeto.push(r.ufsNoTeto.length ? `${diaBr} (UFs no teto: ${r.ufsNoTeto.join(",")})` : diaBr);
+    if (r.falhou) { out.parcial = true; out.diasComFalha.push(diaBr); }
+    if (r.semTempo) { out.parcial = true; break; }
+    out.diasVarridos += 1;
+  }
+  if (out.diasNoTeto.length) console.warn(`[convenios] Dias que bateram no teto: ${out.diasNoTeto.join("; ")}.`);
+  if (out.diasComFalha.length) console.warn(`[convenios] Dias pulados por falha da API: ${out.diasComFalha.join(", ")}.`);
+  return out;
+}
+
 // Varre /convenios pra TODO o Brasil (sem restringir UF) dentro da janela de datas,
-// pra caber no proposito nacional do site (nao so Manaus/AM). Pagina ate estourar o
-// orcamento de tempo ou acabar os resultados.
+// pra caber no proposito nacional do site (nao so Manaus/AM).
 async function coletarConvenios() {
   const existentes = await buscarBlob("dados_robo", "convenios");
   const hoje = new Date();
@@ -156,67 +255,7 @@ async function coletarConvenios() {
   const dataInicial = fmtDataBR(inicio);
   const dataFinal = fmtDataBR(hoje);
 
-  const novos = [];
-  let paginasVarridas = 0;
-  let diasVarridos = 0;
-  let parcial = false;
-
-  // IMPORTANTE: a API /convenios exige "Periodo de no maximo 1 dia" (limite documentado
-  // no proprio Swagger). Um dataInicial/dataFinal com uma janela maior nao da erro -
-  // simplesmente devolve uma lista vazia, o que mascarava o problema antes. Por isso
-  // varremos dia a dia dentro da janela desejada, paginando dentro de cada dia.
-  diaLoop:
-  for (let cursor = new Date(inicio); cursor <= hoje; cursor.setDate(cursor.getDate() + 1)) {
-    const diaBr = fmtDataBR(cursor);
-    let pagina = 1;
-    while (true) {
-      if (tempoRestanteMs() < 15000) { parcial = true; break diaLoop; }
-      await new Promise((res) => setTimeout(res, PAUSA_MS));
-      const dados = await fetchApi(`/convenios?dataInicial=${diaBr}&dataFinal=${diaBr}&pagina=${pagina}`);
-      if (dados === null) { parcial = true; break diaLoop; }
-      if (!Array.isArray(dados)) {
-        console.error(`[convenios] Resposta fora do formato (nao e lista) em ${diaBr} pagina ${pagina}: ${JSON.stringify(dados).slice(0, 200)}`);
-        break;
-      }
-      if (dados.length === 0) break;
-      paginasVarridas += 1;
-
-      for (const item of dados) {
-        const localidade = item.localidadePessoa || {};
-        const municipioConv = item.municipioConvenente || {};
-        // A API devolve "convenente" e "tipoInstrumento" como OBJETOS (nao strings) -
-        // precisa extrair o campo textual de dentro deles.
-        const tipoInstrumentoDesc = (item.tipoInstrumento && item.tipoInstrumento.descricao) || "";
-        const convenenteNome = (item.convenente && (item.convenente.nome || item.convenente.razaoSocialReceita)) || "";
-        novos.push({
-          id: item.id || null,
-          // Numero SIAFI do convenio: e ele que a pagina publica do Portal usa (/convenios/<numero>); o id da API da 404 la.
-          numero: (item.dimConvenio && item.dimConvenio.numero) || "",
-          numeroProcesso: item.numeroProcesso || "",
-          objeto: (item.dimConvenio && item.dimConvenio.objeto) || tipoInstrumentoDesc || "",
-          situacao: item.situacao || "",
-          tipoInstrumento: tipoInstrumentoDesc,
-          convenente: convenenteNome,
-          orgao: (item.orgao && item.orgao.nome) || "",
-          unidadeGestora: (item.unidadeGestora && item.unidadeGestora.nome) || "",
-          municipio: municipioConv.nomeIBGE || localidade.municipio || "",
-          uf: (municipioConv.uf && municipioConv.uf.sigla) || localidade.uf || "",
-          valor: Number(item.valor || 0),
-          valorLiberado: Number(item.valorLiberado || 0),
-          valorContrapartida: Number(item.valorContrapartida || 0),
-          dataPublicacao: paraIso(item.dataPublicacao),
-          dataInicioVigencia: paraIso(item.dataInicioVigencia),
-          dataFinalVigencia: paraIso(item.dataFinalVigencia),
-          dataUltimaLiberacao: paraIso(item.dataUltimaLiberacao),
-        });
-      }
-
-      if (dados.length < 10) break; // provavelmente ultima pagina desse dia
-      pagina += 1;
-      if (pagina > 100) break; // trava de seguranca por dia
-    }
-    diasVarridos += 1;
-  }
+  const { novos, paginas: paginasVarridas, diasVarridos, parcial } = await varrerJanela(hoje, DIAS_JANELA);
 
   const mapa = new Map();
   if (existentes && Array.isArray(existentes.registros)) {
@@ -277,4 +316,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { completarNumeros, deveFalhar, diasUteis, paraIso };
+module.exports = { completarNumeros, deveFalhar, diasUteis, paraIso, coletarDia, varrerJanela };

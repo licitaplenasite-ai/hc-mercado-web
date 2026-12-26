@@ -44,7 +44,7 @@ test("resposta sem número marca tentado e não trava a fila nos mesmos registro
   const registros = [1, 2, 3, 4].map((id) => ({ id }));
   assert.equal(await completarNumeros(registros, 0), 1);
   assert.equal(registros[3].numero, "77");
-  assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
+  assert.ok(registros.slice(0, 3).every((r) => typeof r.numeroTentadoEm === "string"));
   assert.equal(await completarNumeros(registros, 0), 0);
   assert.equal(chamadas.length, 4);
 });
@@ -54,7 +54,7 @@ test("id que sumiu do Portal (404) vira tentado e não trava a fila", async () =
   const registros = [1, 2, 3, 4].map((id) => ({ id }));
   assert.equal(await completarNumeros(registros, 0), 1);
   assert.equal(registros[3].numero, "88");
-  assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
+  assert.ok(registros.slice(0, 3).every((r) => typeof r.numeroTentadoEm === "string"));
   assert.equal(chamadas.length, 4);
 });
 
@@ -100,5 +100,88 @@ test("200 sem corpo em /convenios/id vira tentado e não para a fila", async () 
   const registros = [1, 2, 3, 9].map((id) => ({ id }));
   assert.equal(await completarNumeros(registros, 0), 1);
   assert.equal(registros[3].numero, "5");
-  assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
+  assert.ok(registros.slice(0, 3).every((r) => typeof r.numeroTentadoEm === "string"));
+});
+
+// Revisão 26/12 (run 52005440029: 1500 lidos = 100 páginas × 15, um dia no teto).
+const { coletarDia, varrerJanela } = require("./scripts/coletar_convenios");
+
+function pagina(n, prefixo) {
+  return Array.from({ length: n }, (_, i) => ({ id: `${prefixo}-${i}` }));
+}
+
+test("marca de tentativa vence em 7 dias; marca antiga permanente é refeita", async () => {
+  const chamadas = simularApi({ 2: { id: 2, dimConvenio: { numero: 42 } } });
+  const agora = Date.parse("2026-12-26T12:00:00Z");
+  const registros = [
+    { id: 1, numeroTentadoEm: "2026-12-22T12:00:00Z" }, // 4 dias: pula
+    { id: 2, numeroTentadoEm: "2026-12-18T12:00:00Z" }, // 8 dias: tenta de novo
+    { id: 3, numeroTentado: true }, // marca antiga sem data: tenta de novo
+  ];
+  assert.equal(await completarNumeros(registros, 0, agora), 1);
+  assert.equal(chamadas.length, 2);
+  assert.equal(registros[1].numero, "42");
+  assert.ok(!("numeroTentadoEm" in registros[1]));
+  assert.equal(registros[2].numeroTentado, undefined);
+  assert.equal(registros[2].numeroTentadoEm, "2026-12-26T12:00:00.000Z");
+});
+
+test("página com menos de 15 encerra o dia; com 15 segue para a próxima", async () => {
+  const urls = [];
+  global.fetch = async (url) => {
+    urls.push(url);
+    const p = Number(/pagina=(\d+)/.exec(url)[1]);
+    const corpo = p === 1 ? pagina(15, "a") : pagina(12, "b");
+    return { ok: true, status: 200, text: async () => JSON.stringify(corpo) };
+  };
+  const r = await coletarDia("11/12/2026", 0);
+  assert.equal(r.paginas, 2);
+  assert.equal(r.itens.length, 27);
+  assert.equal(urls.length, 2);
+});
+
+test("dia que bate no teto de 100 páginas é refeito pelas 27 UFs", async () => {
+  const urls = [];
+  global.fetch = async (url) => {
+    urls.push(url);
+    const uf = /&uf=([A-Z]{2})/.exec(url);
+    const corpo = uf ? (uf[1] === "SP" ? pagina(15, "sp") : pagina(3, uf[1])) : pagina(15, "g");
+    return { ok: true, status: 200, text: async () => JSON.stringify(corpo) };
+  };
+  const avisos = [];
+  const original = console.warn;
+  console.warn = (m) => avisos.push(String(m));
+  try {
+    const r = await coletarDia("11/12/2026", 0);
+    assert.equal(r.noTeto, true);
+    assert.deepEqual(r.ufsNoTeto, ["SP"]);
+    assert.equal(urls.filter((u) => !u.includes("&uf=")).length, 100);
+    assert.equal(new Set(urls.map((u) => (/&uf=([A-Z]{2})/.exec(u) || [])[1]).filter(Boolean)).size, 27);
+    assert.equal(r.paginas, 100 + 100 + 26);
+  } finally {
+    console.warn = original;
+  }
+  assert.ok(avisos.some((m) => m.includes("refazendo por UF")));
+});
+
+test("varre de hoje para trás e um null pula só aquele dia", async () => {
+  const dias = [];
+  global.fetch = async (url) => {
+    const dia = /dataInicial=([\d/]+)/.exec(url)[1];
+    dias.push(dia);
+    if (dia === "25/12/2026") return { ok: false, status: 500, text: async () => "" };
+    return { ok: true, status: 200, text: async () => JSON.stringify(pagina(2, dia)) };
+  };
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const r = await varrerJanela(new Date(2026, 11, 26), 3, 0);
+    assert.deepEqual(dias, ["26/12/2026", "25/12/2026", "24/12/2026", "23/12/2026"]);
+    assert.equal(r.paginas, 3);
+    assert.equal(r.parcial, true);
+    assert.deepEqual(r.diasComFalha, ["25/12/2026"]);
+    assert.equal(r.diasVarridos, 4);
+  } finally {
+    console.error = original;
+  }
 });
