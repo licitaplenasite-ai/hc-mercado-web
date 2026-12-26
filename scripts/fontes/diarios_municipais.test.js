@@ -90,7 +90,7 @@ test("falha ao gravar uma UF não marca as matérias dela como lidas", async () 
   const erro = console.error;
   console.log = () => {};
   console.error = () => {};
-  const r = await processarUf("PA", diarios, { banco, lidos, ia: { apiKey: "", restantes: 0, uso: { chamadas: 0 } } })
+  const r = await processarUf("PA", diarios, { banco, lidos, ia: { apiKey: "", restantes: 0, uso: { chamadas: 0 } }, pendentes: {}, proximos: {} })
     .finally(() => { console.log = log; console.error = erro; });
   assert.deepEqual(lidos, { "diario-mun-famep": { VELHA: "2099-01-01" } }, "A1 não ficou marcada como lida");
   assert.equal(r.status["diario-mun-famep"].ok, false);

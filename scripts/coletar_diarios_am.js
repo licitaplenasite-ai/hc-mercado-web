@@ -26,7 +26,8 @@
 //   DIAS_DIARIO=               janela de leitura em dias (padrão por diário: AAM 3, DOM 7, DOE 7; o DOE publica atrasado)
 //   LIMITE_MINUTOS=12          orçamento de tempo do robô inteiro
 //   INTERVALO_MS=1000          intervalo mínimo entre pedidos ao mesmo diário (nunca abaixo de 1000)
-//   MAX_IA=40                  chamadas de IA por rodada
+//   MAX_IA=40                  chamadas de IA por rodada (cada chamada lê um lote de até LOTE_IA avisos)
+//   LOTE_IA=5                  avisos por chamada de IA (a cota do Gemini conta chamadas, não avisos)
 //   RETENCAO_DIAS=90           publicação mais velha que isso sai da tabela (aviso sem data de abertura)
 //   MAX_PNCP_VINCULO=80        avisos novos procurados no PNCP por rodada (scripts/fontes/disputa.js#vincularLinhas)
 const { criarCliente, paraLinha, chaveFonte, mascararCpf } = require("./fontes/comum");
@@ -46,6 +47,7 @@ const SIMULAR = process.env.SIMULAR === "1";
 const LIMITE_MINUTOS = Number(process.env.LIMITE_MINUTOS || 12);
 const INTERVALO_MS = Math.max(1000, Number(process.env.INTERVALO_MS || 1000));
 const MAX_IA = Number(process.env.MAX_IA || 40);
+const LOTE_IA = Math.max(1, Number(process.env.LOTE_IA || 5));
 const MAX_PNCP_VINCULO = Number(process.env.MAX_PNCP_VINCULO || 80);
 const RETENCAO_DIAS = Number(process.env.RETENCAO_DIAS || 90);
 const MODELOS_IA = [...new Set([process.env.GEMINI_MODELO || "gemini-3.8-flash", "gemini-3.7-flash"])];
@@ -74,29 +76,72 @@ function iaDisponivel(ia, agora = Date.now()) {
   return Boolean(ia.apiKey) && ia.restantes > 0 && (ia.restantesUf ?? 1) > 0 && !(ia.pausadaAte > agora) && tempoRestanteMs() > 60000;
 }
 
+const gastarIa = (ia) => {
+  ia.restantes -= 1;
+  if (ia.restantesUf !== undefined) ia.restantesUf -= 1;
+};
+
+// Resposta (ou falta dela) -> disjuntor e custo.
+function registrarResposta(ia, r) {
+  ia.falhasSeguidas = r ? 0 : (ia.falhasSeguidas || 0) + 1;
+  if (!r && ia.falhasSeguidas >= IA_FALHAS_SEGUIDAS) {
+    ia.pausadaAte = Date.now() + IA_PAUSA_MS;
+    ia.falhasSeguidas = 0;
+    console.log(`[diarios] IA sem resposta ${IA_FALHAS_SEGUIDAS} vezes seguidas; parada por ${IA_PAUSA_MS / 60000} min (só regras).`);
+  }
+  somarUso(ia.uso, r && r.uso);
+}
+
+// Regras + saída da IA (ou null) -> campos finais. A regra vence onde achou; a IA só completa o que faltou.
+// emLote: "não é oportunidade" vindo do lote não descarta (a IA pode ter confundido os avisos): vai para a revisão.
+function combinar(regras, saida, pub, emLote = false) {
+  const campos = { ...regras, extraidoPor: "regras" };
+  const v = saida && ext.validarSaidaIa(saida, pub.texto, pub.publicacao);
+  if (v && v.ehOportunidade === false && !regras.objeto) return emLote ? { ...campos, naoOportunidadeIa: true } : { ...campos, descartadoPelaIa: true };
+  return v ? completarComIa(campos, v) : campos;
+}
+
+// Pré-filtro: a IA só vê o que a regra não resolveu E tem palavra de licitação no título ou no texto.
+const pedeIa = (pub, regras) => regras.confianca !== "alta" && ext.temCaraDeLicitacao(`${pub.titulo || ""}\n${pub.texto || ""}`);
+
+const opcoesIa = (ia) => ({ apiKey: ia.apiKey, modelos: MODELOS_IA, fetchImpl: ia.fetchImpl, ...(ia.reservas ? { reservas: ia.reservas } : {}) });
+
+// Um aviso, uma chamada (usado fora do lote).
 async function extrair(pub, ia) {
   const regras = ext.extrairPorRegras(pub);
-  let campos = { ...regras, extraidoPor: "regras" };
-  if (regras.confianca !== "alta" && iaDisponivel(ia)) {
-    ia.restantes -= 1;
-    if (ia.restantesUf !== undefined) ia.restantesUf -= 1;
+  if (!pedeIa(pub, regras) || !iaDisponivel(ia)) return combinar(regras, null, pub);
+  gastarIa(ia);
+  try {
+    const r = await ext.chamarIa({ texto: pub.texto, publicacao: pub.publicacao, ...opcoesIa(ia) });
+    registrarResposta(ia, r);
+    return combinar(regras, r && r.saida, pub);
+  } catch (e) {
+    console.log(`[diarios] IA falhou em ${pub.idExterno} (${e.message}); fica com as regras.`);
+    return combinar(regras, null, pub);
+  }
+}
+
+// Vários avisos -> [{ pub, campos, adiado }], com a IA em lotes de LOTE_IA (uma chamada por lote).
+// Prioridade: primeiro os que a regra deixou sem objeto (sem a IA eles se perdem), depois os que só faltam data/número.
+// adiado = precisava da IA para ter objeto e ela não respondeu (cota da rodada, pausa, tempo): volta na próxima rodada.
+async function extrairEmLotes(pubs, ia) {
+  const fichas = pubs.map((pub) => {
+    const regras = ext.extrairPorRegras(pub);
+    return { pub, regras, pede: pedeIa(pub, regras), saida: null, consultada: false };
+  });
+  const fila = fichas.filter((f) => f.pede).sort((a, b) => Number(Boolean(a.regras.objeto)) - Number(Boolean(b.regras.objeto)));
+  for (let i = 0; i < fila.length && iaDisponivel(ia); i += LOTE_IA) {
+    const lote = fila.slice(i, i + LOTE_IA);
+    gastarIa(ia);
     try {
-      const r = await ext.chamarIa({ texto: pub.texto, publicacao: pub.publicacao, apiKey: ia.apiKey, modelos: MODELOS_IA, fetchImpl: ia.fetchImpl, ...(ia.reservas ? { reservas: ia.reservas } : {}) });
-      ia.falhasSeguidas = r ? 0 : (ia.falhasSeguidas || 0) + 1;
-      if (!r && ia.falhasSeguidas >= IA_FALHAS_SEGUIDAS) {
-        ia.pausadaAte = Date.now() + IA_PAUSA_MS;
-        ia.falhasSeguidas = 0;
-        console.log(`[diarios] IA sem resposta ${IA_FALHAS_SEGUIDAS} vezes seguidas; parada por ${IA_PAUSA_MS / 60000} min (só regras).`);
-      }
-      somarUso(ia.uso, r && r.uso);
-      const v = r && ext.validarSaidaIa(r.saida, pub.texto, pub.publicacao);
-      if (v && v.ehOportunidade === false && !regras.objeto) return { ...campos, descartadoPelaIa: true };
-      if (v) campos = completarComIa(campos, v);
+      const r = await ext.chamarIaLote({ itens: lote.map((f) => ({ texto: f.pub.texto, publicacao: f.pub.publicacao })), ...opcoesIa(ia) });
+      registrarResposta(ia, r);
+      if (r) lote.forEach((f, k) => Object.assign(f, { saida: r.saidas[k], consultada: Boolean(r.saidas[k]) }));
     } catch (e) {
-      console.log(`[diarios] IA falhou em ${pub.idExterno} (${e.message}); fica com as regras.`);
+      console.log(`[diarios] IA falhou num lote de ${lote.length} (${e.message}); ficam com as regras.`);
     }
   }
-  return campos;
+  return fichas.map((f) => ({ pub: f.pub, campos: combinar(f.regras, f.saida, f.pub, true), adiado: Boolean(ia.apiKey) && f.pede && !f.consultada && !f.regras.objeto }));
 }
 
 // Tokens de raciocínio contam como saída: o Google cobra os dois como saída.
@@ -210,7 +255,7 @@ function indexar(registros) {
 // outras: linhas de outros robôs "fora do PNCP" (só para não duplicar).
 function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
   const noPncp = indexar(pncp);
-  const gravar = [];
+  let gravar = [];
   const apagar = new Set();
   const antecedencias = [];
   let jaNoPncp = 0;
@@ -261,20 +306,25 @@ function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
     if (encerrado(linha.dado)) { apagar.add(linha.chave); continue; }
     gravar.push(linha);
   }
+  // Mesma chave duas vezes (aviso relistado): fica a última versão; upsert com chave repetida derruba o lote.
+  gravar = [...new Map(gravar.map((l) => [l.chave, l])).values()];
   return { gravar, apagar: [...apagar].filter((c) => !gravar.some((l) => l.chave === c)), jaNoPncp, repetidas, antecedencias };
 }
 
 // ---------- Um diário ----------
 
-async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente }) {
+// pendentes: avisos que ficaram sem IA na rodada anterior (já divididos); entram na frente da fila da IA.
+async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente, pendentes = [] }) {
   const fonte = cfg.modulo.FONTE;
   const dias = Number(process.env.DIAS_DIARIO || cfg.dias);
   const ctx = { cliente, desde: diasAtras(dias - 1), ate: hojeIso(), lidos: new Set(Object.keys(lidosDoDiario)), tempoRestanteMs };
   const { publicacoes, lidas } = await cfg.modulo.listar(ctx);
-  const novas = [];
   const resultados = [];
-  const revisao = [];
   const contagem = {};
+  const avisos = [...pendentes];
+  // Matéria relistada (rodada anterior falhou antes de marcar como lida) cujo aviso já está na fila: não lê de novo,
+  // senão a mesma chave vai duas vezes no upsert e o Postgres recusa o lote inteiro.
+  const naFila = new Set(pendentes.map((p) => String(p.idExterno).replace(/-\d+$/, "")));
   for (const pub of publicacoes) {
     contagem[pub.tipo] = (contagem[pub.tipo] || 0) + 1;
     const municipio = pub.orgao.municipio;
@@ -282,23 +332,29 @@ async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente }) {
       if (pub.tipo === "resultado") resultados.push({ ...ext.modalidadeNumero(pub.titulo, pub.texto || ""), municipio, orgao: pub.orgao.nome, esfera: pub.orgao.esfera, uf: pub.orgao.uf });
       continue;
     }
-    if (pub.jaLida || !pub.texto) continue;
+    if (pub.jaLida || !pub.texto || naFila.has(String(pub.idExterno))) continue;
     if (ext.ehFomento(pub.tipo, pub.texto)) { contagem.fomentoCultural = (contagem.fomentoCultural || 0) + 1; continue; }
     const partes = ext.dividirAvisos(pub.texto);
     for (const [k, parte] of partes.entries()) {
-      const umAviso = partes.length === 1 ? pub : { ...pub, idExterno: `${pub.idExterno}-${k + 1}`, titulo: parte.titulo, texto: parte.texto, contexto: parte.contexto };
-      await lerAviso(umAviso, { id, fonte, ia, novas, revisao });
+      avisos.push(partes.length === 1 ? pub : { ...pub, idExterno: `${pub.idExterno}-${k + 1}`, titulo: parte.titulo, texto: parte.texto, contexto: parte.contexto });
     }
   }
-  return { novas, resultados, revisao, lidas, contagem, publicacoes: publicacoes.length };
+  const novas = [];
+  const revisao = [];
+  const adiados = [];
+  for (const { pub, campos, adiado } of await extrairEmLotes(avisos, ia)) {
+    if (adiado) adiados.push(pub);
+    else registrarAviso(pub, campos, { id, fonte, novas, revisao });
+  }
+  if (adiados.length) console.log(`[${id}] ${adiados.length} aviso(s) sem IA nesta rodada; ficam para a próxima.`);
+  return { novas, resultados, revisao, lidas, contagem, publicacoes: publicacoes.length, adiados };
 }
 
-// Um aviso -> linha pronta (novas) e/ou item da fila de revisão.
-async function lerAviso(pub, { id, fonte, ia, novas, revisao }) {
-  const campos = await extrair(pub, ia);
+// Um aviso já extraído -> linha pronta (novas) e/ou item da fila de revisão.
+function registrarAviso(pub, campos, { id, fonte, novas, revisao }) {
   if (campos.descartadoPelaIa) return;
   // Sem objeto não há o que mostrar ao cliente: só a fila. Com objeto mas sem data nem número: entra e vai à fila.
-  const motivo = !campos.objeto ? "objeto não encontrado" : campos.confianca === "baixa" ? "sem data de abertura nem número" : null;
+  const motivo = campos.naoOportunidadeIa ? "IA diz que não é aviso de compra" : !campos.objeto ? "objeto não encontrado" : campos.confianca === "baixa" ? "sem data de abertura nem número" : null;
   if (motivo) revisao.push({ fonte: id, titulo: pub.titulo, orgao: pub.orgao.nome, link: pub.linkOficial, publicacao: pub.publicacao, motivo, inserido: Boolean(campos.objeto), campos: { objeto: mascararCpf(campos.objeto), abertura: campos.abertura, numero: campos.numero, ano: campos.ano, modalidade: campos.modalidade } });
   if (campos.objeto) novas.push(montarLinha(fonte, pub, campos));
 }
@@ -321,20 +377,23 @@ function relatarDiario(id, cfg, r) {
 
 // Lê cada diário pedido; erro num diário não derruba os outros (vira status ok:false; ver codigoSaida).
 // diarios: mapa id -> cfg (padrão: os do AM; scripts/coletar_diarios_municipais.js passa os de outra UF).
-async function lerDiarios(pedidos, lidos, ia, diarios = DIARIOS) {
-  const juntos = { novas: [], resultados: [], revisao: [], status: {} };
+// pendentes: { id: [aviso] } da rodada anterior; juntos.adiados devolve os desta rodada no mesmo formato.
+async function lerDiarios(pedidos, lidos, ia, diarios = DIARIOS, pendentes = {}) {
+  const juntos = { novas: [], resultados: [], revisao: [], status: {}, adiados: {} };
   for (const id of pedidos) {
     const cfg = diarios[id];
     if (!cfg) { console.log(`[${id}] Diário desconhecido.`); continue; }
     try {
-      const r = await processarDiario(id, cfg, { lidosDoDiario: lidos[id] || {}, ia, cliente: criarCliente({ intervaloMs: INTERVALO_MS, tentativas: cfg.tentativas || 3 }) });
+      const r = await processarDiario(id, cfg, { lidosDoDiario: lidos[id] || {}, ia, cliente: criarCliente({ intervaloMs: INTERVALO_MS, tentativas: cfg.tentativas || 3 }), pendentes: pendentes[id] || [] });
       lidos[id] = { ...(lidos[id] || {}), ...Object.fromEntries(r.lidas.map((k) => [k, hojeIso()])) };
       juntos.novas.push(...r.novas);
       juntos.resultados.push(...r.resultados);
       juntos.revisao.push(...r.revisao);
+      if (r.adiados.length) juntos.adiados[id] = r.adiados;
       juntos.status[id] = relatarDiario(id, cfg, r);
     } catch (e) {
       console.error(`[${id}] ERRO: ${e.message}`);
+      if (pendentes[id]?.length) juntos.adiados[id] = pendentes[id];
       juntos.status[id] = { ok: false, erro: String(e.message).slice(0, 300) };
     }
   }
@@ -363,7 +422,8 @@ async function gravar(banco, { decisao, lidos, revisao, status }) {
   // Falha aqui não pode impedir salvar o estado abaixo: a próxima rodada tenta de novo.
   try {
     await banco.restFetch(`${TABELA}?uf=eq.AM&chave=like.${prefixo}&encerramento=lt.${diasAtras(3)}`, { method: "DELETE" });
-    await banco.restFetch(`${TABELA}?uf=eq.AM&chave=like.${prefixo}&publicacao=lt.${diasAtras(RETENCAO_DIAS)}`, { method: "DELETE" });
+    // Pela publicação só sai o aviso SEM data de abertura; com data, fica até ela passar (linha acima).
+    await banco.restFetch(`${TABELA}?uf=eq.AM&chave=like.${prefixo}&publicacao=lt.${diasAtras(RETENCAO_DIAS)}&encerramento=is.null`, { method: "DELETE" });
   } catch (e) {
     console.warn(`Retenção dos diários adiada: ${e.message}`);
   }
@@ -405,6 +465,8 @@ async function main() {
   console.log(`Diários do AM: ${pedidos.join(", ")}. ${SIMULAR ? "SIMULAR=1 (nada é gravado)." : ""} IA: ${ia.apiKey ? `ligada (até ${MAX_IA})` : "desligada (sem GEMINI_API_KEY)"}.`);
 
   const lidas = await lerDiarios(pedidos, lidos, ia);
+  // shortcut: o robô do AM não guarda fila de retomada (só o dos municípios); o aviso sem IA vai à revisão, como antes.
+  for (const [id, avisos] of Object.entries(lidas.adiados)) for (const pub of avisos) lidas.revisao.push({ fonte: id, titulo: pub.titulo, orgao: pub.orgao.nome, link: pub.linkOficial, publicacao: pub.publicacao, motivo: "IA sem cota nesta rodada", inserido: false, campos: {} });
   const pncp = banco ? await lerPncpAm(banco) : [];
   const fontesAm = banco ? await lerFontesAm(banco) : [];
   const decisao = reconciliar({
@@ -426,4 +488,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários do AM:", e); process.exit(1); });
 }
 
-module.exports = { reconciliar, montarLinha, vincularAoPncp, extrair, chaveFonte, codigoSaida, lerDiarios, lerPncpAm, lerFontesAm, apagarChaves, hojeIso, diasAtras, tempoRestanteMs };
+module.exports = { reconciliar, montarLinha, vincularAoPncp, extrair, extrairEmLotes, imprimirExemplos, chaveFonte, codigoSaida, lerDiarios, lerPncpAm, lerFontesAm, apagarChaves, hojeIso, diasAtras, tempoRestanteMs };

@@ -283,10 +283,18 @@ function objetoConferido(objeto, fonte) {
   return objeto.length >= 10 && palavras.length && palavras.filter((p) => fonte.includes(p)).length / palavras.length >= 0.5 ? objeto : null;
 }
 
-// Data da IA só vale entre a véspera da publicação e um ano depois.
-function aberturaConferida(bruto, publicacaoIso) {
+// A data tem de estar escrita no texto do próprio aviso ("08/01/2027", "8.1.27", "8 de janeiro de 2027"): no lote,
+// a IA pode trocar a data de um aviso pela do vizinho.
+function dataNoTexto(iso, fonte) {
+  const [a, m, d] = iso.split("-").map(Number);
+  const numerica = new RegExp(String.raw`(?<!\d)0?${d}\s*[/.-]\s*0?${m}\s*[/.-]\s*(?:${a}|${a % 100})(?!\d)`);
+  return numerica.test(fonte) || new RegExp(String.raw`(?<!\d)0?${d}\s*(?:º|o)?\s*de\s+${MESES[m - 1]}\s+de\s+${a}`).test(fonte);
+}
+
+// Data da IA só vale entre a véspera da publicação e um ano depois, e se estiver no texto (fonte já normalizada).
+function aberturaConferida(bruto, publicacaoIso, fonte) {
   const ab = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(bruto);
-  if (!ab) return null;
+  if (!ab || (fonte !== undefined && !dataNoTexto(ab[1], fonte))) return null;
   const dias = (Date.parse(ab[1]) - Date.parse(String(publicacaoIso || ab[1]).slice(0, 10))) / 86400000;
   return dias >= -1 && dias <= 365 ? `${ab[1]}T${ab[2] || "00:00"}:00` : null;
 }
@@ -313,7 +321,7 @@ function validarSaidaIa(saida, texto, publicacaoIso) {
   const campos = {
     ehOportunidade: saida.ehOportunidade === true,
     objeto: objetoConferido(textoIa(saida.objeto), fonte),
-    abertura: aberturaConferida(textoIa(saida.abertura, 20), publicacaoIso),
+    abertura: aberturaConferida(textoIa(saida.abertura, 20), publicacaoIso, fonte),
     numero: numeroConferido(textoIa(saida.numero, 10), fonte),
     ano: Number.isInteger(saida.ano) && saida.ano >= 2000 && saida.ano <= 2100 ? saida.ano : null,
     modalidade: nomeModalidade(textoIa(saida.modalidade, 60)),
@@ -345,29 +353,19 @@ function jsonDoTexto(texto) {
   try { return JSON.parse(t.slice(i, f + 1)); } catch { return null; }
 }
 
-async function chamarReservas({ texto, publicacao, reservas, fetchImpl }) {
+async function pedirReservas(mensagens, reservas, fetchImpl, maxTokens) {
   const { chamarCompat } = require("../../netlify/functions/_ia_provedores");
-  const mensagens = [
-    { role: "system", content: `${INSTRUCAO_IA} Responda só com um objeto JSON neste esquema: ${JSON.stringify(ESQUEMA_IA)}` },
-    { role: "user", content: `Data da publicação: ${publicacao || "desconhecida"}
-TEXTO:
-${mascararCpf(String(texto).slice(0, MAX_TEXTO_IA))}` },
-  ];
   for (const provedor of reservas) {
     for (const modelo of provedor.modelos) {
-      const resposta = await chamarCompat(provedor, modelo, mensagens, { maxTokens: 1024 }, fetchImpl, 30000);
-      if (resposta) return { saida: jsonDoTexto(resposta), uso: null, modelo: `${provedor.nome}:${modelo}` };
+      const resposta = await chamarCompat(provedor, modelo, mensagens, { maxTokens }, fetchImpl, 30000);
+      if (resposta) return { texto: resposta, modelo: `${provedor.nome}:${modelo}` };
     }
   }
   return null;
 }
 
-async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch, reservas = provedoresReserva() }) {
-  const corpo = {
-    systemInstruction: { parts: [{ text: INSTRUCAO_IA }] },
-    contents: [{ role: "user", parts: [{ text: `Data da publicação: ${publicacao || "desconhecida"}\nTEXTO:\n${mascararCpf(String(texto).slice(0, MAX_TEXTO_IA))}` }] }],
-    generationConfig: { responseMimeType: "application/json", responseJsonSchema: ESQUEMA_IA, maxOutputTokens: 1024, temperature: 0 },
-  };
+// Gemini, modelo por modelo (429/5xx/404 -> próximo). null = nenhum respondeu (cota ou sobrecarga).
+async function pedirGemini(corpo, { apiKey, modelos, fetchImpl }) {
   for (const modelo of modelos) {
     let resp;
     try {
@@ -384,16 +382,72 @@ async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch,
     if (resp.status === 404 || resp.status === 429 || resp.status >= 500) { console.log(`[diarios] IA ${modelo}: HTTP ${resp.status}.`); continue; }
     if (!resp.ok) throw new Error(`gemini_http_${resp.status}`);
     const dados = await resp.json();
-    const parte = (dados.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-    try {
-      return { saida: JSON.parse(parte), uso: dados.usageMetadata || null, modelo };
-    } catch {
-      return { saida: null, uso: dados.usageMetadata || null, modelo };
-    }
+    return { texto: (dados.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join(""), uso: dados.usageMetadata || null, modelo };
   }
-  // Gemini todo fora (cota ou sobrecarga): tenta as reservas antes de deixar a matéria só com as regras.
-  return reservas.length ? chamarReservas({ texto, publicacao, reservas, fetchImpl }) : null;
+  return null;
 }
+
+const jsonOuNull = (texto) => { try { return JSON.parse(texto); } catch { return null; } };
+
+async function chamarIa({ texto, publicacao, apiKey, modelos, fetchImpl = fetch, reservas = provedoresReserva() }) {
+  const usuario = `Data da publicação: ${publicacao || "desconhecida"}\nTEXTO:\n${mascararCpf(String(texto).slice(0, MAX_TEXTO_IA))}`;
+  const corpo = {
+    systemInstruction: { parts: [{ text: INSTRUCAO_IA }] },
+    contents: [{ role: "user", parts: [{ text: usuario }] }],
+    generationConfig: { responseMimeType: "application/json", responseJsonSchema: ESQUEMA_IA, maxOutputTokens: 1024, temperature: 0 },
+  };
+  const g = await pedirGemini(corpo, { apiKey, modelos, fetchImpl });
+  if (g) return { saida: jsonOuNull(g.texto), uso: g.uso, modelo: g.modelo };
+  // Gemini todo fora (cota ou sobrecarga): tenta as reservas antes de deixar a matéria só com as regras.
+  if (!reservas.length) return null;
+  const mensagens = [
+    { role: "system", content: `${INSTRUCAO_IA} Responda só com um objeto JSON neste esquema: ${JSON.stringify(ESQUEMA_IA)}` },
+    { role: "user", content: usuario },
+  ];
+  const r = await pedirReservas(mensagens, reservas, fetchImpl, 1024);
+  return r ? { saida: jsonDoTexto(r.texto), uso: null, modelo: r.modelo } : null;
+}
+
+// ---------- IA em lote: várias publicações numa chamada só (a cota é por chamada, não por aviso) ----------
+
+const MAX_TEXTO_LOTE = 3500;
+const ESQUEMA_LOTE = {
+  type: "object",
+  properties: { avisos: { type: "array", items: { type: "object", properties: { indice: { type: "integer" }, ...ESQUEMA_IA.properties }, required: ["indice", ...ESQUEMA_IA.required] } } },
+  required: ["avisos"],
+};
+const INSTRUCAO_LOTE = "Você lê VÁRIAS publicações de diário oficial brasileiro, numeradas, e extrai os dados de cada aviso de licitação. "
+  + "Devolva um item por publicação, com o mesmo número em \"indice\". Copie os dados do texto; nunca invente. "
+  + "Campo ausente no texto: string vazia (ou 0 no valor). Responda só o JSON.";
+
+// itens: [{ texto, publicacao }] -> { saidas: [objeto|null por item, na mesma ordem], uso, modelo } | null.
+async function chamarIaLote({ itens, apiKey, modelos, fetchImpl = fetch, reservas = provedoresReserva() }) {
+  // "===" dentro do texto viraria um marcador falso de publicação e embaralharia os índices.
+  const usuario = itens.map((it, i) => `=== PUBLICAÇÃO ${i + 1} (data ${it.publicacao || "desconhecida"}) ===\n${mascararCpf(String(it.texto).slice(0, MAX_TEXTO_LOTE)).replace(/={3,}/g, "--")}`).join("\n\n");
+  const maxTokens = 700 * itens.length + 300;
+  const porIndice = (obj) => {
+    const lista = Array.isArray(obj?.avisos) ? obj.avisos : [];
+    return itens.map((_, i) => lista.find((a) => a && Number(a.indice) === i + 1) || null);
+  };
+  const corpo = {
+    systemInstruction: { parts: [{ text: INSTRUCAO_LOTE }] },
+    contents: [{ role: "user", parts: [{ text: usuario }] }],
+    generationConfig: { responseMimeType: "application/json", responseJsonSchema: ESQUEMA_LOTE, maxOutputTokens: maxTokens, temperature: 0 },
+  };
+  const g = await pedirGemini(corpo, { apiKey, modelos, fetchImpl });
+  if (g) return { saidas: porIndice(jsonOuNull(g.texto)), uso: g.uso, modelo: g.modelo };
+  if (!reservas.length) return null;
+  const mensagens = [
+    { role: "system", content: `${INSTRUCAO_LOTE} Responda só com um objeto JSON neste esquema: ${JSON.stringify(ESQUEMA_LOTE)}` },
+    { role: "user", content: usuario },
+  ];
+  const r = await pedirReservas(mensagens, reservas, fetchImpl, maxTokens);
+  return r ? { saidas: porIndice(jsonDoTexto(r.texto)), uso: null, modelo: r.modelo } : null;
+}
+
+// Pré-filtro antes de gastar IA: matéria sem nenhuma palavra de compra pública não vale uma chamada.
+const PALAVRAS_LICITACAO = /licitacao|pregao|dispensa|concorrencia|chamamento|chamada publica|\bedital\b|cotacao|credenciamento|\bleilao\b|tomada de precos|\bconcurso\b|dialogo competitivo|registro de precos|\brdc\b/;
+const temCaraDeLicitacao = (texto) => PALAVRAS_LICITACAO.test(normalizar(String(texto ?? "").slice(0, 4000)));
 
 // ---------- Uma matéria com vários avisos ("torna público os seguintes procedimentos", resenha do CSC) ----------
 
@@ -498,5 +552,5 @@ module.exports = {
   MUNICIPIOS_AM, TIPOS_OPORTUNIDADE, ESQUEMA_IA, ehFomento,
   normalizar, textoDoHtml, decodificarEntidades, corrigirMojibake, municipioNoTexto, classificar, modalidadeNumero, nomeModalidade,
   extrairObjeto, extrairAbertura, extrairValor, extrairLinks, extrairPorRegras, avaliarConfianca,
-  validarSaidaIa, chamarIa, provedoresReserva, jsonDoTexto, dividirAvisos, segmentarPaginas, chavesDedup, pareceMesmo, grupoDe, familia,
+  validarSaidaIa, chamarIa, chamarIaLote, temCaraDeLicitacao, provedoresReserva, jsonDoTexto, dividirAvisos, segmentarPaginas, chavesDedup, pareceMesmo, grupoDe, familia,
 };
