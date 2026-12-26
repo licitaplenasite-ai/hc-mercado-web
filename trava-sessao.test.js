@@ -136,6 +136,38 @@ test('confirmação aprovada grava a marca do usuário com validade de no máxim
   assert.ok(m.ate > agora() + 7 * 3600000 && m.ate <= agora() + 8 * 3600000);
 });
 
+// 26/12 (dono: "no outro dia aparece a tela logando"): aba nova não tem a marca da aba; a do navegador (localStorage,
+// até 7 dias, mesmo usuário do token) mostra a tela na hora e a conferência segue ao fundo.
+test('aba nova com marca do navegador do mesmo usuário mostra na hora; outro usuário, vencida ou inflada não', async () => {
+  const ok = await rodar({ local: { 'sb-abc-auth-token': token('u1'), [MARCA]: JSON.stringify({ usuario: 'u1', ate: agora() + 6 * 86400000 }) } });
+  assert.ok(ok.visivelNaHora);
+  for (const marca of [{ usuario: 'u2', ate: agora() + 60000 }, { usuario: 'u1', ate: agora() - 1 }, { usuario: 'u1', ate: agora() + 8 * 86400000 }]) {
+    const { raiz } = await rodar({ local: { 'sb-abc-auth-token': token('u1'), [MARCA]: JSON.stringify(marca) } });
+    assert.equal(raiz.style.visibility, 'hidden', JSON.stringify(marca));
+  }
+});
+
+test('marca do navegador sem token guardado (depois do Sair) vai ao login na hora', async () => {
+  const { ida } = await rodar({ local: { [MARCA]: JSON.stringify({ usuario: 'u1', ate: agora() + 60000 }) } });
+  assert.equal(ida.length, 1);
+});
+
+test('liberada pela marca do navegador e reprovada ao fundo: esconde, apaga as duas marcas e vai ao login', async () => {
+  const { ida, ctx, raiz } = await rodar({ local: { 'sb-abc-auth-token': token('u1'), [MARCA]: JSON.stringify({ usuario: 'u1', ate: agora() + 60000 }) },
+    confirmar: { sessao: { user: { id: 'u1' } }, status: 'bloqueado' } });
+  assert.equal(ida.length, 1);
+  assert.equal(raiz.style.visibility, 'hidden');
+  assert.equal(ctx.localStorage.getItem(MARCA), null);
+  assert.equal(ctx.sessionStorage.getItem(MARCA), null);
+});
+
+test('confirmação aprovada grava a marca do navegador com validade de no máximo 7 dias', async () => {
+  const { ctx } = await rodar({ local: { 'sb-abc-auth-token': token('u1') }, confirmar: { sessao: { user: { id: 'u1' } }, status: 'aprovado' } });
+  const m = JSON.parse(ctx.localStorage.getItem(MARCA));
+  assert.equal(m.usuario, 'u1');
+  assert.ok(m.ate > agora() + 6 * 86400000 && m.ate <= agora() + 7 * 86400000);
+});
+
 function cabecaFalsa() { const filhos = []; return { filhos, appendChild: (f) => filhos.push(f) }; }
 function link(href) { const a = { atributos: { href }, getAttribute: (k) => a.atributos[k], setAttribute: (k, v) => { a.atributos[k] = v; } }; return a; }
 const passar = (ouvintes, a) => ouvintes.pointerover({ target: { closest: () => a } });

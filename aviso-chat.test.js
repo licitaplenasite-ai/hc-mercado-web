@@ -137,3 +137,48 @@ test("a tabela do chat está na publicação do Realtime e tem índice para a re
   assert.match(raiz("supabase/chat_vigia_auto_20261203.sql"), /alter publication supabase_realtime add table public\.operacao_monitor_mudancas/);
   assert.match(raiz("supabase/operacao_monitor_edital.sql"), /create index if not exists operacao_monitor_mudancas_chat_idx/);
 });
+
+// 26/12 (QA da pré-carga): cada tela viva abria o próprio canal Realtime (~6 por pessoa com a pré-carga, perto do teto
+// do Supabase). Na casca só a tela à vista abre canal e consulta; a escondida espera a casca mostrá-la.
+test("telaVisivel: aba oculta nunca; fora da casca basta a aba; na casca só o iframe ativo", () => {
+  assert.equal(A.telaVisivel({ abaOculta: true, naCasca: false, ativaNaCasca: false }), false);
+  assert.equal(A.telaVisivel({ abaOculta: false, naCasca: false, ativaNaCasca: false }), true);
+  assert.equal(A.telaVisivel({ abaOculta: false, naCasca: true, ativaNaCasca: false }), false);
+  assert.equal(A.telaVisivel({ abaOculta: false, naCasca: true, ativaNaCasca: true }), true);
+  assert.equal(A.telaVisivel({ abaOculta: true, naCasca: true, ativaNaCasca: true }), false);
+});
+
+/* global setImmediate -- global do Node */
+test("na casca, tela escondida não abre canal nem consulta até a casca mostrá-la; escondida de novo fecha o canal", async () => {
+  const vm = require("node:vm");
+  const ouvintes = {}, canais = [], removidos = [];
+  let consultas = 0, ativa = false;
+  const cadeia = () => { const c = { select: () => c, eq: () => c, gte: () => c, order: () => c, limit: async () => { consultas++; return { data: [], error: null }; } }; return c; };
+  const cliente = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) },
+    from: () => cadeia(),
+    channel: () => { const c = { on: () => c, subscribe: () => c }; canais.push(c); return c; },
+    removeChannel: async (c) => { removidos.push(c); },
+  };
+  const janela = {
+    __sbClient: cliente, frameElement: { classList: { contains: () => ativa } }, parent: { __casca: {} },
+    addEventListener: (t, f) => { (ouvintes[t] = ouvintes[t] || []).push(f); },
+    removeEventListener: (t, f) => { ouvintes[t] = (ouvintes[t] || []).filter((x) => x !== f); },
+  };
+  const doc = { head: {}, readyState: "complete", visibilityState: "visible", title: "", addEventListener: () => {}, createElement: () => ({ append() {}, setAttribute() {} }) };
+  const ctx = { window: janela, document: doc, localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Date, JSON, Set, Map, Promise, Object, Array, String, Number, Boolean, RegExp, Math };
+  janela.supabase = {};
+  ctx.globalThis = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "aviso-chat.js"), "utf8"), ctx);
+  const esperar = () => new Promise((r) => setImmediate(r));
+  await esperar();
+  assert.equal(canais.length, 0, "escondida abriu canal");
+  assert.equal(consultas, 0, "escondida consultou");
+  ativa = true;
+  (ouvintes["lp:casca-visivel"] || []).slice().forEach((f) => f({ detail: { visivel: true } }));
+  await esperar(); await esperar();
+  assert.equal(canais.length, 1, "à vista abre 1 canal");
+  ativa = false;
+  (ouvintes["lp:casca-visivel"] || []).slice().forEach((f) => f({ detail: { visivel: false } }));
+  assert.deepEqual(removidos, canais, "escondida de novo fecha o canal");
+});

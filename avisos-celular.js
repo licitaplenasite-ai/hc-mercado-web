@@ -1,4 +1,4 @@
-/* global document, window, navigator, location, localStorage, Notification, fetch, atob, SUPABASE_URL, SUPABASE_ANON_KEY -- script de navegador */
+/* global document, window, navigator, localStorage, Notification, fetch, atob, SUPABASE_URL, SUPABASE_ANON_KEY -- script de navegador */
 // LicitaPlena no celular (item 29 da análise do Siga Pregão): instalável sem loja (PWA) e avisos no celular (Web Push)
 // de mudança no edital, prazo, mensagem do pregoeiro, certidão vencendo e oportunidade nova do boletim. Quem envia é o robô scripts/avisos_celular.js.
 // Incluir com <script src="avisos-celular.js" defer></script> DEPOIS de ajuda-ui.js: o botão entra ao lado do "?".
@@ -102,6 +102,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = { situacao
     if (permissao !== "granted") throw new Error("Você não confirmou. Toque de novo e escolha \"Permitir\".");
     const info = await api("GET");
     if (!info.chavePublica) throw new Error("Não foi possível concluir agora. Tente de novo em instantes.");
+    // Dentro da casca /app o registro automático não roda (abaixo); a casca registra na janela de topo (casca.js).
+    try { await navigator.serviceWorker.register("/sw.js"); } catch { throw new Error("Este navegador não permite avisos no celular. Abra no Chrome ou no Edge."); }
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(info.chavePublica) });
     await api("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: nomeAparelho() });
@@ -364,7 +366,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = { situacao
 
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); pedidoInstalar = e; });
   cabecalho();
-  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // Só na janela principal e em contexto seguro: dentro do iframe da casca /app (e em navegador embutido sem suporte)
+  // o registro falhava com "An unknown error occurred when fetching the script". Quem já registrou segue registrado.
+  if ("serviceWorker" in navigator && window.isSecureContext && window.self === window.top) navigator.serviceWorker.register("/sw.js").catch(() => {});
   if (document.body) instalarBotao(); else document.addEventListener("DOMContentLoaded", instalarBotao);
   if (temPush()) sincronizar();
   window.LicitaPlenaCelular = { abrir };

@@ -116,15 +116,37 @@
     } catch (_) { return ""; }
   }
 
+  // Token guardado já vencido (volta no outro dia): meu_plano recusaria. Lê expires_at da sessão guardada.
+  function tokenVencido() {
+    try {
+      for (const chave of Object.keys(localStorage)) {
+        if (!/^sb-.+-auth-token$/.test(chave)) continue;
+        const v = JSON.parse(localStorage.getItem(chave) || "null");
+        const s = v && (v.access_token ? v : v.currentSession);
+        return Boolean(s && typeof s.expires_at === "number" && s.expires_at * 1000 <= Date.now());
+      }
+    } catch (_) { /* sem armazenamento: trata como válido */ }
+    return false;
+  }
+  // Espera a trava (trava-sessao.js) renovar o token e conferir o cadastro; sem ela, 3 s. Nunca mais que 10 s.
+  function sessaoRenovada() {
+    const conferida = window.__lpSessaoConferida || new Promise((ok) => setTimeout(ok, 3000));
+    return Promise.race([conferida, new Promise((ok) => setTimeout(ok, 10000))]);
+  }
+
   async function iniciar() {
     const token = tokenDaSessao();
     const selo = document.getElementById("header-badge-plano");
     const nomeGuardado = seloGuardado(token);
     if (selo && nomeGuardado && !selo.textContent) selo.textContent = nomeGuardado;
-    let plano = await lerPlano();
-    // Sessão vencida no armazenamento: a página renova o token logo depois; tenta de novo uma vez.
-    if (!plano) { await new Promise((ok) => setTimeout(ok, 3000)); plano = await lerPlano(); }
-    aplicar(plano);
+    // Volta com token vencido (26/12): quem está com o teste encerrado via a tela inteira até o plano responder.
+    // O conteúdo fica escondido até lá (o topo e o menu continuam), e a leitura sai com o token já renovado.
+    const vencido = tokenVencido(), main = document.querySelector("main");
+    if (vencido && main) main.style.visibility = "hidden";
+    let plano = vencido ? null : await lerPlano();
+    if (!plano) { await sessaoRenovada(); plano = await lerPlano(); }
+    aplicar(plano); // antes de mostrar: teste encerrado já aparece travado
+    if (vencido && main) main.style.visibility = "";
     if (!plano) return;
     try { if (token && window.__nomePlanoConta) sessionStorage.setItem(CHAVE_SELO, JSON.stringify({ t: token.slice(-24), nome: window.__nomePlanoConta })); } catch (_) { /* segue */ }
     let agendado = false;

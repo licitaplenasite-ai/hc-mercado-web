@@ -94,7 +94,12 @@
     return new Date(Math.max(agoraMs, ...avisos.map((a) => Date.parse(a.detectado) || 0))).toISOString();
   }
 
-  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, PREFS_PADRAO, MAX_LIDAS, JANELA_MS };
+  // Tela à vista de fato: aba visível e, dentro da casca /app, o iframe é o ativo (o escondido continua "visible" para
+  // o navegador). Só ela abre o canal Realtime e consulta: com as telas pré-carregadas eram ~6 canais por pessoa.
+  function telaVisivel({ abaOculta, naCasca, ativaNaCasca }) {
+    return !abaOculta && (!naCasca || ativaNaCasca);
+  }
+  const api = { paraAviso, somar, marcarLidas, filtrarLidas, lerPrefs, deveSoar, tituloAba, intervaloReserva, linkChat, corteDeLeitura, telaVisivel, PREFS_PADRAO, MAX_LIDAS, JANELA_MS };
   if (typeof module === "object" && module.exports) module.exports = api;
   global.LicitaAvisoChat = api;
   if (typeof document === "undefined" || !document.head) return;
@@ -244,13 +249,16 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     }
   }
 
+  let quadro = null;
+  try { quadro = window.frameElement && window.parent.__casca ? window.frameElement : null; } catch { quadro = null; }
+  const visivel = () => telaVisivel({ abaOculta: document.visibilityState === "hidden", naCasca: Boolean(quadro), ativaNaCasca: Boolean(quadro && quadro.classList.contains("ativa")) });
   function agendarReserva() {
     clearTimeout(relogioReserva);
-    if (desligado) return;
+    if (desligado || (quadro && !visivel())) return; // escondida na casca: não consulta; volta a ler quando aparecer
     relogioReserva = setTimeout(async () => { await ler(); agendarReserva(); }, intervaloReserva(statusCanal, document.visibilityState !== "hidden"));
   }
   function assinar() {
-    if (desligado || !cliente.channel) return;
+    if (desligado || !cliente.channel || (quadro && !visivel())) return;
     try {
       const meu = cliente.channel("aviso-chat")
         .on("postgres_changes", { event: "INSERT", schema: "public", table: "operacao_monitor_mudancas", filter: "tipo=eq.chat" }, () => { void ler(); })
@@ -264,6 +272,18 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
         });
       canal = meu;
     } catch { statusCanal = null; }
+  }
+  // Escondida na casca: fecha o canal (a tela à vista tem o dela) e para a consulta de reserva; à vista de novo, reabre e lê.
+  function pausar() {
+    clearTimeout(relogioReserva);
+    const c = canal; canal = null; statusCanal = null;
+    try { if (c) void cliente.removeChannel(c); } catch { /* já fechado */ }
+  }
+  function retomar() {
+    if (desligado || !cliente) return;
+    if (!canal) assinar();
+    void ler();
+    agendarReserva();
   }
   function desligar() {
     desligado = true;
@@ -296,6 +316,11 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
 
   async function iniciar() {
     if (!global.supabase && !window.__sbClient) return;
+    // Pré-carregada e escondida na casca: só começa quando a casca mostrar esta tela.
+    if (quadro && !visivel()) {
+      window.addEventListener("lp:casca-visivel", function aoMostrar(e) { if (e.detail && e.detail.visivel) { window.removeEventListener("lp:casca-visivel", aoMostrar); void iniciar(); } });
+      return;
+    }
     try {
       // Painel expõe o cliente dele; nas outras páginas um cliente próprio lê a mesma sessão salva no navegador.
       cliente = window.__sbClient || (typeof SUPABASE_URL === "string" ? global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null);
@@ -305,7 +330,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     } catch { return; }
     document.addEventListener("pointerdown", destravarSom, true);
     document.addEventListener("keydown", destravarSom, true);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "hidden") { void ler(); agendarReserva(); } });
+    document.addEventListener("visibilitychange", () => { if (visivel()) { void ler(); agendarReserva(); } });
     // Outra aba marcou como lida ou mudou as opções: esta acompanha (para de tocar junto).
     window.addEventListener("storage", (e) => {
       if (e.key === chaveLidas || e.key === `${chaveLidas}:ate`) { naoLidas = filtrarLidas(naoLidas, lidasAgora()); desenhar(); }
@@ -316,6 +341,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     assinar();
     setTimeout(() => { if (primeiraLeitura && !lendo) void ler(); }, canal ? 1500 : 0);
     agendarReserva();
+    if (quadro) window.addEventListener("lp:casca-visivel", (e) => { if (e.detail && e.detail.visivel) retomar(); else pausar(); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else void iniciar();
 })(typeof globalThis !== "undefined" ? globalThis : this);

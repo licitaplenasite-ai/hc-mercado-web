@@ -58,7 +58,8 @@
   function limparTudo() {
     memoria.clear();
     const l = local();
-    if (l) try { for (let i = l.length - 1; i >= 0; i--) { const k = l.key(i); if (k && k.startsWith(PREFIXO_DADOS)) l.removeItem(k); } } catch { /* segue */ }
+    // lp_trava_aprovado: a marca da trava (trava-sessao.js) também fica no localStorage, para a volta no outro dia abrir na hora.
+    if (l) try { for (let i = l.length - 1; i >= 0; i--) { const k = l.key(i); if (k && (k.startsWith(PREFIXO_DADOS) || k === 'lp_trava_aprovado')) l.removeItem(k); } } catch { /* segue */ }
     const s = sessao();
     if (!s) return;
     try { for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k && k.startsWith('lp_')) s.removeItem(k); } } catch { /* segue */ }
