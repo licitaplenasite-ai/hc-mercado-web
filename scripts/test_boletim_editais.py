@@ -1173,3 +1173,34 @@ def test_regressao_monitor_contra_monitor_30_dias_depois_sai_vazio_e_esquece():
     fora = lambda ns: {n: dict(ed, dataAtualizacao="2027-01-20T08:00:00")}
     alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora + be.timedelta(days=30), fora)
     assert alt == [] and retrato == {}
+
+
+def test_regressao_sem_prazo_revogado_pelo_monitor_e_avisado():
+    # Caso H (revisor 26/12): edital sem prazo sai do pool por ser revogado; o aviso vem antes de o retrato esquecer.
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(3, fim=None, atualizacao="2026-12-20T10:00:00")
+    n = ed["numeroControlePNCP"]
+    _, retrato = be.alteracoes_do_cliente([ed], {n}, {n}, None, agora)
+    fora = lambda ns: {n: dict(ed, situacaoCompraNome="Revogada")}
+    alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)
+    assert [a["tipo"] for a in alt] == ["Revogado"] and retrato == {}
+
+
+def test_regressao_vencido_ha_10_dias_revogado_agora_e_avisado():
+    # Caso I: vencido há 10 dias e revogado nesta rodada: avisa e só então esquece.
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(4, fim="2026-12-16T10:00:00", atualizacao="2026-12-10T10:00:00")
+    n = ed["numeroControlePNCP"]
+    retrato = {n: ["2026-12-16T10:00:00", "Divulgada no PNCP", "2026-12-10T10:00:00", "monitor"]}
+    fora = lambda ns: {n: dict(ed, situacaoCompraNome="Revogada")}
+    alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, fora)
+    assert [a["tipo"] for a in alt] == ["Revogado"] and retrato == {}
+
+
+def test_sem_prazo_e_situacao_aberta_fica_no_retrato_pelo_monitor():
+    agora = _br(2026, 12, 26, 9)
+    ed = _ed_alt(5, fim=None, atualizacao="2026-12-20T10:00:00")
+    n = ed["numeroControlePNCP"]
+    _, retrato = be.alteracoes_do_cliente([ed], {n}, {n}, None, agora)
+    alt, retrato = be.alteracoes_do_cliente([], set(), {n}, retrato, agora, lambda ns: {n: ed})
+    assert alt == [] and n in retrato

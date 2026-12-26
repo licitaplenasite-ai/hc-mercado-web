@@ -1928,6 +1928,9 @@ def _situacao_parada(texto):
     return next((rotulo for padrao, rotulo in SITUACOES_PARADAS if padrao.search(texto or "")), None)
 
 
+SITUACAO_FINAL = re.compile(r"revogad|anulad|homologad|fracassad|desert|cancelad|encerrad", re.I)
+
+
 def tipo_da_alteracao(antes, agora):
     # Só compara o campo que existe nos dois lados: a coleta de reserva (abertas_da_coleta) não traz situação nem
     # data de atualização, e isso não pode virar alteração. Uma linha por edital, a mudança mais forte primeiro.
@@ -2004,11 +2007,7 @@ def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_for
             continue
         estado = estado_do_edital(e, fonte)
         mesclado = mesclar_estado(antes, estado)
-        if fonte == "monitor":
-            prazo = _instante_prazo({"dataEncerramentoProposta": mesclado[0]})
-            if not prazo or prazo < agora - timedelta(days=DIAS_RETRATO):
-                continue  # fora do pool e vencido há mais de 7 dias: o retrato esquece (não cresce sem limite)
-        novo[n] = mesclado
+        # Avisa antes de decidir se esquece: a revogação é justamente o que tira o edital do pool.
         tipo = tipo_da_alteracao(antes, estado)
         if tipo:
             datas = tipo in ("Prorrogado", "Data alterada")
@@ -2016,6 +2015,13 @@ def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_for
                                "objeto": " ".join(str(e.get("objetoCompra") or "").split())[:90],
                                "de": _data_curta(antes[0]) if datas else "", "para": _data_curta(estado[0]) if datas else "",
                                "link": montar_link_pncp(e)})
+        if fonte == "monitor":
+            prazo = _instante_prazo({"dataEncerramentoProposta": mesclado[0]})
+            if prazo and prazo < agora - timedelta(days=DIAS_RETRATO):
+                continue  # fora do pool e vencido há mais de 7 dias: o retrato esquece (não cresce sem limite)
+            if not prazo and SITUACAO_FINAL.search(str(mesclado[1] or "")):
+                continue  # sem prazo: fica enquanto o monitor confere; sai quando a situação é final
+        novo[n] = mesclado
     for n, e in atuais.items():
         novo.setdefault(n, estado_do_edital(e))
     # Todas contam como avisadas: o e-mail mostra LIMITE_ALTERACOES e diz quantas ficaram de fora, com o link do painel.
