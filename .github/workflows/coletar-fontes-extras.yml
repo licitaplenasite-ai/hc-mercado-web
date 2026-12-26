@@ -29,7 +29,7 @@ permissions:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    # 26 fontes por rodada (29 menos as 3 de FONTES_PULAR); as rodadas são incrementais.
+    # 25 fontes por rodada (29 menos as 4 de FONTES_PULAR); as rodadas são incrementais.
     # Cada fonte tem teto de LIMITE_POR_FONTE_MINUTOS; o resto fica para a próxima rodada. LIMITE_MINUTOS 25 deixa
     # ~5 min para checkout, npm ci, um pedido lento que passe do orçamento e o registro final. Fonte sem tempo é pulada
     # (não conta falha) e vai primeiro na rodada seguinte.
@@ -46,7 +46,9 @@ jobs:
           FONTES: ${{ github.event.inputs.fontes }}
           # CAIXA e Correios bloqueiam IP de fora do Brasil (30/11); rodam só de runner no Brasil (ver scripts/fontes/README.md).
           # SEST SENAT: desde 19/12 responde HTTP 500 a toda rodada do GitHub e responde normal de um IP no Brasil (21/12).
-          FONTES_PULAR: "caixa_imoveis,correios,sest_senat"
+          # TCE-RN: desligado em 26/12/2026 a pedido do dono; o tribunal não responde a IP de fora do Brasil (runner do
+          # GitHub) e a rodada ficava vermelha. Para religar (runner no Brasil), tirar tce_rn daqui.
+          FONTES_PULAR: "caixa_imoveis,correios,sest_senat,tce_rn"
           LIMITE_MINUTOS: "25"
           LIMITE_POR_FONTE_MINUTOS: "3"
           INTERVALO_MS: "1000"
