@@ -908,8 +908,8 @@ def test_dia_sem_edital_publicado_nao_manda_e_falha_de_envio_nao_marca_como_envi
     antigo = _edital(1, "Papel A4", dataPublicacaoPncp="2026-12-01T09:00:00", dataEncerramentoProposta="2026-12-30T10:00:00")
     historico = {"empresa:e1": []}
     assert _rodar_main(monkeypatch, [antigo], historico, agora) == ([], [])  # dia 03/12 com 0 publicados: sem "Boletim · 12"
-    # Na rodada das 17h o dia seguiu vazio: um aviso "nenhuma", uma vez só.
-    assert _rodar_main(monkeypatch, [antigo], historico, agora.replace(hour=17)) == ([(agora.date(), 0, "empresa:e1")], [(0, 0, 1101, 0)])
+    # 26/12 (boletim 3x ao dia): dia vazio não manda aviso "nenhuma" em rodada nenhuma.
+    assert _rodar_main(monkeypatch, [antigo], historico, agora.replace(hour=18)) == ([], [])
     assert _rodar_main(monkeypatch, [antigo], historico, agora.replace(hour=22)) == ([], [])
     agora = _br(2026, 12, 4, 12, 20)
     historico = {"empresa:e1": []}
@@ -917,6 +917,29 @@ def test_dia_sem_edital_publicado_nao_manda_e_falha_de_envio_nao_marca_como_envi
     _rodar_main(monkeypatch, [hoje], historico, agora, falha_envio=True)
     assert "enviado:empresa:e1" not in historico
     assert _rodar_main(monkeypatch, [hoje], historico, agora.replace(hour=17))[1] == [(1, 0, 1101, 1)]
+
+
+def test_tres_rodadas_no_dia_mandam_so_o_novo_e_gravam_logo_apos_o_envio(monkeypatch):
+    # Boletim 3x ao dia (26/12): 7h, 13h e 18h. Cada e-mail só com o que entrou desde o anterior; rodada sem novo, sem e-mail.
+    agora = _br(2026, 12, 15, 7)
+    pub = lambda n, hora: _edital(n, "Papel " + str(n), dataPublicacaoPncp="2026-12-15T" + hora,
+                                  dataEncerramentoProposta="2026-12-30T10:00:00")
+    a, b, c, d = pub(1, "06:30:00"), pub(2, "10:00:00"), pub(3, "15:00:00"), pub(4, "19:00:00")
+    historico = {"empresa:e1": []}
+    assert _rodar_main(monkeypatch, [a], historico, agora)[1] == [(1, 0, 1101, 1)]
+    assert _rodar_main(monkeypatch, [a], historico, agora) == ([], [])
+    assert _rodar_main(monkeypatch, [a, b], historico, agora.replace(hour=13))[1] == [(1, 0, 1101, 2)]
+    assert _rodar_main(monkeypatch, [a, b, c], historico, agora.replace(hour=18))[1] == [(1, 0, 1101, 3)]
+    assert len(historico["enviado:empresa:e1"]["numeros"]) == 3
+    # Gravação do histórico: sem envio só a do fim; com envio também logo após o e-mail (job que cai não repete).
+    gravacoes = []
+    monkeypatch.setattr(be, "salvar_historico", lambda h: gravacoes.append(1))
+    be.main()
+    assert len(gravacoes) == 1
+    monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [a, b, c, d]})
+    gravacoes.clear()
+    be.main()
+    assert len(gravacoes) == 2 and len(historico["enviado:empresa:e1"]["numeros"]) == 4
 
 
 def test_primeiro_boletim_manda_resumo_mesmo_sem_edital_no_dia(monkeypatch):

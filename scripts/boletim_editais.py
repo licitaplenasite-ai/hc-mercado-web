@@ -1587,7 +1587,6 @@ def enviar_whatsapp(telefone, apikey, mensagem):
 # caindo no sabado, 12/12), por isso a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql) e as
 # rodadas automaticas atrasadas ou repetidas sao puladas aqui.
 INTERVALO_MINIMO_RODADAS = timedelta(minutes=150)
-HORA_AVISO_DIA_VAZIO = 17  # rodada das 17h20: dia sem nenhum edital publicado no filtro ganha 1 aviso "nenhuma"
 
 
 def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=True):
@@ -1719,6 +1718,7 @@ def main():
             # Idempotência por empresa/dia: as rodadas do dia acumulam na MESMA edição (numeros unidos) e cada e-mail conta
             # só o que entrou desde o aviso anterior. Marca só depois do envio: falha de envio tenta de novo na próxima.
             chave_envio = "enviado:" + chave_hist
+            enviou = False
             ja = historico.get(chave_envio) if isinstance(historico.get(chave_envio), dict) else {}
             ja_hoje = None if teste or ja.get("dia") != dia.isoformat() else list(ja.get("numeros") or [])
             # Atrasado já avisado em edição anterior não volta; o desta edição continua contando nela (E1, 26/12).
@@ -1732,9 +1732,9 @@ def main():
             log(d["nome"] + ": " + str(len(filtrados)) + " publicado(s) no dia (" + str(len(novos)) + " novo(s)), "
                 + str(len(vencendo)) + " vencendo.")
 
-            # Sem novidade: um aviso por dia no máximo, e só se o dia inteiro ficou vazio (última rodada) ou para o resumo
-            # "Ainda abertas" do 1º boletim e da segunda de manhã.
-            if teste or novos or (ja_hoje is None and (abertas or agora_rodada.hour >= HORA_AVISO_DIA_VAZIO)):
+            # Sem novidade não há e-mail (26/12: boletim 3x ao dia, nunca aviso vazio). Exceção: o resumo "Ainda abertas"
+            # do 1º boletim e da segunda de manhã, uma vez no dia.
+            if teste or novos or (ja_hoje is None and abertas):
                 filtro_id = d.get("chave_historico") or FILTRO_ID_PADRAO
                 # Antes do aviso: o link já abre a edição. Quantidade gravada = publicados no dia (o "· N" do painel).
                 numero = registrar_edicao(d, dia, [{"numeroControlePNCP": n} for n in uniao], filtro_id)
@@ -1742,6 +1742,7 @@ def main():
                 enviar_email(d["email"], d["nome"], novos, nome_filtro(d), filtro_id, cab, abertas, vencendo, len(uniao))
                 if not teste:
                     historico[chave_envio] = {"dia": dia.isoformat(), "numeros": uniao}
+                    enviou = True
                 log("E-mail enviado para " + d["email"] + " com " + str(len(novos)) + " edital(is) novo(s).")
                 registrar_log_boletim(d, "enviado" if novos else "sem_novidades", len(novos))
 
@@ -1770,6 +1771,12 @@ def main():
             for e in filtrados:
                 vistos_deste.add(e.get("numeroControlePNCP"))
             historico[chave_hist] = list(vistos_deste)
+            if enviou:
+                # Grava logo após cada envio: se o job cair no meio (timeout de 60 min), a rodada seguinte não repete o e-mail.
+                try:
+                    salvar_historico(historico)
+                except Exception as e:
+                    log("AVISO: historico nao gravado apos o envio (" + str(e) + "); tenta de novo no fim da rodada.")
         except Exception as e:
             log("ERRO ao processar destinatario " + d["nome"] + ": " + str(e))
             registrar_log_boletim(d, "erro", 0, mensagem_erro=str(e))

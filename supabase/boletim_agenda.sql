@@ -28,13 +28,15 @@ end $$;
 -- Só o pg_cron (dono do banco) chama: o token nunca fica ao alcance do site.
 revoke all on function public.boletim_disparo() from public, anon, authenticated;
 
--- 06:20, 12:20 e 17:20 de Brasília (UTC-3, sem horário de verão), segunda a sexta. cron.schedule com o mesmo nome
--- substitui a agenda anterior.
+-- 07:00, 13:00 e 18:00 de Brasília (UTC-3, sem horário de verão), segunda a sexta: manhã, tarde e noite, como o
+-- ConLicitação (26/12). O robô consulta o PNCP na hora, então não depende do fim de outra coleta. A rodada das 22h20
+-- (cron do GitHub e vigia do chat) pega o publicado depois das 18h. Os nomes de antes (06:20/12:20/17:20) saem da agenda.
 do $$ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('boletim-06h', '20 9 * * 1-5', 'select public.boletim_disparo()');
-    perform cron.schedule('boletim-12h', '20 15 * * 1-5', 'select public.boletim_disparo()');
-    perform cron.schedule('boletim-17h', '20 20 * * 1-5', 'select public.boletim_disparo()');
+    perform cron.unschedule(jobname) from cron.job where jobname in ('boletim-06h', 'boletim-12h', 'boletim-17h');
+    perform cron.schedule('boletim-07h', '0 10 * * 1-5', 'select public.boletim_disparo()');
+    perform cron.schedule('boletim-13h', '0 16 * * 1-5', 'select public.boletim_disparo()');
+    perform cron.schedule('boletim-18h', '0 21 * * 1-5', 'select public.boletim_disparo()');
   else
     raise notice 'pg_cron desligado: a agenda do boletim não foi criada';
   end if;
