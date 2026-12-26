@@ -23,7 +23,7 @@ test("completa o número só de quem tem id e ainda não tem número", async () 
     { id: 22, numero: "111", numeroProcesso: "p" },
     { numeroProcesso: "sem id" },
   ];
-  assert.equal(await completarNumeros(registros), 1);
+  assert.equal(await completarNumeros(registros, 0), 1);
   assert.deepEqual(registros[0], { id: 11, numero: "945123", numeroProcesso: "473672023", convenente: "X" });
   assert.equal(registros[1].numero, "111");
   assert.equal(chamadas.length, 1);
@@ -33,7 +33,17 @@ test("completa o número só de quem tem id e ainda não tem número", async () 
 test("para depois de 3 falhas seguidas (API fora ou id sumido) sem apagar nada", async () => {
   const chamadas = simularApi({});
   const registros = [1, 2, 3, 4, 5].map((id) => ({ id }));
-  assert.equal(await completarNumeros(registros), 0);
+  assert.equal(await completarNumeros(registros, 0), 0);
   assert.equal(chamadas.length, 3);
   assert.ok(registros.every((r) => !("numero" in r)));
+});
+
+test("resposta sem número marca tentado e não trava a fila nos mesmos registros", async () => {
+  const chamadas = simularApi({ 1: { id: 1 }, 2: { id: 2, dimConvenio: {} }, 3: { id: 3 }, 4: { id: 4, dimConvenio: { numero: 77 } } });
+  const registros = [1, 2, 3, 4].map((id) => ({ id }));
+  assert.equal(await completarNumeros(registros, 0), 1);
+  assert.equal(registros[3].numero, "77");
+  assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
+  assert.equal(await completarNumeros(registros, 0), 0);
+  assert.equal(chamadas.length, 4);
 });

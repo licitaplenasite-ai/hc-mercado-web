@@ -86,16 +86,24 @@ function chaveConvenio(r) {
 // Registro gravado antes de 23/11 nao tem `numero` (o link direto do Portal e /convenios/<numero>) e a
 // coleta incremental so revisita os ultimos FOLGA_DIAS: sem isso o link desses caia na tela de pesquisa.
 // Completa pelo id (/convenios/id), aos poucos, dentro do orcamento de tempo; o que faltar fica pra proxima rodada.
-async function completarNumeros(registros) {
+// Pausa entre chamadas: o Portal limita ~90 req/min de dia (700 ms ≈ 85/min) e o token é o mesmo do pagômetro.
+// So `null` (rede/429/erro HTTP) conta falha; resposta sem número marca `numeroTentado` pra fila não travar nele.
+async function completarNumeros(registros, pausaMs = 700) {
   let completados = 0;
   let falhasSeguidas = 0;
   for (const r of registros) {
-    if (r.numero || !r.id) continue;
-    if (tempoRestanteMs() < 15000 || falhasSeguidas >= 3) break;
+    if (r.numero || !r.id || r.numeroTentado) continue;
+    if (tempoRestanteMs() < 15000) break;
+    if (falhasSeguidas >= 3) {
+      console.warn("[convenios] Completar número parou: 3 falhas seguidas da API (rede ou limite 429).");
+      break;
+    }
+    if (pausaMs) await new Promise((res) => setTimeout(res, pausaMs));
     const item = await fetchApi(`/convenios/id?id=${encodeURIComponent(r.id)}`);
-    const numero = item && item.dimConvenio && item.dimConvenio.numero;
-    if (!numero) { falhasSeguidas += 1; continue; }
+    if (!item) { falhasSeguidas += 1; continue; }
     falhasSeguidas = 0;
+    const numero = item.dimConvenio && item.dimConvenio.numero;
+    if (!numero) { r.numeroTentado = true; continue; }
     r.numero = String(numero);
     completados += 1;
   }
