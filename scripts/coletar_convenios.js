@@ -83,6 +83,25 @@ function chaveConvenio(r) {
   return r.id || `${r.numeroProcesso}|${r.convenente}|${r.dataPublicacao}`;
 }
 
+// Registro gravado antes de 23/11 nao tem `numero` (o link direto do Portal e /convenios/<numero>) e a
+// coleta incremental so revisita os ultimos FOLGA_DIAS: sem isso o link desses caia na tela de pesquisa.
+// Completa pelo id (/convenios/id), aos poucos, dentro do orcamento de tempo; o que faltar fica pra proxima rodada.
+async function completarNumeros(registros) {
+  let completados = 0;
+  let falhasSeguidas = 0;
+  for (const r of registros) {
+    if (r.numero || !r.id) continue;
+    if (tempoRestanteMs() < 15000 || falhasSeguidas >= 3) break;
+    const item = await fetchApi(`/convenios/id?id=${encodeURIComponent(r.id)}`);
+    const numero = item && item.dimConvenio && item.dimConvenio.numero;
+    if (!numero) { falhasSeguidas += 1; continue; }
+    falhasSeguidas = 0;
+    r.numero = String(numero);
+    completados += 1;
+  }
+  return completados;
+}
+
 // Varre /convenios pra TODO o Brasil (sem restringir UF) dentro da janela de datas,
 // pra caber no proposito nacional do site (nao so Manaus/AM). Pagina ate estourar o
 // orcamento de tempo ou acabar os resultados.
@@ -172,6 +191,9 @@ async function coletarConvenios() {
     return isNaN(d) || d >= limiteRetencao;
   });
 
+  const completados = await completarNumeros(registros);
+  console.log(`[convenios] Numero do convenio completado em ${completados} registro(s) antigo(s).`);
+
   console.log(
     `[convenios] Concluido: ${novos.length} vistos nesta execucao (${diasVarridos} dia(s), ${paginasVarridas} pagina(s), parcial=${parcial}). ` +
     `Total acumulado apos fundir/podar (retencao ${RETENCAO_DIAS}d): ${registros.length} registros.`
@@ -202,7 +224,11 @@ async function main() {
   console.log("Coleta finalizada com sucesso.");
 }
 
-main().catch((e) => {
-  console.error("Erro fatal no robo de coleta:", e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("Erro fatal no robo de coleta:", e);
+    process.exit(1);
+  });
+}
+
+module.exports = { completarNumeros };

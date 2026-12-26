@@ -28,3 +28,12 @@ test("sem número nem processo não mostra link", () => {
   assert.equal(ctx.linkConvenio({ id: 348959633 }), null);
   assert.equal(ctx.linkConvenio(null), null);
 });
+
+test("valores estranhos vão codificados na URL (sem quebrar o link nem injetar HTML)", () => {
+  assert.equal(ctx.linkConvenio({ numero: 945123 }), "https://portaldatransparencia.gov.br/convenios/945123");
+  assert.equal(ctx.linkConvenio({ numero: '  9/1"><script>  ' }), "https://portaldatransparencia.gov.br/convenios/9%2F1%22%3E%3Cscript%3E");
+  assert.equal(
+    ctx.linkConvenio({ numero: "   ", numeroProcesso: "47367/2023&x=1", uf: '">' }),
+    "https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=47367%2F2023%26x%3D1&uf=%22%3E"
+  );
+});

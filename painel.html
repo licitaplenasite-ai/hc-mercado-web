@@ -10170,7 +10170,7 @@
     const processo = String(r.numeroProcesso || "").trim();
     if (!processo) return null;
     const uf = siglaUf(r.uf);
-    return `https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=${encodeURIComponent(processo)}${uf.length === 2 ? `&uf=${uf}` : ""}`;
+    return `https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=${encodeURIComponent(processo)}${uf.length === 2 ? `&uf=${encodeURIComponent(uf)}` : ""}`;
   }
 
   function formatarDataIso(s) {
