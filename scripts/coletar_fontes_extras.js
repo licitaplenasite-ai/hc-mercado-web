@@ -46,6 +46,8 @@ const ADAPTADORES = {
   banrisul: require("./fontes/banrisul"),
   correios: require("./fontes/correios"),
   tce_ce: require("./fontes/tce_ce"),
+  tce_se: require("./fontes/tce_se"),
+  tce_rn: require("./fontes/tce_rn"),
   caixa_imoveis: require("./fontes/caixa_imoveis"),
   detran_am: require("./fontes/detran_am"),
   pcp: require("./fontes/pcp"),
