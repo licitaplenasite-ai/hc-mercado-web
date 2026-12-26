@@ -147,7 +147,33 @@
     return { auditoria, contagem, resumo, itens, reiniciados: itens.filter((it) => it.reiniciado) };
   }
 
-  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, quadroAuditoria };
+  // Vigia de cobertura (dados_robo.cobertura_fontes, gravado 1 vez por mês por scripts/vigiar_cobertura_fontes.js):
+  // fontes que ainda não coletamos, por prioridade. Mais de 40 dias sem rodar = parado (perdeu o mês).
+  const FAROL_PRIORIDADE = { alta: 'vermelho', media: 'laranja', baixa: 'verde' };
+  const NOME_PRIORIDADE = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+  function quadroCobertura(s, agora, maximo = 25) {
+    const afazer = s && Array.isArray(s.afazer) ? s.afazer.filter((i) => i && i.nome) : [];
+    if (!s || !s.em) return { texto: 'Vigia de cobertura: ainda sem registro. Roda no dia 2 de cada mês (ou pelo botão no GitHub).', itens: [], bloqueadas: [], resto: 0 };
+    const parado = !((agora - new Date(s.em).getTime()) / 86400000 <= 40);
+    const avisos = [s.effecti && s.effecti.ok === false ? `lista da Effecti não lida (${s.effecti.erro || 'erro'})` : '',
+      s.pncp && s.pncp.ok === false ? `links do PNCP não lidos (${s.pncp.erro || 'erro'})` : '',
+      s.pncp && s.pncp.reaproveitadoDe ? `links do PNCP falharam nesta rodada; volume mantido da rodada de ${String(s.pncp.reaproveitadoDe).slice(0, 10)}` : '',
+      s.pncp && s.pncp.completo === false ? 'links do PNCP lidos só em parte' : ''].filter(Boolean);
+    const avaliar = Array.isArray(s.avaliar) ? s.avaliar.length : 0;
+    const municipais = Object.values(s.municipaisPorUf || {}).reduce((t, n) => t + (Number(n) || 0), 0);
+    const texto = `Vigia de cobertura ${haQuanto(s.em, agora)}${parado ? ' (parado: devia rodar todo mês, veja "Vigia de cobertura de fontes" no GitHub)' : ''}: `
+      + `${afazer.length} fonte(s) a fazer, ${(s.bloqueadas || []).length} bloqueada(s), ${(s.coletando || []).length} já coletando.`
+      + (avaliar || municipais ? ` Na lista da Effecti ainda há ${avaliar} portal(is) federal/estadual e ${municipais} site(s) municipal(is) sem par aqui, para avaliar.` : '')
+      + (avisos.length ? ` Atenção: ${avisos.join('; ')}.` : '');
+    const itens = afazer.slice(0, maximo).map((i) => ({
+      nome: i.nome, farol: FAROL_PRIORIDADE[i.prioridade] || 'verde', prioridade: NOME_PRIORIDADE[i.prioridade] || 'Baixa',
+      volume: Number(i.volume) || 0, acao: i.acao || '', origem: Array.isArray(i.origem) ? i.origem.join(', ') : '',
+    }));
+    const bloqueadas = (Array.isArray(s.bloqueadas) ? s.bloqueadas : []).filter((b) => b && b.nome).map((b) => ({ nome: b.nome, motivo: b.motivo || '' }));
+    return { texto, itens, bloqueadas, resto: Math.max(afazer.length - maximo, 0) };
+  }
+
+  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, quadroAuditoria, quadroCobertura };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AdminPainel = api;
 })();
