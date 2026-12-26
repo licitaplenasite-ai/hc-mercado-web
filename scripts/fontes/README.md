@@ -27,6 +27,7 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `tce_ce.js` | `tce_ce` | TCE-CE — licitações dos municípios do Ceará | `coletar_fontes_extras.js` |
 | `caixa_imoveis.js` | `caixa_imoveis` | CAIXA — imóveis em Leilão SFI e Licitação Aberta | `coletar_fontes_extras.js` |
 | `detran_am.js` | `detran_am` | DETRAN-AM — leilões de veículos | `coletar_fontes_extras.js` |
+| `csc_am.js` | `csc_am` | CSC/AM — concorrências presenciais do Governo do Amazonas (site do CSC) | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
 | `diario_aam.js` (`criar`) | `diario-mun-<slug>` | Diários das associações de municípios no SIGPub (AMUPE, FAMEP, AMM-MG...) | `coletar_diarios_municipais.js` |
 | `diario_sc.js` | `diario-mun-sc` | Diário Oficial dos Municípios de SC (DOM/SC, dados abertos do CIGA, 10 s entre pedidos) | `coletar_diarios_municipais.js` |
@@ -42,7 +43,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `dia
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`37 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `caixa_imoveis`, `detran_am`, `csc_am` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -173,6 +174,8 @@ página. Se voltar a falhar, a mensagem traz o título da página recebida ("Err
 | BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | a fazer | robots.txt só proíbe `/bec_pregao_ui/Ajax/`; sem captcha, mas é formulário ASP.NET com `__VIEWSTATE` cifrado (postback). Adaptador próprio, 3 a 4 dias |
 | Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
 | Compras MG | fora | o robots.txt proíbe tudo |
+| E-Compras AM (`e-compras.am.gov.br`, pregões do Governo do AM) | fora | conferido em 26/12/2026: o robots.txt diz `User-Agent: *` / `Disallow: /`. Não coletar; as concorrências presenciais do Estado entram pelo `csc_am` |
+| Compras Manaus (`compras.manaus.am.gov.br`, Prefeitura de Manaus) | fora (precisa de runner no Brasil) | conferido em 26/12/2026: sem robots.txt (404), sem login nem captcha, mas a conexão TCP cai em 12 nós do check-host.net fora do Brasil (EUA, Europa, Ásia) e responde 200 do nó de São Paulo: mesmo geobloqueio do DOM Manaus. Não ligado. Para quando houver runner no Brasil: a página inicial `/publico/` traz a tabela "Prazo de inscrição" com os processos em inscrição (8 em 26/12, ex.: PE 119/2026 até 28/12/2026 08:45, CC 018/2026 até 01/02/2027 08:15) e `item_em_andamento.asp?id=N` tem unidade promotora, período de inscrição, abertura, status e o PDF do edital (página em ISO-8859-1). Metade já está no PNCP com o CNPJ da secretaria (SEMSA 04461836000144, FMS 07583812000156), não da "CASA CIVIL" que o portal mostra: deduplicar por família + número + ano contra órgãos municipais de Manaus no PNCP, não pelo `ORGAO.cnpj` |
 
 Diários de associações (`coletar_diarios_municipais.js` + AAM + DOM/SC): 16 UFs com diário ativo — AL, AM, CE, GO,
 MG, PA, PB, PE, PR, RJ, RN, RO, RR, RS, SC, SP. Em diariomunicipal.com.br, amm-mt (MT), appm (PI), ms (MS),
