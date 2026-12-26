@@ -47,7 +47,10 @@ function paraIso(dataBr) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
-async function fetchApi(caminho, tentativas = 3) {
+const NAO_ENCONTRADO = Symbol("nao-encontrado");
+
+// `avisar404`: devolve NAO_ENCONTRADO em vez de null quando o Portal responde 404 (id que sumiu), pra quem precisa distinguir de falha de rede.
+async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
   const url = `${BASE_URL}${caminho}`;
   for (let i = 0; i < tentativas; i++) {
     try {
@@ -63,6 +66,7 @@ async function fetchApi(caminho, tentativas = 3) {
         continue;
       }
       if (!resp.ok) {
+        if (avisar404 && resp.status === 404) return NAO_ENCONTRADO;
         if (resp.status === 401) console.error("ERRO 401: token invalido (TRANSPARENCIA_TOKEN).");
         return null;
       }
@@ -99,10 +103,10 @@ async function completarNumeros(registros, pausaMs = 700) {
       break;
     }
     if (pausaMs) await new Promise((res) => setTimeout(res, pausaMs));
-    const item = await fetchApi(`/convenios/id?id=${encodeURIComponent(r.id)}`);
+    const item = await fetchApi(`/convenios/id?id=${encodeURIComponent(r.id)}`, 3, true);
     if (!item) { falhasSeguidas += 1; continue; }
     falhasSeguidas = 0;
-    const numero = item.dimConvenio && item.dimConvenio.numero;
+    const numero = item !== NAO_ENCONTRADO && item.dimConvenio && item.dimConvenio.numero;
     if (!numero) { r.numeroTentado = true; continue; }
     r.numero = String(numero);
     completados += 1;
