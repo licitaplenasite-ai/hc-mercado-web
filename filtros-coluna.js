@@ -33,6 +33,8 @@
     return el.value !== el.defaultValue;
   }
   function limpar(el) {
+    // Só avisa quem mudou: o change no estado intocado remontava as ~5.500 opções de município à toa.
+    if (!preenchido(el)) return;
     if (el.type === "checkbox" || el.type === "radio") el.checked = el.defaultChecked;
     else if (el.tagName === "SELECT") {
       var ini = iniciais(el);
