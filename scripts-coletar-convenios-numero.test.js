@@ -57,3 +57,36 @@ test("id que sumiu do Portal (404) vira tentado e não trava a fila", async () =
   assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
   assert.equal(chamadas.length, 4);
 });
+
+// Regressão 26/12: de 30/09 a 26/12 o robô terminou verde com "0 pagina(s)". Agora isso derruba o job.
+const { deveFalhar, diasUteis, paraIso } = require("./scripts/coletar_convenios");
+
+test("falha alto quando a janela tem dia útil e nenhuma página veio", () => {
+  assert.match(deveFalhar({ paginas: 0, diasUteisJanela: 32, respostasOk: 45, respostasFalha: 0 }), /0 pagina/);
+  assert.match(deveFalhar({ paginas: 3, diasUteisJanela: 32, respostasOk: 0, respostasFalha: 3 }), /erro/);
+  assert.equal(deveFalhar({ paginas: 0, diasUteisJanela: 1, respostasOk: 2, respostasFalha: 0 }), null);
+  assert.equal(deveFalhar({ paginas: 12, diasUteisJanela: 32, respostasOk: 40, respostasFalha: 2 }), null);
+});
+
+test("conta só segunda a sexta e lê data BR ou ISO", () => {
+  assert.equal(diasUteis(new Date(2026, 11, 19), new Date(2026, 11, 26)), 5); // sáb 19 a sáb 26
+  assert.equal(diasUteis(new Date(2026, 11, 26), new Date(2026, 11, 27)), 0);
+  assert.equal(paraIso("11/12/2026"), "2026-12-11");
+  assert.equal(paraIso("2026-12-11"), "2026-12-11");
+  assert.equal(paraIso("lixo"), null);
+});
+
+test("loga o status HTTP sem vazar o token", async () => {
+  process.env.TRANSPARENCIA_TOKEN = "segredo-teste";
+  const erros = [];
+  const original = console.error;
+  console.error = (m) => erros.push(String(m));
+  global.fetch = async () => ({ ok: false, status: 403, text: async () => "" });
+  try {
+    await completarNumeros([{ id: 9 }], 0);
+  } finally {
+    console.error = original;
+  }
+  assert.ok(erros.some((m) => m.includes("HTTP 403")));
+  assert.ok(erros.every((m) => !m.includes("segredo-teste")));
+});

@@ -18,14 +18,16 @@
 // Variaveis opcionais:
 //   RETENCAO_DIAS=730        -> quanto historico manter acumulado (padrao 24 meses)
 //   LIMITE_MINUTOS=13        -> orcamento de tempo total do robo (padrao 13 min)
-//   DIAS_HISTORICO_INICIAL=60 -> na 1a execucao, quantos dias varrer (padrao 60)
+//   DIAS_JANELA=45           -> quantos dias para tras varrer em TODA execucao (padrao 45)
 
 const TOKEN = process.env.TRANSPARENCIA_TOKEN;
 const RETENCAO_DIAS = parseInt(process.env.RETENCAO_DIAS || "730", 10);
 const LIMITE_MINUTOS = parseFloat(process.env.LIMITE_MINUTOS || "13");
 const LIMITE_MS = LIMITE_MINUTOS * 60 * 1000;
-const DIAS_HISTORICO_INICIAL = parseInt(process.env.DIAS_HISTORICO_INICIAL || "60", 10);
-const FOLGA_DIAS = 3;
+// A base de convenios do Portal chega com semanas de atraso (em 26/12/2026 o download mais novo era de 11/12).
+// A janela antiga (ultima dataFinal - 3 dias) so olhava dias ainda vazios e deu 0 de 30/09 a 26/12 sem erro.
+const DIAS_JANELA = parseInt(process.env.DIAS_JANELA || "45", 10);
+const PAUSA_MS = 700; // ~85 req/min, abaixo do limite de ~90/min do Portal (token compartilhado)
 const BASE_URL = "https://api.portaldatransparencia.gov.br/api-de-dados";
 
 const inicioExecucao = Date.now();
@@ -42,12 +44,28 @@ function fmtDataBR(d) {
 
 function paraIso(dataBr) {
   if (!dataBr) return null;
+  const iso = String(dataBr).match(/^(\d{4}-\d{2}-\d{2})/);
+  if (iso) return iso[1];
   const m = String(dataBr).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!m) return null;
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
+function diasUteis(inicio, fim) {
+  let n = 0;
+  for (const d = new Date(inicio); d <= fim; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 !== 0) n += 1;
+  return n;
+}
+
+// Zero calado nunca mais: nenhuma pagina numa janela com mais de 1 dia util, ou nenhuma resposta ok, deixa o job vermelho.
+function deveFalhar({ paginas, diasUteisJanela, respostasOk, respostasFalha }) {
+  if (respostasOk === 0 && respostasFalha > 0) return "todas as respostas da API vieram com erro";
+  if (paginas === 0 && diasUteisJanela > 1) return `0 pagina(s) lida(s) em ${diasUteisJanela} dia(s) util(eis)`;
+  return null;
+}
+
 const NAO_ENCONTRADO = Symbol("nao-encontrado");
+const respostas = { ok: 0, falha: 0 };
 
 // `avisar404`: devolve NAO_ENCONTRADO em vez de null quando o Portal responde 404 (id que sumiu), pra quem precisa distinguir de falha de rede.
 async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
@@ -62,22 +80,33 @@ async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
       });
       clearTimeout(t);
       if (resp.status === 429) {
+        console.warn(`[convenios] HTTP 429 (limite) em ${caminho}, tentativa ${i + 1}/${tentativas}.`);
         await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
         continue;
       }
       if (!resp.ok) {
-        if (avisar404 && resp.status === 404) return NAO_ENCONTRADO;
-        if (resp.status === 401) console.error("ERRO 401: token invalido (TRANSPARENCIA_TOKEN).");
+        if (avisar404 && resp.status === 404) { respostas.ok += 1; return NAO_ENCONTRADO; }
+        respostas.falha += 1;
+        // Loga so status e caminho: o token vai no cabecalho e nunca aparece aqui.
+        console.error(`[convenios] HTTP ${resp.status} em ${caminho}` + (resp.status === 401 ? " (token TRANSPARENCIA_TOKEN invalido)." : "."));
         return null;
       }
       const texto = await resp.text();
-      if (!texto) return null;
-      return JSON.parse(texto);
+      if (!texto) { respostas.falha += 1; console.error(`[convenios] HTTP ${resp.status} sem corpo em ${caminho}.`); return null; }
+      const json = JSON.parse(texto);
+      respostas.ok += 1;
+      return json;
     } catch (e) {
-      if (i === tentativas - 1) return null;
+      if (i === tentativas - 1) {
+        respostas.falha += 1;
+        console.error(`[convenios] Falha em ${caminho}: ${e.name} ${e.message}`.slice(0, 300));
+        return null;
+      }
       await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
     }
   }
+  respostas.falha += 1;
+  console.error(`[convenios] Desisti de ${caminho} apos ${tentativas} tentativas com 429.`);
   return null;
 }
 
@@ -88,7 +117,7 @@ function chaveConvenio(r) {
 }
 
 // Registro gravado antes de 23/11 nao tem `numero` (o link direto do Portal e /convenios/<numero>) e a
-// coleta incremental so revisita os ultimos FOLGA_DIAS: sem isso o link desses caia na tela de pesquisa.
+// coleta so revisita os ultimos DIAS_JANELA: sem isso o link desses caia na tela de pesquisa.
 // Completa pelo id (/convenios/id), aos poucos, dentro do orcamento de tempo; o que faltar fica pra proxima rodada.
 // Pausa entre chamadas: o Portal limita ~90 req/min de dia (700 ms ≈ 85/min) e o token é o mesmo do pagômetro.
 // So `null` (rede/429/erro HTTP) conta falha; resposta sem número marca `numeroTentado` pra fila não travar nele.
@@ -121,15 +150,7 @@ async function coletarConvenios() {
   const existentes = await buscarBlob("dados_robo", "convenios");
   const hoje = new Date();
 
-  let inicio;
-  const primeiraExecucao = !existentes || !Array.isArray(existentes.registros);
-  if (!primeiraExecucao && existentes.dataFinal) {
-    const [dd, mm, yyyy] = existentes.dataFinal.split("/");
-    const dataFinalAnterior = new Date(`${yyyy}-${mm}-${dd}`);
-    inicio = new Date(dataFinalAnterior.getTime() - FOLGA_DIAS * 24 * 60 * 60 * 1000);
-  } else {
-    inicio = new Date(hoje.getTime() - DIAS_HISTORICO_INICIAL * 24 * 60 * 60 * 1000);
-  }
+  const inicio = new Date(hoje.getTime() - DIAS_JANELA * 24 * 60 * 60 * 1000);
   const dataInicial = fmtDataBR(inicio);
   const dataFinal = fmtDataBR(hoje);
 
@@ -148,9 +169,14 @@ async function coletarConvenios() {
     let pagina = 1;
     while (true) {
       if (tempoRestanteMs() < 15000) { parcial = true; break diaLoop; }
+      await new Promise((res) => setTimeout(res, PAUSA_MS));
       const dados = await fetchApi(`/convenios?dataInicial=${diaBr}&dataFinal=${diaBr}&pagina=${pagina}`);
       if (dados === null) { parcial = true; break diaLoop; }
-      if (!Array.isArray(dados) || dados.length === 0) break;
+      if (!Array.isArray(dados)) {
+        console.error(`[convenios] Resposta fora do formato (nao e lista) em ${diaBr} pagina ${pagina}: ${JSON.stringify(dados).slice(0, 200)}`);
+        break;
+      }
+      if (dados.length === 0) break;
       paginasVarridas += 1;
 
       for (const item of dados) {
@@ -211,7 +237,8 @@ async function coletarConvenios() {
     `Total acumulado apos fundir/podar (retencao ${RETENCAO_DIAS}d): ${registros.length} registros.`
   );
 
-  return {
+  const motivoFalha = deveFalhar({ paginas: paginasVarridas, diasUteisJanela: diasUteis(inicio, hoje), respostasOk: respostas.ok, respostasFalha: respostas.falha });
+  return { motivoFalha, blob: {
     atualizadoEm: new Date().toISOString(),
     dataInicial,
     dataFinal,
@@ -219,7 +246,7 @@ async function coletarConvenios() {
     parcial,
     totalRegistros: registros.length,
     registros,
-  };
+  } };
 }
 
 async function main() {
@@ -230,9 +257,14 @@ async function main() {
 
   console.log(`Iniciando coleta de convenios/repasses. Retencao: ${RETENCAO_DIAS} dias. Orcamento: ${LIMITE_MINUTOS} min.`);
 
-  const resultado = await coletarConvenios();
-  await salvarBlob("dados_robo", "convenios", resultado);
+  const { blob, motivoFalha } = await coletarConvenios();
+  // Grava mesmo com falha: o blob ja vem fundido com os registros anteriores, nada se perde.
+  await salvarBlob("dados_robo", "convenios", blob);
   console.log("Gravado no Supabase (dados_robo / convenios).");
+  if (motivoFalha) {
+    console.error(`ERRO: coleta de convenios sem dado novo - ${motivoFalha}. Respostas ok=${respostas.ok}, com erro=${respostas.falha}.`);
+    process.exit(1);
+  }
   console.log("Coleta finalizada com sucesso.");
 }
 
@@ -243,4 +275,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { completarNumeros };
+module.exports = { completarNumeros, deveFalhar, diasUteis, paraIso };
