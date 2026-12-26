@@ -254,3 +254,73 @@
 .link-ficha-orgao:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .link-ficha-fim { white-space: nowrap; }
 .link-ficha-orgao .icone-ph { width: 0.85em; height: 0.85em; margin-left: 0.25em; vertical-align: -0.05em; }
+
+/* 26/12 (dono: "o nosso layout está muito apagado"; referência: como o ConLicitação destaca). Mesmo desenho, mais
+   contraste: o que está marcado/ativo ganha o ciano da marca (texto marinho, 9:1), ação principal do cartão vem cheia,
+   as outras com contorno colorido, links de ação coloridos e cabeçalho do cartão marinho com número em pílula.
+   Situação continua com texto + cor: vencendo = vermelho, aberto = ciano, encerrado/lido = cinza. Sem âmbar novo. */
+@media screen {
+  /* ---- Marcado/ativo: ciano cheio nos dois temas ---- */
+  .btn-subaba.ativo, .btn-filtro-rapido.ativo, .btn-subaba.ativo:hover, .btn-filtro-rapido.ativo:hover,
+  .fases-filtro button[aria-pressed="true"], .abas-obra a[aria-current="page"], .abas-obra a[aria-current="page"]:hover,
+  .abas .btn[role="tab"][aria-selected="true"], .abas .btn[role="tab"][aria-selected="true"]:hover,
+  [data-theme="dark"] :is(.btn-subaba.ativo, .btn-filtro-rapido.ativo, .fases-filtro button[aria-pressed="true"], .abas-obra a[aria-current="page"], .abas .btn[role="tab"][aria-selected="true"]) {
+    background: var(--destaque); border-color: var(--marca-escuro); color: var(--destaque-texto); font-weight: 700;
+    box-shadow: 0 6px 16px -8px rgba(var(--destaque-rgb), 0.75);
+  }
+  [data-theme="dark"] :is(.btn-subaba.ativo, .btn-filtro-rapido.ativo, .fases-filtro button[aria-pressed="true"], .abas-obra a[aria-current="page"], .abas .btn[role="tab"][aria-selected="true"]) { border-color: var(--destaque); }
+  /* Abas sublinhadas (Prospecção, processo): fio grosso royal no claro, ciano no escuro, e leve fundo. */
+  .proc-abas [role="tab"][aria-selected="true"], .aba.ativa {
+    border-bottom: 3px solid var(--marca-medio); background: linear-gradient(0deg, rgba(var(--medio-rgb), 0.08), transparent 70%); color: var(--marca-titulo); font-weight: 700;
+  }
+  [data-theme="dark"] :is(.proc-abas [role="tab"][aria-selected="true"], .aba.ativa) {
+    border-bottom-color: var(--destaque); background: linear-gradient(0deg, rgba(var(--destaque-rgb), 0.14), transparent 70%); color: #ffffff;
+  }
+  /* Menu da tela aberta sozinha: igual ao menu da casca (app.html), item ativo ciano cheio. */
+  #menu-principal :is(button.ativo, a.ativo) { background: var(--destaque); color: var(--destaque-texto); box-shadow: none; }
+  #menu-principal :is(button.ativo, a.ativo) .nav-ico { color: var(--destaque-texto); }
+  #menu-principal :is(button.ativo, a.ativo):focus-visible { outline-color: #ffffff; }
+
+  /* ---- Botões do cartão: 1º (Resumir edital) cheio royal; os outros contorno royal/ciano ---- */
+  .btn-ia-edital { border-color: rgba(var(--medio-rgb), 0.55); color: var(--marca-texto); background: var(--surface-default); font-weight: 600; }
+  [data-theme="dark"] .btn-ia-edital { border-color: rgba(var(--destaque-rgb), 0.5); color: var(--destaque-sobre-escuro); background: transparent; }
+  .boletim-acoes-principais > .btn-ia-edital:first-child:not(:disabled) {
+    background: var(--marca-medio); border-color: var(--marca-medio); color: #ffffff; box-shadow: 0 6px 14px -8px rgba(var(--medio-rgb), 0.8);
+  }
+  .boletim-acoes-principais > .btn-ia-edital:first-child:hover:not(:disabled) { background: var(--action-strong-hover); border-color: var(--action-strong-hover); color: #ffffff; }
+  [data-theme="dark"] .boletim-acoes-principais > .btn-ia-edital:first-child:not(:disabled) { background: var(--destaque); border-color: var(--destaque); color: var(--destaque-texto); }
+  [data-theme="dark"] .boletim-acoes-principais > .btn-ia-edital:first-child:hover:not(:disabled) { background: var(--destaque-forte); border-color: var(--destaque-forte); color: var(--destaque-texto); }
+
+  /* ---- Links de ação coloridos e firmes (no escuro, o lilás claro sumia: vira ciano) ---- */
+  .portal-link, .link-pncp, .boletim-detalhes > summary { color: var(--marca-texto); font-weight: 700; text-underline-offset: 3px; }
+  .portal-link:hover, .link-pncp:hover, .boletim-detalhes > summary:hover { text-decoration: underline; }
+  [data-theme="dark"] :is(.portal-link, .link-pncp, .boletim-detalhes > summary, .link-ficha-orgao, .tabela a, :where(#area, #hoje, main) a:not([class])) { color: var(--destaque-sobre-escuro); }
+
+  /* ---- Selos de prazo: vencendo vermelho, aberto ciano, encerrado cinza (sempre com o texto) ---- */
+  .boletim-prazo { font-weight: 700; }
+  .boletim-prazo.prazo-perto { background: var(--error-strong); border-color: var(--error-strong); color: var(--error-on); }
+  .boletim-prazo.prazo-ok { background: rgba(var(--destaque-rgb), 0.16); border-color: rgba(var(--destaque-rgb), 0.7); color: var(--marca-titulo); }
+  [data-theme="dark"] .boletim-prazo.prazo-ok { background: rgba(var(--destaque-rgb), 0.14); color: var(--destaque-sobre-escuro); }
+  /* No cabeçalho marinho o ciano é o texto; no cabeçalho cinza do lido volta o marinho. */
+  .boletim-topo .boletim-prazo.prazo-ok { color: var(--destaque-sobre-escuro); }
+  .boletim-card.lido .boletim-topo .boletim-prazo.prazo-ok { color: var(--marca-titulo); }
+  .boletim-prazo.prazo-vencido, .boletim-prazo.prazo-sem { background: var(--surface-sunken); border-color: var(--border-default); color: var(--text-secondary); }
+  .dias.urgente { color: var(--error-text); font-weight: 700; }
+
+  /* ---- Cartão: faixa royal/ciano à esquerda, cabeçalho marinho, número em pílula ciano ---- */
+  .boletim-card { border-left: 4px solid var(--marca-medio); }
+  [data-theme="dark"] .boletim-card { border-left-color: var(--destaque); }
+  .boletim-card.lido { border-left-color: var(--border-default); }
+  .boletim-topo, [data-theme="dark"] .boletim-topo { background: var(--marca-escuro); border-bottom: 1px solid rgba(var(--destaque-rgb), 0.35); }
+  .boletim-card.lido .boletim-topo { background: var(--surface-sunken); border-bottom-color: var(--border-default); }
+  .boletim-numero {
+    min-width: 28px; width: auto; height: 24px; padding: 0 8px; border: 0; border-radius: 999px;
+    background: var(--destaque); color: var(--destaque-texto); font-weight: 800;
+  }
+  .boletim-card.lido .boletim-numero { background: var(--border-strong); color: #ffffff; border: 0; }
+  .boletim-topo .boletim-acao-icone { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.35); color: #ffffff; }
+  .boletim-topo .boletim-acao-icone:hover { background: rgba(255, 255, 255, 0.18); border-color: #ffffff; color: #ffffff; }
+  .boletim-card.lido .boletim-topo .boletim-acao-icone { background: var(--surface-default); border-color: var(--border-strong); color: var(--text-primary); }
+  .boletim-topo .boletim-acao-icone.favorito-ativo, .boletim-topo .boletim-acao-icone.lido-ativo { background: var(--destaque); border-color: var(--destaque); color: var(--destaque-texto); }
+  .boletim-topo .boletim-acao-icone:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+}
