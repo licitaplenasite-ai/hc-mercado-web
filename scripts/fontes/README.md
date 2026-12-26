@@ -181,3 +181,18 @@ associações mudaram de plataforma. Candidatas para as UFs que faltam, ainda se
 `amm.diariomunicipal.org` (MT; robots.txt só lista robôs de busca e de IA), `diariooficialms.com.br/assomasul` (MS;
 robots.txt libera tudo), `diarioficialdosmunicipios.org` (PI), `famem.org.br` (MA). Sem associação com diário
 único achada: AC, AP, BA, DF, ES, SE, TO (o Querido Diário cobre parte delas).
+
+## Tribunais de Contas avaliados e não ligados — PR, RS, SP, PE, MT, MS, PB (26/12/2026)
+
+Testado do Brasil com o User-Agent do robô, um pedido por vez. Nenhum dos sete tem hoje uma lista aberta de editais
+**em aberto** que caiba no robô de portais sem burlar nada; por isso nenhum adaptador foi ligado.
+
+| TC | O que existe (testado) | Por que não ligou |
+|---|---|---|
+| TCE-PR | Dados abertos do Mural de Licitações: `servicos.tce.pr.gov.br/servicos/arquivos/dadosabertos/MuralDeLicitacoes/2026_mural_de_licitacoes_base_de_dados.csv` (CSV `;`, UTF-8, atualizado todo dia, com CNPJ do órgão e data de abertura). `pncp.tce.pr.gov.br/ConsultaPublicaEditais/List` é só a compra do próprio TCE-PR (já no PNCP); a consulta municipal `ConsultarProcessoCompraWeb.aspx` deu 503. | CSV de 19 MB baixado a ~120 KB/s (2,5 min; não cabe no tempo de 25 s por pedido nem no teto de 3 min por fonte) para 14 processos com abertura de hoje em diante entre 32.985 linhas, 11 deles credenciamentos por inexigibilidade. Desde a Lei 14.133 os municípios publicam no PNCP e o Mural esvaziou. Sem ordem por data de registro, `Range` no fim do arquivo não resolve. |
+| TCE-RS (LicitaCon) | `dados.tce.rs.gov.br/dados/licitacon/licitacao/ano/2026.csv.zip` (atualizado todo dia; robots.txt pede `Crawl-Delay: 10` e proíbe `/api/`). O LicitaCon Cidadão fica em `portal.tce.rs.gov.br/aplicprod/`, que o robots.txt proíbe. | O ZIP tem 305 MB; só o `licitacao.csv` dentro dele são 26,6 MB comprimidos (lidos por `Range` a partir do diretório central do ZIP), e o download não terminou em 5 min. Os conjuntos por órgão são ~1.340 (um pedido a cada 10 s). |
+| TCE-SP | `transparencia.tce.sp.gov.br/apis`: só despesas, receitas e municípios (exercícios até 2019). | Sem licitações nos dados abertos; o Audesp é sistema do jurisdicionado. |
+| TCE-PE | API de dados abertos documentada (`sistemas.tce.pe.gov.br/DadosAbertos/<metodo>!json` e `sistemas.tcepe.tc.br`). | Todas as URLs, inclusive os exemplos da própria documentação (`UnidadesJurisdicionadas!xml?NATUREZA=prefeitura`, `Exemplo!listar`), devolvem 404 do Brasil. Tome Conta é painel (Qlik/Looker), sem lista. O LICON é envio de dados do jurisdicionado, sendo trocado pelo RemessaTCEPE. Reavaliar se a API voltar. |
+| TCE-MT | Radar de Controle Público (`radarlicitacao.tce.mt.gov.br`, `radarobraslicitacoes.tce.mt.gov.br`). | As páginas respondem com o desafio JavaScript anti-robô do F5 (`APM_DO_NOT_TOUCH`): não contornar. Sem portal de dados abertos (`www.tce.mt.gov.br/dados-abertos` 404). |
+| TCE-MS | `compras.tce.ms.gov.br` (compras do próprio tribunal), `transparencia.tce.ms.gov.br` (do tribunal) e `portaljurisdicionado.tce.ms.gov.br` (login). | Sem consulta pública de licitações dos municípios. |
+| TCE-PB | Dados abertos: `download.tce.pb.gov.br/dados-abertos/dados-consolidados/licitacoes/licitacoes-2026.zip` (3,9 MB, atualizado todo dia). | Só licitações **homologadas** com a proposta vencedora (40.414 linhas, todas com `data_homologacao`): é resultado, não edital aberto. Serve para histórico/preço vencedor, não para o boletim. |
