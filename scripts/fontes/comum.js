@@ -13,6 +13,8 @@ const LIMITE_PDF_BYTES = 15 * 1024 * 1024;
 // 403/302 dos nós dos EUA e da Europa). O runner do GitHub Actions fica nos EUA; ver "Rodar do Brasil" no README.
 const FORA_DO_BRASIL = "bloqueado fora do Brasil (o portal recusa IP estrangeiro; rodar o robô de servidor no Brasil, ver scripts/fontes/README.md)";
 
+const { erroDeRede } = require("../tolerancia_fontes");
+
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // 429 (limite do site): Retry-After em segundos, teto de 2 min; sem o cabeçalho, 30 s por tentativa (visto na FAMEP, 30/11).
 const esperaDo429 = (retryAfter, tentativa) => (/^\d+$/.test(String(retryAfter ?? "").trim()) ? Math.min(Number(retryAfter) * 1000, 120000) : 30000 * (tentativa + 1));
@@ -48,7 +50,9 @@ function criarCliente({ intervaloMs = 1000, fetchImpl = fetch, tempoLimiteMs = 2
         if (resp.status === 429) espera = esperaDo429(resp.headers.get("retry-after"), i);
         if ((resp.status < 500 && resp.status !== 429) || i === tentativas - 1) throw new Error(`HTTP ${resp.status} em ${url}`);
       } catch (e) {
-        if (/^HTTP \d+ em /.test(e.message) || i === tentativas - 1) throw e;
+        if (/^HTTP \d+ em /.test(e.message)) throw e;
+        // Última tentativa: erro com a causa (ETIMEDOUT, ECONNRESET...) e a URL; antes o log dizia só "fetch failed".
+        if (i === tentativas - 1) throw erroDeRede(e, url);
         console.log(`[fontes] Falha em ${url} (${e.name === "TimeoutError" ? "tempo esgotado" : e.message}); nova tentativa.`);
       }
       await esperar(espera);

@@ -39,6 +39,8 @@ const MAX_PAGINAS_DIA = 60;
 const MAX_NOVOS = 60;
 // Ontem e hoje: as rodadas são a cada ~6 h, então cada publicação passa por 4 rodadas antes de sair da janela.
 const JANELA_DIAS = 1;
+// Ontem e hoje vazios (feriado emendado com fim de semana): até 5 dias para trás, o feriadão mais longo do ano.
+const JANELA_DIAS_SEM_EXPEDIENTE = 5;
 const DIAS_CRUZAR_PNCP = 10;
 const DIAS_MEMORIA_RECUSADO = 7;
 // Aceito sem prazo nem publicação: sai N dias depois de visto (mesma janela do coletor para item sem prazo).
@@ -177,20 +179,24 @@ function podar(triagem, hoje) {
 }
 
 // Cartões publicados ontem e hoje, um dia por vez e todas as páginas (o mesmo processo em duas páginas fica uma vez).
+async function lerCartoesDoDia(pedir, dia, cartoes, tempoRestanteMs) {
+  for (let pagina = 1; pagina <= MAX_PAGINAS_DIA && tempoRestanteMs() > 20000; pagina++) {
+    const lidos = lerListagem(await pedir(URL_LISTA(dia, pagina)));
+    // Depois da 1ª página, página sem cartões (e sem o contador) é só o fim do dia (12 exatos na anterior).
+    if (!lidos && pagina > 1) break;
+    if (!lidos) throw new Error("Portal de Compras Públicas: listagem sem cartões nem contador (a estrutura mudou?)");
+    for (const c of lidos) cartoes.set(c.id, c);
+    if (lidos.length < 12) break;
+    if (pagina === MAX_PAGINAS_DIA) console.log(`[pcp] ${MAX_PAGINAS_DIA} páginas em ${dia}: a paginação não terminou (a estrutura mudou?).`);
+  }
+}
+
 async function lerCartoes(pedir, hoje, tempoRestanteMs) {
   const cartoes = new Map();
-  for (let d = JANELA_DIAS; d >= 0; d--) {
-    const dia = somarDias(hoje, -d);
-    for (let pagina = 1; pagina <= MAX_PAGINAS_DIA && tempoRestanteMs() > 20000; pagina++) {
-      const lidos = lerListagem(await pedir(URL_LISTA(dia, pagina)));
-      // Depois da 1ª página, página sem cartões (e sem o contador) é só o fim do dia (12 exatos na anterior).
-      if (!lidos && pagina > 1) break;
-      if (!lidos) throw new Error("Portal de Compras Públicas: listagem sem cartões nem contador (a estrutura mudou?)");
-      for (const c of lidos) cartoes.set(c.id, c);
-      if (lidos.length < 12) break;
-      if (pagina === MAX_PAGINAS_DIA) console.log(`[pcp] ${MAX_PAGINAS_DIA} páginas em ${dia}: a paginação não terminou (a estrutura mudou?).`);
-    }
-  }
+  for (let d = JANELA_DIAS; d >= 0; d--) await lerCartoesDoDia(pedir, somarDias(hoje, -d), cartoes, tempoRestanteMs);
+  // Fim de semana e feriado (25/12/2026: "0 registros" em 25 e 26) zeram ontem e hoje: volta dia a dia até achar
+  // publicação. Sem isso, o que saiu no último dia útil nunca era lido e a fonte contava falha a cada rodada vazia.
+  for (let d = JANELA_DIAS + 1; !cartoes.size && d <= JANELA_DIAS_SEM_EXPEDIENTE; d++) await lerCartoesDoDia(pedir, somarDias(hoje, -d), cartoes, tempoRestanteMs);
   return cartoes;
 }
 

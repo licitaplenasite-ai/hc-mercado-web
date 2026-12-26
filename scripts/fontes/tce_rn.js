@@ -4,6 +4,7 @@
 // De onde vêm os dados (conferido em 26/12/2026):
 //   siaiconsultas.tce.rn.gov.br não tem robots.txt (devolve a página do app) nem pede login/captcha nesta rota.
 //   Responde de fora do Brasil (check-host.net, EUA/Alemanha: 200).
+//   Mas o runner do GitHub Actions não conecta (26/12/2026, 2 rodadas; ver erroTodasAsListas e o README).
 //   1. GET .../api/v1/Anexo38Edital?IdTipoProcedimentoLicitatorio=1&IdModalidadeLicitacaoPublica=<m>
 //      Lista TODOS os editais da modalidade desde 2016 (sem paginação nem filtro de data): jurisdicionado, objeto,
 //      número/ano, valor orçado, dataPublicacao, idEditalInserido. Sem modalidade, a lista inteira passa de 40 s e
@@ -187,12 +188,34 @@ function juntarMemoria(antiga, nova, hojeIso) {
   return { ...Object.fromEntries(naJanela), ...nova };
 }
 
+// Nenhuma lista respondeu. Rede sem resposta HTTP é o que o runner do GitHub recebeu em 26/12/2026 (conexão esgotada
+// em ~10 s, 2 rodadas seguidas) enquanto um IP no Brasil lia as 6 listas normalmente: o motivo vai escrito no erro
+// para a rodada ficar vermelha com a causa. Não contornamos bloqueio de IP (sem proxy); só com runner no Brasil.
+function erroTodasAsListas(falhas) {
+  const causa = falhas[0].message;
+  if (!falhas.every((e) => e.rede)) return new Error(`TCE-RN: nenhuma lista de editais respondeu (${causa})`);
+  return new Error(`TCE-RN: o servidor do tribunal não respondeu ao robô (${causa}). De IP no Brasil responde normal: provável bloqueio de IP de datacenter fora do Brasil; não contornamos, só com runner no Brasil (scripts/fontes/README.md)`);
+}
+
 async function listar({ cliente, hojeIso = agoraBrasilia().slice(0, 10), linhasPncp, clienteLista = clientePadrao(), tempoRestanteMs = () => Infinity, memoria, pausaMs = PAUSA_MS }) {
   const porId = new Map();
+  const falhas = [];
+  let tentadas = 0;
   for (const [id, nome] of Object.entries(MODALIDADES)) {
     if (tempoRestanteMs() < 30000) break;
-    for (const item of filtrarLista(await clienteLista.json(URL_LISTA(id)), nome, hojeIso)) porId.set(item.idExterno, item);
+    tentadas += 1;
+    let lista;
+    try {
+      lista = await clienteLista.json(URL_LISTA(id));
+    } catch (e) {
+      // A modalidade que falhar volta na próxima rodada; o que ela já tinha gravado fica (não entra em "todos").
+      console.log(`[tce_rn] Lista de ${nome} falhou (${e.message}); segue com as outras.`);
+      falhas.push(e);
+      continue;
+    }
+    for (const item of filtrarLista(lista, nome, hojeIso)) porId.set(item.idExterno, item);
   }
+  if (tentadas && falhas.length === tentadas) throw erroTodasAsListas(falhas);
   const itens = marcarDuplicadosPncp([...porId.values()], linhasPncp === undefined ? await linhasPncpDaUf("RN") : linhasPncp);
   const lida = memoria === undefined ? await lerMemoria() : memoria;
   const r = await completarComDetalhes(itens, { cliente, memoria: lida || {}, tempoRestanteMs, pausaMs, hojeIso });

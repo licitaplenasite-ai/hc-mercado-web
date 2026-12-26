@@ -151,3 +151,17 @@ test("PCP: página 2 vazia (12 exatos na 1ª) é fim do dia; página 1 sem cart�
   assert.equal(cartoes.size, 12);
   await assert.rejects(pcp.lerCartoes(async () => "<html>nada</html>", "2026-12-26", () => Infinity), /estrutura mudou/);
 });
+
+test("PCP: ontem e hoje sem publicação (feriado e fim de semana) volta dia a dia até o último dia com cartões", async () => {
+  const pedidos = [];
+  const pedir = async (url) => {
+    pedidos.push(/dataInicial=([\d-]+)/.exec(url)[1]);
+    return url.includes("dataInicial=2026-12-24") ? cartao("700") : "<p>0<!-- --> registros</p>";
+  };
+  const cartoes = await pcp.lerCartoes(pedir, "2026-12-26", () => Infinity);
+  assert.deepEqual([...cartoes.keys()], ["700"]);
+  assert.deepEqual(pedidos, ["2026-12-25", "2026-12-26", "2026-12-24"], "para no primeiro dia com publicação");
+  const nenhum = [];
+  await pcp.lerCartoes(async (url) => { nenhum.push(url); return "<p>0<!-- --> registros</p>"; }, "2026-12-26", () => Infinity);
+  assert.equal(nenhum.length, 6, "no máximo 5 dias para trás");
+});
