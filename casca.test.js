@@ -104,3 +104,14 @@ test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e ca
   assert.ok(casca.includes('<a href="hc.html" target="_blank" rel="noopener" data-hc-site title="Consultoria">'), 'Consultoria');
   assert.match(fs.readFileSync('app.html', 'utf8'), /<script src="voltar-fecha-modal\.js"><\/script>/);
 });
+
+// 26/12 (dono: "clicou no menu, abriu"): telas mais usadas pré-carregadas uma por vez, sem estourar o limite de vivas.
+test('pré-carga: próxima tela fora das vivas, só 2 no celular, e para antes de encher o limite', () => {
+  const vivas = (...t) => new Map(t.map((x) => [x, {}]));
+  assert.equal(C.proximaPreCarga(vivas('painel'), false), 'sistema');
+  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), false), 'propostas');
+  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), true), null);
+  assert.equal(C.proximaPreCarga(vivas(...C.PRE_CARREGAR), false), null);
+  assert.equal(C.proximaPreCarga(vivas('a', 'b', 'c', 'd', 'e', 'f', 'g'), false), null);
+  assert.ok(C.PRE_CARREGAR.every((t) => C.TELAS.has(t)));
+});

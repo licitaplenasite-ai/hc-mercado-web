@@ -28,6 +28,10 @@
   const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos' };
   const SECAO_DE = { calendario: 'boletim', 'licitacao-anterior': 'diagnostico' };
   const ESPERA_MAX_MS = 10000;
+  // Pré-carga (26/12, dono: "clicou no menu, abriu; sem lag"): medido com CPU 4x mais lenta, o 1º clique em Hoje levava
+  // ~1,3 s e o painel ~2,2 s (baixar e montar a página, trava, consultas). Depois que a 1ª tela aparece, estas abrem uma
+  // por vez, escondidas, quando o navegador está ocioso; o 1º clique só mostra. No celular só as duas primeiras (memória).
+  const PRE_CARREGAR = ['sistema', 'painel', 'propostas', 'prospeccao', 'processos'];
 
   // "/painel.html" e "/painel" -> "painel"; "/" -> "index"; caminho com pasta -> "" (não é tela).
   function telaDe(caminho) {
@@ -81,11 +85,17 @@
     return 'painel#' + (SECAO_DE[s] || s || 'dashboard');
   }
 
-  const puras = { TELAS, MAX_VIVAS, telaDe, rotaDe, urlDaRota, saidaDe, destinoDe, maisAntiga, itemDoMenu };
+  // Próxima tela a pré-carregar (ou null): fora as vivas, sem passar do limite de telas vivas.
+  function proximaPreCarga(vivas, celular) {
+    if (vivas.size >= MAX_VIVAS - 1) return null; // sobra 1 lugar: o clique numa tela nova nunca descarta outra viva por causa da pré-carga
+    return (celular ? PRE_CARREGAR.slice(0, 2) : PRE_CARREGAR).find((t) => !vivas.has(t)) || null;
+  }
+
+  const puras = { TELAS, MAX_VIVAS, PRE_CARREGAR, proximaPreCarga, telaDe, rotaDe, urlDaRota, saidaDe, destinoDe, maisAntiga, itemDoMenu };
   if (typeof module !== 'undefined' && module.exports) { module.exports = puras; return; }
 
   const doc = document, origem = location.origin;
-  const vivas = new Map(); // tela -> { tela, frame, usadaEm, pronta, esperando, vistaEm, carregadaEm, empresaMudou }
+  const vivas = new Map(); // tela -> { tela, frame, usadaEm, pronta, esperando, vistaEm, carregadaEm, empresaMudou, vista }
   let ativa = null, pedida = null, mudanca = null;
   const $ = (id) => doc.getElementById(id);
   const donaDe = (win) => { for (const t of vivas.values()) if (t.frame.contentWindow === win) return t; return null; };
@@ -98,7 +108,7 @@
     frame.inert = true;
     frame.setAttribute('allow', 'fullscreen; clipboard-read; clipboard-write');
     frame.src = destino; // src antes de entrar na página: a 1ª carga não cria entrada no histórico
-    const t = { tela, frame, usadaEm: Date.now(), pronta: false, esperando: [], vistaEm: 0, carregadaEm: 0, empresaMudou: false };
+    const t = { tela, frame, usadaEm: Date.now(), pronta: false, esperando: [], vistaEm: 0, carregadaEm: 0, empresaMudou: false, vista: false };
     frame.addEventListener('load', () => aoCarregar(t));
     vivas.set(tela, t);
     $('casca-telas').append(frame);
@@ -143,7 +153,11 @@
     const tela = telaDe(u.pathname), destino = '/' + tela + u.search + u.hash;
     let t = vivas.get(tela);
     if (!t) t = criar(tela, destino);
-    else if (t.empresaMudou && semAlteracoesConfirmado(t)) {
+    else if (!t.vista && t.pronta && (t.empresaMudou || (mudanca && mudanca.tela !== t.tela && mudanca.em > t.carregadaEm))) {
+      // Pré-carregada e nunca vista, com dado mudado em outra tela depois da carga: abre de novo (nada digitado nela),
+      // como abriria sem a pré-carga, em vez do aviso "Atualize esta tela".
+      recarregar(t, (w) => w.location.replace(destino));
+    } else if (t.empresaMudou && semAlteracoesConfirmado(t)) {
       // A empresa ativa mudou em outra tela: a tela que garante não ter nada digitado (__lpTemAlteracoes() === false)
       // abre de novo já na empresa nova. As outras ficam como estão e o aviso pede para atualizar (avisarMudanca):
       // recarregar sozinha perderia em silêncio o que a pessoa digitou (palavras do Boletim, anotação, pergunta à Plena).
@@ -201,6 +215,7 @@
     }
     t.frame.classList.add('ativa');
     t.frame.inert = false;
+    t.vista = true;
     t.usadaEm = Date.now();
     ativa = t;
     const atual = urlDa(t);
@@ -329,7 +344,8 @@
   }
   // A tela recebeu o evento "storage" da empresa ativa: foi outra tela que trocou (quem grava não recebe o evento).
   function empresaMudou(win) { const t = donaDe(win); if (t && t !== ativa) t.empresaMudou = true; }
-  function dadosMudaram(win) { const t = donaDe(win); mudanca = { em: Date.now(), tela: t ? t.tela : '' }; }
+  // Gravação de tela pré-carregada que ninguém viu ainda (preparo ao abrir) não é mudança feita pela pessoa.
+  function dadosMudaram(win) { const t = donaDe(win); if (t && !t.vista) return; mudanca = { em: Date.now(), tela: t ? t.tela : '' }; }
   function pronta(win) { const t = donaDe(win); if (t && t.frame.contentWindow.location.href !== 'about:blank') marcarPronta(t); }
   function irAoLogin(win) {
     const t = donaDe(win);
@@ -401,6 +417,22 @@
   $('casca-aviso-atualizar').addEventListener('click', atualizarAtiva);
   $('casca-aviso-fechar').addEventListener('click', () => { $('casca-aviso').hidden = true; if (ativa) ativa.vistaEm = Date.now(); });
 
+  // Pré-carga: uma tela por vez, só com o navegador ocioso e a aba à vista; quem economiza dados fica de fora.
+  // A tela pré-carregada passa pela mesma trava e pelos mesmos portões de quando é aberta pelo clique.
+  const ociosa = (fn) => (global.requestIdleCallback ? global.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
+  function preCarregar() {
+    if (doc.hidden) { doc.addEventListener('visibilitychange', () => ociosa(preCarregar), { once: true }); return; }
+    if (global.navigator && global.navigator.connection && global.navigator.connection.saveData) return;
+    const tela = proximaPreCarga(vivas, celular.matches);
+    if (!tela) return;
+    const t = criar(tela, '/' + tela);
+    let seguiu = false;
+    const seguir = () => { if (!seguiu) { seguiu = true; ociosa(preCarregar); } };
+    t.esperando.push(seguir);
+    setTimeout(seguir, ESPERA_MAX_MS); // tela que não avisou "pronta" não trava a fila; ela segue e fica para o clique
+  }
+
   const inicial = urlDaRota(location.hash.replace(/^#\/?/, ''), origem) || urlDaRota('painel', origem);
   abrir(inicial.href, 'replace');
+  quandoPronta(pedida, () => setTimeout(() => ociosa(preCarregar), 1500));
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -63,8 +63,10 @@ test('limparTudo apaga só as chaves lp_ do sistema nesta aba', () => {
   const s = globalThis.sessionStorage;
   E.guardar('mercado', { termo: 'x' });
   s.setItem('lp_trava_aprovado', '1'); s.setItem('lp_selo_plano', '1'); s.setItem('lp_topo_u1', '1'); s.setItem('outra_coisa', '1');
+  globalThis.localStorage.setItem('lp_trava_aprovado', '1'); // marca da trava guardada para a volta no outro dia
   E.limparTudo();
   assert.deepEqual([...s.mapa.keys()], ['outra_coisa']);
+  assert.equal(globalThis.localStorage.getItem('lp_trava_aprovado'), null);
 });
 
 // 03/12 (dono: "da segunda vez abre na hora, com o último dado; atualiza em silêncio"): dados das ferramentas no

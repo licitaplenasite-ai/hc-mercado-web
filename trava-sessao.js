@@ -116,12 +116,18 @@
    Piscada na troca de menu (24/11, dono "fica piscando, tá pior"): a causa era esta trava escondendo a tela inteira até o
    Supabase responder (o navegador mostrava o fundo vazio ~0,5-0,8 s a cada clique). A marca passou a valer 8 h (renovada
    a cada tela) para a piscada não voltar depois de uma pausa; a conferência em segundo plano continua em toda tela.
+   Volta no dia seguinte (26/12, dono: "logou ontem, hoje aparece a tela logando, esse delay não pode ter"): aba nova não
+   tem a marca da aba e a tela ficava escondida até o Supabase renovar o token e responder o cadastro (~0,5-1 s). A mesma
+   marca fica também no localStorage por até 7 dias (LOCAL), presa ao id do usuário do token guardado: com ela a tela
+   aparece na hora e a conferência roda igual ao fundo; se falhar, a tela some antes de ir ao login e as duas marcas são
+   apagadas. Sem token guardado (Sair apaga) vai ao login na hora. Só a marca da aba (sessionStorage) vale para as telas
+   que pulam a própria consulta do cadastro (operacao, processos, quadros, orçamento).
    Os dados continuam protegidos no servidor (RLS e functions com login); esta trava cuida do que aparece na tela. */
 (function () {
   "use strict";
   var raiz = document.documentElement;
   var exige = (document.currentScript && document.currentScript.dataset.exige) || "aprovado";
-  var MARCA = "lp_trava_aprovado", VALIDADE = 8 * 60 * 60 * 1000;
+  var MARCA = "lp_trava_aprovado", VALIDADE = 8 * 60 * 60 * 1000, LOCAL = 7 * 24 * 60 * 60 * 1000;
   raiz.style.visibility = "hidden";
   // Tema e menu recolhido certos já no 1º quadro (antes: o Hoje pintava claro e só depois virava escuro; o menu
   // recolhido abria largo e encolhia quando o menu-lateral.js rodava, no fim da página).
@@ -140,6 +146,7 @@
   function esquecer() {
     try {
       sessionStorage.removeItem(MARCA);
+      localStorage.removeItem(MARCA);
       for (var i = sessionStorage.length - 1; i >= 0; i--) if ((sessionStorage.key(i) || "").indexOf("lp_conta:") === 0) sessionStorage.removeItem(sessionStorage.key(i));
     } catch (e) { /* sem armazenamento */ }
   }
@@ -148,6 +155,7 @@
   var casca = null;
   try { casca = (window.parent !== window && window.parent.__casca) || null; } catch (e) { casca = null; }
   function irParaLogin() {
+    raiz.style.visibility = "hidden"; // tela liberada pela marca e reprovada ao fundo: nada fica à vista até o login
     esquecer();
     if (casca) { casca.irAoLogin(window); return; }
     location.replace("login.html?voltar=" + encodeURIComponent(location.pathname + location.search + location.hash));
@@ -171,9 +179,14 @@
   if (!temToken) { irParaLogin(); return; }
 
   // Atalho: aprovado confirmado há pouco, nesta aba, para este mesmo usuário (aprovado também satisfaz "sessao").
+  function marcaValida(texto, prazo) {
+    try {
+      var m = JSON.parse(texto || "null");
+      return Boolean(usuario && m && m.usuario === usuario && typeof m.ate === "number" && Date.now() < m.ate && m.ate - Date.now() <= prazo);
+    } catch (e) { return false; }
+  }
   try {
-    var m = JSON.parse(sessionStorage.getItem(MARCA) || "null");
-    if (usuario && m && m.usuario === usuario && typeof m.ate === "number" && Date.now() < m.ate && m.ate - Date.now() <= VALIDADE) liberar();
+    if (marcaValida(sessionStorage.getItem(MARCA), VALIDADE) || marcaValida(localStorage.getItem(MARCA), LOCAL)) liberar();
   } catch (e) { /* sem marca: espera a confirmação */ }
 
   async function conferir() {
@@ -187,6 +200,7 @@
         var c = await sb.from("clientes").select("status").eq("id", sessao.user.id).maybeSingle();
         if (!c || !c.data || c.data.status !== "aprovado") { irParaLogin(); return; }
         try { sessionStorage.setItem(MARCA, JSON.stringify({ usuario: sessao.user.id, ate: Date.now() + VALIDADE })); } catch (e) { /* segue sem atalho */ }
+        try { localStorage.setItem(MARCA, JSON.stringify({ usuario: sessao.user.id, ate: Date.now() + LOCAL })); } catch (e) { /* segue sem atalho */ }
       }
       liberar();
     } catch (e) { irParaLogin(); }

@@ -2695,6 +2695,17 @@
     if (ids.some((id) => secoesAbertas.has(id))) fn();
     else esperandoSecao.push({ ids, fn });
   };
+  function carregarSecao(id) {
+    if (secoesAbertas.has(id)) return;
+    secoesAbertas.add(id);
+    for (let i = esperandoSecao.length - 1; i >= 0; i--) {
+      if (esperandoSecao[i].ids.includes(id)) esperandoSecao.splice(i, 1)[0].fn();
+    }
+  }
+  // Boletim aquecido (26/12, dono: "boletim é o nosso forte; clicou, abriu"): assentada a página, a carga do Boletim
+  // (edições do e-mail e o boletim do dia) roda escondida com o navegador ocioso; o 1º clique em Boletim só mostra.
+  // As outras seções seguem preguiçosas (24/11: ~40 pedidos que ninguém pediu).
+  window.addEventListener("load", () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => carregarSecao("boletim")), 2000));
   botoesNav.forEach((b) => {
     b.addEventListener("click", () => {
       const anterior = document.querySelector("main section.ativa");
@@ -2708,12 +2719,7 @@
       // O endereço acompanha a seção (painel.html#precos) sem criar entrada no histórico.
       // history.state fica: apagá-lo tirava o marcador da gaveta/modal aberto (voltar-fecha-modal.js) e sobrava entrada.
       if (location.hash !== "#" + b.dataset.alvo) history.replaceState(history.state, "", "#" + b.dataset.alvo);
-      if (!secoesAbertas.has(b.dataset.alvo)) {
-        secoesAbertas.add(b.dataset.alvo);
-        for (let i = esperandoSecao.length - 1; i >= 0; i--) {
-          if (esperandoSecao[i].ids.includes(b.dataset.alvo)) esperandoSecao.splice(i, 1)[0].fn();
-        }
-      }
+      carregarSecao(b.dataset.alvo);
       if (anterior && anterior.id !== b.dataset.alvo) window.EstadoTela?.restaurarRolagem(location.pathname + "#" + b.dataset.alvo);
     });
   });
