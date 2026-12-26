@@ -1,0 +1,33 @@
+name: Vigia de cobertura de fontes
+
+# scripts/vigiar_cobertura_fontes.js: uma vez por mês, sem ninguém pedir, compara o que coletamos com a lista pública
+# de portais da Effecti, com os portais para onde apontam os editais do PNCP e com a lista curada no código. Grava a
+# lista "a fazer" por prioridade em dados_robo.cobertura_fontes (o admin mostra em "Saúde do sistema").
+# Não faz login, não passa captcha, não manda e-mail. Dia 2, 06:23 em Brasília (09:23 UTC).
+concurrency:
+  group: vigia-cobertura-fontes
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "23 9 2 * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+      # Sem npm ci: o vigia só usa módulos do Node.
+      - name: Vigiar cobertura de fontes
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          node scripts/vigiar_cobertura_fontes.js

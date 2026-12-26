@@ -128,3 +128,21 @@ test('resumoFontesExtras: fonte pulada por tempo não conta como sem resposta', 
   assert.doesNotMatch(r, /Sem resposta/);
   assert.match(r, /Puladas por tempo .*: x\./);
 });
+
+test("vigia de cobertura: sem registro explica quando roda; com registro ordena, corta e lista bloqueadas", () => {
+  assert.match(A.quadroCobertura(null, AGORA).texto, /ainda sem registro/);
+  const afazer = Array.from({ length: 30 }, (_, i) => ({ nome: `F${i}`, prioridade: i ? "baixa" : "alta", volume: 30 - i, origem: ["PNCP"], acao: "ver" }));
+  const q = A.quadroCobertura({ em: ha(24), afazer, bloqueadas: [{ nome: "BNC", motivo: "reCAPTCHA" }], coletando: [{}, {}],
+    avaliar: [{}, {}], municipaisPorUf: { SC: 3, PR: 2 }, effecti: { ok: false, erro: "HTTP 503" }, pncp: { ok: true } }, AGORA);
+  assert.equal(q.itens.length, 25);
+  assert.equal(q.resto, 5);
+  assert.deepEqual([q.itens[0].farol, q.itens[0].prioridade, q.itens[0].volume, q.itens[0].origem], ["vermelho", "Alta", 30, "PNCP"]);
+  assert.deepEqual(q.bloqueadas, [{ nome: "BNC", motivo: "reCAPTCHA" }]);
+  assert.match(q.texto, /30 fonte\(s\) a fazer, 1 bloqueada\(s\), 2 já coletando/);
+  assert.match(q.texto, /2 portal\(is\) federal\/estadual e 5 site\(s\) municipal/);
+  assert.match(q.texto, /Effecti não lida \(HTTP 503\)/);
+  assert.doesNotMatch(q.texto, /parado/);
+  assert.match(A.quadroCobertura({ em: ha(24 * 41), afazer: [] }, AGORA).texto, /parado/);
+  assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, completo: false } }, AGORA).texto, /lidos só em parte/);
+  assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, reaproveitadoDe: "2026-11-02T09:23:00Z" } }, AGORA).texto, /mantido da rodada de 2026-11-02/);
+});

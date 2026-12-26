@@ -494,6 +494,12 @@
         <div class="robos" id="conteudo-saude"><div class="carregando">Carregando...</div></div>
       </div>
       <div class="cartao-lista" style="padding:20px 24px;margin-top:20px;">
+        <h3 style="margin:0;">Fontes que ainda não coletamos</h3>
+        <p class="sub" style="margin:4px 0 0;">O vigia confere todo mês a lista pública da Effecti, os portais para onde apontam os editais do PNCP e a nossa lista de fontes conhecidas. "Editais no PNCP" mostra o volume que aponta para o portal. Bloqueadas (captcha, robots, geobloqueio) não voltam para a lista.</p>
+        <p id="cobertura-resumo" aria-live="polite"></p>
+        <div id="cobertura-fontes"></div>
+      </div>
+      <div class="cartao-lista" style="padding:20px 24px;margin-top:20px;">
         <div class="linha-titulo">
           <div>
             <h3 style="margin:0;">Status das Ferramentas</h3>
@@ -1566,12 +1572,24 @@
     document.getElementById("saude-precos").textContent = AdminPainel.resumoPreConsulta(data.pre_consulta, agora);
     document.getElementById("saude-fontes-extras").textContent = AdminPainel.resumoFontesExtras(data.fontes_extras, agora);
     document.getElementById("saude-auditoria").innerHTML = htmlAuditoria(AdminPainel.quadroAuditoria(data.auditoria, agora));
+    renderCobertura(AdminPainel.quadroCobertura(data.cobertura_fontes, agora));
     document.getElementById("saude-alarmes").innerHTML = AdminPainel.alarmesSaude(data, agora)
       .map((t) => `<p class="alarme-saude">${escapeHtml(t)}</p>`).join("");
     alvo.innerHTML = AdminPainel.ROBOS.map((r) => {
       const st = AdminPainel.classificarRobo(data.robos?.[r.codigo], r.prazoHoras, agora);
       return `<div class="robo" data-robo="${r.codigo}" data-nivel="${st.nivel}"><h4>${escapeHtml(r.nome)}</h4><p class="estado">${escapeHtml(st.texto)}</p><p>${escapeHtml(r.faz)}</p></div>`;
     }).join("");
+  }
+  // Vigia mensal de cobertura: o que falta coletar, por prioridade, e o que está bloqueado (não tentar).
+  function renderCobertura(q) {
+    document.getElementById("cobertura-resumo").textContent = q.texto;
+    const linhas = q.itens.map((i) => `<tr data-farol="${i.farol}"><td><span class="farol" data-farol="${i.farol}">${escapeHtml(i.prioridade)}</span></td>
+      <td><strong>${escapeHtml(i.nome)}</strong><span class="sub">${escapeHtml(i.origem)}</span></td><td>${i.volume}</td><td>${escapeHtml(i.acao || "-")}</td></tr>`).join("");
+    const tabela = q.itens.length ? `<div class="tabela-rolavel"><table class="tabela-auditoria"><caption class="sr-only">Fontes a fazer, por prioridade</caption>
+      <thead><tr><th scope="col">Prioridade</th><th scope="col">Fonte</th><th scope="col">Editais no PNCP</th><th scope="col">O que fazer</th></tr></thead><tbody>${linhas}</tbody></table></div>`
+      + (q.resto ? `<p class="sub">Mais ${q.resto} fonte(s) de prioridade menor no registro do vigia.</p>` : "") : "";
+    const bloqueadas = q.bloqueadas.length ? `<p class="sub"><strong>Bloqueadas (não coletar):</strong> ${q.bloqueadas.map((b) => `${escapeHtml(b.nome)} (${escapeHtml(b.motivo)})`).join("; ")}</p>` : "";
+    document.getElementById("cobertura-fontes").innerHTML = tabela + bloqueadas;
   }
   // Todos os workflows da auditoria (a cada 30 min): farol com cor + texto, vermelhos e laranjas primeiro.
   function htmlAuditoria(q) {
