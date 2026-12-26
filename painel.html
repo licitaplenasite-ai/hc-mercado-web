@@ -912,6 +912,8 @@
   .kanban-card-prazo.perto { background: rgba(242,137,26,0.18); color: var(--laranja-forte-texto); }
   .kanban-card-prazo.vencido { background: rgba(232,97,122,0.18); color: var(--vermelho-texto); }
   .kanban-card-esteira { margin-left: 4px; }
+  .kanban-card-resultado { margin-top: 8px; padding: 6px 8px; border-radius: 7px; background: rgba(52,193,124,0.12); color: var(--verde-texto); font-size: 11.5px; font-weight: 700; }
+  .kanban-card-resultado p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   .kanban-card-esteira.lendo { background: rgba(46,141,255,0.12); color: var(--azul-texto); }
   .kanban-card-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .kanban-card-acoes button {
@@ -4969,6 +4971,8 @@
   let esteiraPorProcesso = {};
   // Estado de cada etapa do robô por processo: marca sozinha as tarefas do checklist que a esteira já fez.
   let esteiraEtapasPorProcesso = {};
+  // Aviso de resultado (etapa 7 da esteira, detalhe.vencedores): quem venceu cada item no PNCP e por quanto.
+  let vencedoresPorProcesso = {};
   // Processos com status 'arquivado' da empresa ativa (aba Arquivados do Funil).
   let arquivadosFunil = [];
   // Qualquer etapa com falha pede atenção; as três feitas = pronto; o resto ainda está lendo.
@@ -5273,20 +5277,23 @@
     // Selo da esteira: leitura opcional; erro (tabela ausente, RLS) só deixa o cartão sem selo.
     const estadosEsteira = {};
     const etapasEsteira = {};
+    const vencedoresEsteira = {};
     try {
       for (let inicio = 0; inicio < idsProcesso.length; inicio += 100) {
         const { data, error } = await sb.from("operacao_esteira_tarefas")
-          .select("processo_id,etapa,estado").in("processo_id", idsProcesso.slice(inicio, inicio + 100));
+          .select("processo_id,etapa,estado,vencedores:detalhe->vencedores").in("processo_id", idsProcesso.slice(inicio, inicio + 100));
         if (error) break;
         for (const t of data || []) {
           (estadosEsteira[t.processo_id] ||= []).push(t.estado);
           (etapasEsteira[t.processo_id] ||= {})[t.etapa] = t.estado;
+          if (t.etapa === "resultado" && Array.isArray(t.vencedores)) vencedoresEsteira[t.processo_id] = t.vencedores;
         }
       }
     } catch (erro) { console.warn("Selo da esteira indisponível:", erro); }
     if (empresaId === empresaOperacionalId) {
       esteiraPorProcesso = Object.fromEntries(Object.entries(estadosEsteira).map(([id, estados]) => [id, seloEsteira(estados)]));
       esteiraEtapasPorProcesso = etapasEsteira;
+      vencedoresPorProcesso = vencedoresEsteira;
     }
     // O banco decide quais cartões pertencem à empresa; o navegador só guarda
     // detalhes de apresentação e anotações separados pelo ID da empresa.
@@ -5594,6 +5601,9 @@
     const linkOrgao = window.LicitaFichaOrgao?.linkFichaHtml({ controle: edital.numeroControlePNCP || id, nome: edital.orgao }, { texto: edital.orgao || "Ver ficha do órgão", classe: "kanban-card-orgao" });
     const selo = SELOS_ESTEIRA[esteiraPorProcesso[edital.processoId]];
     const seloHtml = selo ? `<span class="kanban-card-prazo kanban-card-esteira ${selo[0]}">${selo[1]}</span>` : "";
+    const linhasResultado = window.ContratoPublico?.textoVencedores(vencedoresPorProcesso[edital.processoId], formatarValor) || [];
+    const resultadoHtml = linhasResultado.length
+      ? `<div class="kanban-card-resultado" title="Resultado publicado no PNCP (dado público)">${linhasResultado.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}</div>` : "";
     const prazoHtml = edital.encerramento
       ? `<span class="kanban-card-prazo ${classePrazo || ""}"><svg class='icone-ph'><use href='#ph-timer'></use></svg> ${escapeHtml([textoPrazo(edital.encerramento), formatarPrazoPropostas(edital.encerramento).split(" (")[0]].filter(Boolean).join(" · "))}</span>`
       : (String(id).startsWith("fonte:") ? `<span class="kanban-card-prazo">Prazo a confirmar</span>` : "");
@@ -5618,6 +5628,7 @@
         <p class="kanban-card-meta"><svg class='icone-ph'><use href='#ph-bank'></use></svg> ${linkOrgao ? linkOrgao.replace("<a ", '<a draggable="false" ') : escapeHtml(edital.orgao || "Órgão não informado")}</p>
         <p class="kanban-card-meta"><svg class='icone-ph'><use href='#ph-map-pin'></use></svg> ${escapeHtml([edital.municipio, edital.uf].filter(Boolean).join(" / ") || "Não informado")}</p>
         ${prazoHtml}${seloHtml}${LicitaFunilCrm.htmlSeloParado(parado)}
+        ${resultadoHtml}
         ${motivoHtml}
         ${LicitaFunil.htmlContador(id, contagemChecklistFunil(id, edital))}
         ${htmlTarefasCardFunil(id, edital, valorStatus)}
