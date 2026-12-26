@@ -27,7 +27,9 @@
       e.append(...filhos);
       return e;
     };
-    const nav = h('nav', { classe: 'paginacao', 'aria-label': `Páginas de ${rotulo}` });
+    // <div role="navigation">, não <nav>: no painel.html o seletor solto "nav" é o menu lateral (sticky de 128 px, gaveta
+    // escondida no celular) e engolia a barra de páginas (Convênios, 26/12).
+    const nav = h('div', { classe: 'paginacao', role: 'navigation', 'aria-label': `Páginas de ${rotulo}` });
     const resumo = fatia.total ? `${fatia.inicio + 1}–${fatia.fim} de ${fatia.total} ${rotulo}` : `0 ${rotulo}`;
     nav.append(h('p', { classe: 'paginacao-resumo', 'aria-live': 'polite', texto: `${resumo} · página ${fatia.pagina} de ${fatia.paginas}` }));
     const ant = h('button', { type: 'button', 'data-pagina-anterior': '', disabled: fatia.pagina <= 1, texto: '‹ Anterior' });
