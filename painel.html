@@ -10166,8 +10166,10 @@
   function linkConvenio(r) {
     if (!r) return null;
     const numero = String(r.numero || "").trim();
-    if (numero) return `https://portaldatransparencia.gov.br/convenios/${encodeURIComponent(numero)}`;
-    const processo = String(r.numeroProcesso || "").trim();
+    // Nº com barra (transferência legal, ex.: "TL.1623/2026"): o servidor do Portal recusa %2F no caminho (HTTP 400).
+    if (numero && !numero.includes("/")) return `https://portaldatransparencia.gov.br/convenios/${encodeURIComponent(numero)}`;
+    // O CSV da CGU traz o processo com pontuação ("59052.040950/2026-51"); o filtro do Portal acha pelos dígitos.
+    const processo = String(r.numeroProcesso || "").replace(/[\s./-]/g, "");
     if (!processo) return null;
     const uf = siglaUf(r.uf);
     return `https://portaldatransparencia.gov.br/convenios/consulta?numeroProcesso=${encodeURIComponent(processo)}${uf.length === 2 ? `&uf=${encodeURIComponent(uf)}` : ""}`;
