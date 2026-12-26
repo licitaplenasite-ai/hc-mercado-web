@@ -92,6 +92,8 @@ async function fetchApi(caminho, tentativas = 3, avisar404 = false) {
         return null;
       }
       const texto = await resp.text();
+      // /convenios/id responde 200 sem corpo para id que o Portal não detalha: com avisar404, conta como "não encontrado", não falha.
+      if (!texto && avisar404) { respostas.ok += 1; return NAO_ENCONTRADO; }
       if (!texto) { respostas.falha += 1; console.error(`[convenios] HTTP ${resp.status} sem corpo em ${caminho}.`); return null; }
       const json = JSON.parse(texto);
       respostas.ok += 1;

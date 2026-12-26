@@ -90,3 +90,15 @@ test("loga o status HTTP sem vazar o token", async () => {
   assert.ok(erros.some((m) => m.includes("HTTP 403")));
   assert.ok(erros.every((m) => !m.includes("segredo-teste")));
 });
+
+test("200 sem corpo em /convenios/id vira tentado e não para a fila", async () => {
+  global.fetch = async (url) => {
+    const id = /[?&]id=([^&]+)/.exec(url)[1];
+    if (id === "9") return { ok: true, status: 200, text: async () => JSON.stringify({ id: 9, dimConvenio: { numero: 5 } }) };
+    return { ok: true, status: 200, text: async () => "" };
+  };
+  const registros = [1, 2, 3, 9].map((id) => ({ id }));
+  assert.equal(await completarNumeros(registros, 0), 1);
+  assert.equal(registros[3].numero, "5");
+  assert.ok(registros.slice(0, 3).every((r) => r.numeroTentado === true));
+});
