@@ -92,7 +92,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = { recorteQ
     // Confere no Storage uma vez por aba (outra pessoa pode ter trocado a foto em outro aparelho).
     try { if (sessionStorage.getItem("lp-foto-conferida") === uid) return; } catch { /* segue */ }
     try {
-      const r = await fetch(urlFoto(uid, true), { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${s.access_token}` }, cache: "no-store" });
+      const cab = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${s.access_token}` };
+      // Lista primeiro (200 com [] quando não há foto): pedir o arquivo inexistente dava 400 vermelho no console.
+      const lista = await fetch(`${SUPABASE_URL}/storage/v1/object/list/avatares`, { method: "POST", cache: "no-store",
+        headers: { ...cab, "Content-Type": "application/json" }, body: JSON.stringify({ prefix: "", search: `${uid}.jpg`, limit: 1 }) });
+      if (!lista.ok) return; // sem como conferir agora: fica a guardada e tenta na próxima aba
+      const existe = (await lista.json()).some((o) => o && o.name === `${uid}.jpg`);
+      const r = existe ? await fetch(urlFoto(uid, true), { headers: cab, cache: "no-store" }) : { ok: false, status: 404 };
       if (r.ok) {
         const dataUrl = await paraDataUrl(await r.blob());
         aplicarFoto(dataUrl);

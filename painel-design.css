@@ -299,6 +299,10 @@
   .campo label, .empresa-acompanhamento label, .dash-filtro-campo label {
     font: var(--text-label); color: var(--text-primary); text-transform: none; letter-spacing: 0;
   }
+  /* O rótulo media o nome inteiro da empresa e ficava mais largo que o select (limitado a 420px): "Gerenciar empresas"
+     aparecia longe do campo. Rótulo e select com a mesma largura máxima. */
+  .empresa-acompanhamento label { max-width: min(100%, 420px); }
+  .empresa-acompanhamento select { max-width: 100%; }
   .campo .dica-multiplos, .empresa-acompanhamento .empresa-ajuda { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
   .campo input, .campo select, .seletor-ufs-controle, .select-status-licitacao, .anotacao-licitacao,
   .kanban-card-mover, .kanban-card-anotacao, .empresa-acompanhamento select, .dash-filtro-campo input,
@@ -488,14 +492,15 @@
   .dash-semana-texto { min-width: 0; display: grid; gap: 2px; }
   .dash-semana-texto strong { font-weight: 600; font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dash-semana-texto small { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dash-cards.dash-cards-conta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 3 cartões (boletim, Funil, chat): 3 lado a lado; com 2 colunas o terceiro ficava sozinho na linha (dono, 26/12). */
+  .dash-cards.dash-cards-conta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 600px) {
     .dash-semana-lista li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
     .dash-semana-lista li .boletim-prazo { justify-self: start; }
     .dash-semana-texto strong { white-space: normal; }
     .dash-semana-lista li .btn-filtro-rapido { justify-self: start; }
   }
-  @media (max-width: 480px) { .dash-cards.dash-cards-conta { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 600px) { .dash-cards.dash-cards-conta { grid-template-columns: minmax(0, 1fr); } }
 
   /* Boletim sem filtro: um passo só. */
   .bol-acoes-topo { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 12px; }
@@ -534,7 +539,7 @@
   .bol-contador { min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--action-strong); color: var(--action-on);
     font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
   #boletim:not(:has(#bol-resultado .boletim-card)) .bol-marcar-lidos { display: none; }
-  .bol-barra { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 12px; }
+  .bol-barra { display: flex; align-items: flex-end; justify-content: flex-start; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 12px; }
   .bol-meses-bloco { display: grid; gap: 5px; min-width: 0; }
   .bol-meses-bloco:not(:has(.bol-mes)) { display: none; }
   .bol-barra-rotulo { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
@@ -544,7 +549,8 @@
   .bol-mes:hover { background: var(--surface-sunken); }
   .bol-mes.ativo { background: var(--action-strong); border-color: var(--action-strong); color: var(--action-on); }
   .bol-mes:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .bol-barra .empresa-acompanhamento { margin: 0 0 0 auto; flex: 0 1 auto; min-width: 0; }
+  /* Filtro da empresa alinhado à esquerda, junto do mês (antes ia para a ponta direita e ficava solto; dono, 26/12). */
+  .bol-barra .empresa-acompanhamento { margin: 0; flex: 0 1 auto; min-width: 0; }
   .bol-barra .empresa-acompanhamento select { min-width: 280px; min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
   .bol-barra .empresa-acompanhamento > a { padding-bottom: 8px; font-size: 12px; }
   .bol-selo-filtros:not(:empty) { align-self: end; margin-bottom: 7px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--info-border);
