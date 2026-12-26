@@ -27,6 +27,7 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `tce_ce.js` | `tce_ce` | TCE-CE — licitações dos municípios do Ceará | `coletar_fontes_extras.js` |
 | `caixa_imoveis.js` | `caixa_imoveis` | CAIXA — imóveis em Leilão SFI e Licitação Aberta | `coletar_fontes_extras.js` |
 | `detran_am.js` | `detran_am` | DETRAN-AM — leilões de veículos | `coletar_fontes_extras.js` |
+| `pcp.js` | `pcp` | Portal de Compras Públicas — processos abertos que o portal não envia ao PNCP (aviso do próprio portal) ou fora da Lei 14.133, Brasil todo; triagem em `dados_robo` `pcp_triagem` | `coletar_fontes_extras.js` |
 | `diario_aam.js` | `diario-aam` | Diário Oficial dos Municípios do Amazonas (AAM) | `coletar_diarios_am.js` |
 | `diario_aam.js` (`criar`) | `diario-mun-<slug>` | Diários das associações de municípios no SIGPub (AMUPE, FAMEP, AMM-MG...) | `coletar_diarios_municipais.js` |
 | `diario_sc.js` | `diario-mun-sc` | Diário Oficial dos Municípios de SC (DOM/SC, dados abertos do CIGA, 10 s entre pedidos) | `coletar_diarios_municipais.js` |
@@ -170,7 +171,9 @@ página. Se voltar a falhar, a mensagem traz o título da página recebida ("Err
 | Portal | Situação | Motivo / próximo passo |
 |---|---|---|
 | BEC-SP pregão (`bec_pregao_UI/OC/pesquisa_publica.aspx`) | fora | a pesquisa pública exige captcha: não coletar |
-| BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | a fazer | robots.txt só proíbe `/bec_pregao_ui/Ajax/`; sem captcha, mas é formulário ASP.NET com `__VIEWSTATE` cifrado (postback). Adaptador próprio, 3 a 4 dias |
+| BEC-SP dispensa (`BEC_Dispensa_UI/ui/BEC_DL_Pesquisa.aspx`) | fora (26/12/2026) | testado: GET + postback da pesquisa (sem captcha, ~850 KB de `__VIEWSTATE` por pedido, atrás do Incapsula) com "Dispensa em Andamento" devolve 1 oferta de compra, de 29/06/2023, presa em "Prorrogada". A home confirma: "Dispensa Licitação Materiais: 1 oferta de compra". Os órgãos estaduais de SP fazem a dispensa da Lei 14.133 no Compras.gov.br (Dispensa Eletrônica federal, ex.: Aviso 146/2026 da SEMIL), que publica no PNCP. Nada aberto para coletar |
+| BEC-SP convite (`becsp/aspx/DetalheOCItens.aspx?detalhe=7`) | fora (26/12/2026) | modalidade extinta pela Lei 14.133; a lista "em negociação" (74 ofertas) traz só ofertas antigas (ex.: 090149000012022OC00096, de 2022, em "Homologação") |
+| BEC-SP pregão, lista "Negociações em andamento" (`DetalheOCItens.aspx?detalhe=1`) | fora | sem captcha, mas é uma lista por item (28 mil itens, 9,6 mil ofertas): 1 pedido por item para chegar às ofertas; o pregão está fora do escopo (a pesquisa por oferta tem captcha) e o pregão estadual da Lei 14.133 vai ao PNCP |
 | Licitações-e (BB) | fora | o site novo é todo em JavaScript e a pesquisa é por formulário; só parceria ou API |
 | Compras MG | fora | o robots.txt proíbe tudo |
 
