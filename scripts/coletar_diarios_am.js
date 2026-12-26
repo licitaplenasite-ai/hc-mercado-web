@@ -93,10 +93,11 @@ function registrarResposta(ia, r) {
 }
 
 // Regras + saída da IA (ou null) -> campos finais. A regra vence onde achou; a IA só completa o que faltou.
-function combinar(regras, saida, pub) {
+// emLote: "não é oportunidade" vindo do lote não descarta (a IA pode ter confundido os avisos): vai para a revisão.
+function combinar(regras, saida, pub, emLote = false) {
   const campos = { ...regras, extraidoPor: "regras" };
   const v = saida && ext.validarSaidaIa(saida, pub.texto, pub.publicacao);
-  if (v && v.ehOportunidade === false && !regras.objeto) return { ...campos, descartadoPelaIa: true };
+  if (v && v.ehOportunidade === false && !regras.objeto) return emLote ? { ...campos, naoOportunidadeIa: true } : { ...campos, descartadoPelaIa: true };
   return v ? completarComIa(campos, v) : campos;
 }
 
@@ -135,12 +136,12 @@ async function extrairEmLotes(pubs, ia) {
     try {
       const r = await ext.chamarIaLote({ itens: lote.map((f) => ({ texto: f.pub.texto, publicacao: f.pub.publicacao })), ...opcoesIa(ia) });
       registrarResposta(ia, r);
-      if (r) lote.forEach((f, k) => Object.assign(f, { saida: r.saidas[k], consultada: true }));
+      if (r) lote.forEach((f, k) => Object.assign(f, { saida: r.saidas[k], consultada: Boolean(r.saidas[k]) }));
     } catch (e) {
       console.log(`[diarios] IA falhou num lote de ${lote.length} (${e.message}); ficam com as regras.`);
     }
   }
-  return fichas.map((f) => ({ pub: f.pub, campos: combinar(f.regras, f.saida, f.pub), adiado: Boolean(ia.apiKey) && f.pede && !f.consultada && !f.regras.objeto }));
+  return fichas.map((f) => ({ pub: f.pub, campos: combinar(f.regras, f.saida, f.pub, true), adiado: Boolean(ia.apiKey) && f.pede && !f.consultada && !f.regras.objeto }));
 }
 
 // Tokens de raciocínio contam como saída: o Google cobra os dois como saída.
@@ -254,7 +255,7 @@ function indexar(registros) {
 // outras: linhas de outros robôs "fora do PNCP" (só para não duplicar).
 function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
   const noPncp = indexar(pncp);
-  const gravar = [];
+  let gravar = [];
   const apagar = new Set();
   const antecedencias = [];
   let jaNoPncp = 0;
@@ -305,6 +306,8 @@ function reconciliar({ novas, resultados, gravadas, pncp, outras = [] }) {
     if (encerrado(linha.dado)) { apagar.add(linha.chave); continue; }
     gravar.push(linha);
   }
+  // Mesma chave duas vezes (aviso relistado): fica a última versão; upsert com chave repetida derruba o lote.
+  gravar = [...new Map(gravar.map((l) => [l.chave, l])).values()];
   return { gravar, apagar: [...apagar].filter((c) => !gravar.some((l) => l.chave === c)), jaNoPncp, repetidas, antecedencias };
 }
 
@@ -319,6 +322,9 @@ async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente, pendentes 
   const resultados = [];
   const contagem = {};
   const avisos = [...pendentes];
+  // Matéria relistada (rodada anterior falhou antes de marcar como lida) cujo aviso já está na fila: não lê de novo,
+  // senão a mesma chave vai duas vezes no upsert e o Postgres recusa o lote inteiro.
+  const naFila = new Set(pendentes.map((p) => String(p.idExterno).replace(/-\d+$/, "")));
   for (const pub of publicacoes) {
     contagem[pub.tipo] = (contagem[pub.tipo] || 0) + 1;
     const municipio = pub.orgao.municipio;
@@ -326,7 +332,7 @@ async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente, pendentes 
       if (pub.tipo === "resultado") resultados.push({ ...ext.modalidadeNumero(pub.titulo, pub.texto || ""), municipio, orgao: pub.orgao.nome, esfera: pub.orgao.esfera, uf: pub.orgao.uf });
       continue;
     }
-    if (pub.jaLida || !pub.texto) continue;
+    if (pub.jaLida || !pub.texto || naFila.has(String(pub.idExterno))) continue;
     if (ext.ehFomento(pub.tipo, pub.texto)) { contagem.fomentoCultural = (contagem.fomentoCultural || 0) + 1; continue; }
     const partes = ext.dividirAvisos(pub.texto);
     for (const [k, parte] of partes.entries()) {
@@ -348,7 +354,7 @@ async function processarDiario(id, cfg, { lidosDoDiario, ia, cliente, pendentes 
 function registrarAviso(pub, campos, { id, fonte, novas, revisao }) {
   if (campos.descartadoPelaIa) return;
   // Sem objeto não há o que mostrar ao cliente: só a fila. Com objeto mas sem data nem número: entra e vai à fila.
-  const motivo = !campos.objeto ? "objeto não encontrado" : campos.confianca === "baixa" ? "sem data de abertura nem número" : null;
+  const motivo = campos.naoOportunidadeIa ? "IA diz que não é aviso de compra" : !campos.objeto ? "objeto não encontrado" : campos.confianca === "baixa" ? "sem data de abertura nem número" : null;
   if (motivo) revisao.push({ fonte: id, titulo: pub.titulo, orgao: pub.orgao.nome, link: pub.linkOficial, publicacao: pub.publicacao, motivo, inserido: Boolean(campos.objeto), campos: { objeto: mascararCpf(campos.objeto), abertura: campos.abertura, numero: campos.numero, ano: campos.ano, modalidade: campos.modalidade } });
   if (campos.objeto) novas.push(montarLinha(fonte, pub, campos));
 }

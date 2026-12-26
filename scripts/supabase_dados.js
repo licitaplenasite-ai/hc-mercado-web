@@ -40,7 +40,16 @@ async function restFetch(caminho, opcoes = {}) {
 
 // Upsert em lotes (o Postgrest aceita um array grande de uma vez, mas manter lotes
 // menores evita estourar timeout/tamanho de requisição em tabelas grandes).
-async function upsertEmLotes(tabela, linhas, chaveConflito, tamanhoLote = 500) {
+// Mesma chave duas vezes no mesmo upsert: o Postgres recusa o lote inteiro (21000, "cannot affect row a second
+// time"). Fica a última versão de cada chave (visto nos diários municipais, aviso relistado, 26/12/2026).
+function semChaveRepetida(linhas, chaveConflito) {
+  const campos = String(chaveConflito).split(",").map((c) => c.trim());
+  const porChave = new Map(linhas.map((l) => [JSON.stringify(campos.map((c) => l[c])), l]));
+  return porChave.size === linhas.length ? linhas : [...porChave.values()];
+}
+
+async function upsertEmLotes(tabela, linhasBrutas, chaveConflito, tamanhoLote = 500) {
+  const linhas = semChaveRepetida(linhasBrutas, chaveConflito);
   let enviadas = 0;
   for (let i = 0; i < linhas.length; i += tamanhoLote) {
     enviadas += await enviarLote(tabela, linhas.slice(i, i + tamanhoLote), chaveConflito);
@@ -200,4 +209,4 @@ async function salvarBlob(tabela, chave, dado) {
   });
 }
 
-module.exports = { restFetch, upsertEmLotes, baixarTodasAsLinhas, baixarMaisRecentes, contarLinhasEstimado, removerMaisAntigosQue, chaveServico, buscarBlob, salvarBlob };
+module.exports = { restFetch, upsertEmLotes, semChaveRepetida, baixarTodasAsLinhas, baixarMaisRecentes, contarLinhasEstimado, removerMaisAntigosQue, chaveServico, buscarBlob, salvarBlob };

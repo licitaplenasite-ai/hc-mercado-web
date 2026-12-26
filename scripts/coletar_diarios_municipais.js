@@ -32,6 +32,7 @@ const DIARIO_SC = require("./fontes/diario_sc");
 const DIARIO_AMM_MT = require("./fontes/diario_amm_mt");
 const DIARIO_FAMEM = require("./fontes/diario_famem");
 const { salvarSemLink } = require("./fontes/disputa");
+const { mascararCpf } = require("./fontes/comum");
 
 const ASSOCIACOES = [
   ["aemerj", "RJ", "Associação Estadual de Municípios do Rio de Janeiro (AEMERJ)"],
@@ -64,6 +65,8 @@ const BLOB_STATUS = "diarios_mun_status";
 const BLOB_PENDENTES = "diarios_mun_pendentes";
 const DIAS_PENDENTE = 7;
 const MAX_PENDENTES = 300;
+// Teto absoluto: linha de diário com mais de 120 dias sai mesmo com abertura futura (data lida errada não fica para sempre).
+const IDADE_MAXIMA_DIAS = 120;
 // Diários fora do SIGPub: slug -> módulo com listar(ctx) no formato do diario_aam.js.
 const DIARIOS_PROPRIOS = { sc: DIARIO_SC, "amm-mt": DIARIO_AMM_MT, famem: DIARIO_FAMEM };
 const DIAS_GUARDAR_LIDOS = 20;
@@ -92,6 +95,7 @@ function urlsRetencao(uf) {
     `${TABELA}?uf=eq.${uf}&chave=like.${prefixo}&encerramento=lt.${am.diasAtras(3)}`,
     // Pela publicação só sai o aviso SEM data de abertura: concorrência de obra abre 35 dias depois ou mais (R3, 26/12).
     `${TABELA}?uf=eq.${uf}&chave=like.${prefixo}&publicacao=lt.${am.diasAtras(RETENCAO_DIAS)}&encerramento=is.null`,
+    `${TABELA}?uf=eq.${uf}&chave=like.${prefixo}&publicacao=lt.${am.diasAtras(IDADE_MAXIMA_DIAS)}`,
   ];
 }
 
@@ -142,26 +146,37 @@ async function processarUf(uf, diarios, ctx) {
   }
 }
 
-// Diário que não rodou (erro ou falta de tempo) não perde a fila de retomada da rodada anterior.
+// Diário que não rodou (erro ou falta de tempo) volta à fila da rodada anterior, nem mais nem menos: o que a rodada
+// com erro adiou sai (a matéria não ficou lida e é relida).
 function manterPendentes(ctx, id) {
   if (ctx.pendentes[id]?.length) ctx.proximos[id] = ctx.pendentes[id];
+  else delete ctx.proximos[id];
 }
 
-// { id: [aviso] } -> o que vai para o banco: só os últimos DIAS_PENDENTE dias, texto cortado, no máximo MAX_PENDENTES.
+// { id: [aviso] } -> { manter: o que volta na próxima rodada, sobra: o que não coube }. Mantém os mais recentes dos
+// últimos DIAS_PENDENTE dias, sem repetir, texto cortado e com CPF mascarado, até MAX_PENDENTES.
 function podarPendentes(porDiario, corte = am.diasAtras(DIAS_PENDENTE)) {
-  const saida = {};
-  let total = 0;
+  const todos = [];
   for (const [id, avisos] of Object.entries(porDiario)) {
     const vistos = new Set();
     for (const p of avisos) {
-      if (total >= MAX_PENDENTES || !p.publicacao || p.publicacao < corte || vistos.has(p.idExterno)) continue;
+      if (vistos.has(p.idExterno)) continue;
       vistos.add(p.idExterno);
-      (saida[id] = saida[id] || []).push({ ...p, texto: String(p.texto || "").slice(0, 6000), contexto: p.contexto ? String(p.contexto).slice(0, 3000) : p.contexto });
-      total += 1;
+      todos.push({ id, p });
     }
   }
-  return saida;
+  todos.sort((a, b) => String(b.p.publicacao || "").localeCompare(String(a.p.publicacao || "")));
+  const manter = {};
+  const sobra = [];
+  for (const { id, p } of todos) {
+    if (!p.publicacao || p.publicacao < corte || Object.values(manter).reduce((n, l) => n + l.length, 0) >= MAX_PENDENTES) { sobra.push({ id, p }); continue; }
+    (manter[id] = manter[id] || []).push({ ...p, texto: mascararCpf(String(p.texto || "").slice(0, 6000)), contexto: p.contexto ? mascararCpf(String(p.contexto).slice(0, 3000)) : p.contexto });
+  }
+  return { manter, sobra };
 }
+
+// Aviso que saiu da fila sem IA não some calado: vai para a revisão.
+const revisaoDaSobra = (sobra) => sobra.map(({ id, p }) => ({ fonte: id, titulo: p.titulo, orgao: p.orgao?.nome, link: p.linkOficial, publicacao: p.publicacao, motivo: "IA sem cota", inserido: false, campos: {} }));
 
 const fatiaIa = (restantes, ufsQueFaltam) => Math.ceil(restantes / Math.max(1, ufsQueFaltam));
 
@@ -177,8 +192,12 @@ function contarPorFonte(linhas) {
   return n;
 }
 
-async function salvarEstado(banco, { lidos, revisao, status, pendentes }) {
-  await banco.salvarBlob("dados_robo", BLOB_PENDENTES, podarPendentes(pendentes));
+// Ordem de propósito: fila e revisão antes, "já lido" por último. Se um blob falhar, o erro sobe antes de marcar as
+// matérias como lidas; a próxima rodada as relê e o aviso repetido com a fila é ignorado (processarDiario).
+async function salvarEstado(banco, { lidos, revisao: revisaoDaRodada, status, pendentes }) {
+  const { manter, sobra } = podarPendentes(pendentes);
+  await banco.salvarBlob("dados_robo", BLOB_PENDENTES, manter);
+  const revisao = [...revisaoDaRodada, ...revisaoDaSobra(sobra)];
   const anterior = (await banco.buscarBlob("dados_robo", BLOB_REVISAO)) || [];
   const vistos = new Set(revisao.map((r) => r.link));
   await banco.salvarBlob("dados_robo", BLOB_REVISAO, [...revisao, ...anterior.filter((r) => !vistos.has(r.link) && r.publicacao >= am.diasAtras(30))].slice(0, MAX_REVISAO));
@@ -232,4 +251,4 @@ if (require.main === module) {
   main().catch((e) => { console.error("Erro fatal no robô dos diários municipais:", e); process.exit(1); });
 }
 
-module.exports = { ASSOCIACOES, DIARIOS_PROPRIOS, diariosPorUf, urlsRetencao, processarUf, emRodizio, fatiaIa, podarPendentes };
+module.exports = { ASSOCIACOES, DIARIOS_PROPRIOS, diariosPorUf, urlsRetencao, processarUf, emRodizio, fatiaIa, podarPendentes, salvarEstado };

@@ -283,10 +283,18 @@ function objetoConferido(objeto, fonte) {
   return objeto.length >= 10 && palavras.length && palavras.filter((p) => fonte.includes(p)).length / palavras.length >= 0.5 ? objeto : null;
 }
 
-// Data da IA só vale entre a véspera da publicação e um ano depois.
-function aberturaConferida(bruto, publicacaoIso) {
+// A data tem de estar escrita no texto do próprio aviso ("08/01/2027", "8.1.27", "8 de janeiro de 2027"): no lote,
+// a IA pode trocar a data de um aviso pela do vizinho.
+function dataNoTexto(iso, fonte) {
+  const [a, m, d] = iso.split("-").map(Number);
+  const numerica = new RegExp(String.raw`(?<!\d)0?${d}\s*[/.-]\s*0?${m}\s*[/.-]\s*(?:${a}|${a % 100})(?!\d)`);
+  return numerica.test(fonte) || new RegExp(String.raw`(?<!\d)0?${d}\s*(?:º|o)?\s*de\s+${MESES[m - 1]}\s+de\s+${a}`).test(fonte);
+}
+
+// Data da IA só vale entre a véspera da publicação e um ano depois, e se estiver no texto (fonte já normalizada).
+function aberturaConferida(bruto, publicacaoIso, fonte) {
   const ab = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(bruto);
-  if (!ab) return null;
+  if (!ab || (fonte !== undefined && !dataNoTexto(ab[1], fonte))) return null;
   const dias = (Date.parse(ab[1]) - Date.parse(String(publicacaoIso || ab[1]).slice(0, 10))) / 86400000;
   return dias >= -1 && dias <= 365 ? `${ab[1]}T${ab[2] || "00:00"}:00` : null;
 }
@@ -313,7 +321,7 @@ function validarSaidaIa(saida, texto, publicacaoIso) {
   const campos = {
     ehOportunidade: saida.ehOportunidade === true,
     objeto: objetoConferido(textoIa(saida.objeto), fonte),
-    abertura: aberturaConferida(textoIa(saida.abertura, 20), publicacaoIso),
+    abertura: aberturaConferida(textoIa(saida.abertura, 20), publicacaoIso, fonte),
     numero: numeroConferido(textoIa(saida.numero, 10), fonte),
     ano: Number.isInteger(saida.ano) && saida.ano >= 2000 && saida.ano <= 2100 ? saida.ano : null,
     modalidade: nomeModalidade(textoIa(saida.modalidade, 60)),
@@ -414,7 +422,8 @@ const INSTRUCAO_LOTE = "Você lê VÁRIAS publicações de diário oficial brasi
 
 // itens: [{ texto, publicacao }] -> { saidas: [objeto|null por item, na mesma ordem], uso, modelo } | null.
 async function chamarIaLote({ itens, apiKey, modelos, fetchImpl = fetch, reservas = provedoresReserva() }) {
-  const usuario = itens.map((it, i) => `=== PUBLICAÇÃO ${i + 1} (data ${it.publicacao || "desconhecida"}) ===\n${mascararCpf(String(it.texto).slice(0, MAX_TEXTO_LOTE))}`).join("\n\n");
+  // "===" dentro do texto viraria um marcador falso de publicação e embaralharia os índices.
+  const usuario = itens.map((it, i) => `=== PUBLICAÇÃO ${i + 1} (data ${it.publicacao || "desconhecida"}) ===\n${mascararCpf(String(it.texto).slice(0, MAX_TEXTO_LOTE)).replace(/={3,}/g, "--")}`).join("\n\n");
   const maxTokens = 700 * itens.length + 300;
   const porIndice = (obj) => {
     const lista = Array.isArray(obj?.avisos) ? obj.avisos : [];
@@ -437,7 +446,7 @@ async function chamarIaLote({ itens, apiKey, modelos, fetchImpl = fetch, reserva
 }
 
 // Pré-filtro antes de gastar IA: matéria sem nenhuma palavra de compra pública não vale uma chamada.
-const PALAVRAS_LICITACAO = /licitacao|pregao|dispensa|concorrencia|chamamento|chamada publica|\bedital\b|cotacao|credenciamento|\bleilao\b|tomada de precos/;
+const PALAVRAS_LICITACAO = /licitacao|pregao|dispensa|concorrencia|chamamento|chamada publica|\bedital\b|cotacao|credenciamento|\bleilao\b|tomada de precos|\bconcurso\b|dialogo competitivo|registro de precos|\brdc\b/;
 const temCaraDeLicitacao = (texto) => PALAVRAS_LICITACAO.test(normalizar(String(texto ?? "").slice(0, 4000)));
 
 // ---------- Uma matéria com vários avisos ("torna público os seguintes procedimentos", resenha do CSC) ----------

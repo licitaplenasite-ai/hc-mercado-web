@@ -56,7 +56,8 @@ async function listar(ctx) {
   const publicacoes = [];
   const lidas = [];
   for (const c of resposta.data.map(cartaoDe)) {
-    if (!c.tipo) continue;
+    // TDC_ID vai para a URL e para a chave: só número. Sem data de publicação a retenção nunca apagaria a linha.
+    if (!c.tipo || !/^\d+$/.test(c.id) || !/^\d{4}-\d{2}-\d{2}$/.test(c.publicacao || "")) continue;
     const base = {
       idExterno: c.id, titulo: c.titulo, tipo: c.tipo, publicacao: c.publicacao, edicao: c.edicao, pagina: null,
       orgao: { nome: c.entidade || "Município (MA)", municipio: municipioDaEntidade(c.entidade), uf: "MA", esfera: "M", setor: null },

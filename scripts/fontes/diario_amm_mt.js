@@ -89,7 +89,8 @@ async function listar(ctx) {
   const lidas = [];
   for (const c of porId.values()) {
     const tipo = classificar(c.titulo);
-    if (!tipo) continue;
+    // Sem data de publicação a retenção nunca apagaria a linha: fica de fora.
+    if (!tipo || !c.publicacao) continue;
     const base = {
       idExterno: c.id, titulo: c.titulo, tipo, publicacao: c.publicacao, edicao: null, pagina: null,
       orgao: { nome: c.entidade || "Município (MT)", municipio: municipioDaEntidade(c.entidade), uf: "MT", esfera: "M", setor: null },
