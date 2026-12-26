@@ -263,7 +263,7 @@
     const caixa = el(doc, 'div', { class: 'acn-cabecalho' });
     const c = cad || cadastroDaFicha(ficha);
     if (!c) {
-      caixa.append(el(doc, 'p', { class: 'dica-clique', texto: `CNPJ ${cnpjFormatado(cnpj)} — dados cadastrais não encontrados.` }));
+      caixa.append(el(doc, 'p', { class: 'dica-clique', texto: `CNPJ ${cnpjFormatado(cnpj)} — dados cadastrais não carregaram agora.` }));
       return caixa;
     }
     const cnaes = [c.cnae_principal && `${c.cnae_principal.codigo} — ${c.cnae_principal.descricao || ''} (principal)`, ...(c.cnaes_secundarios || []).map((x) => `${x.codigo} — ${x.descricao || ''}`)].filter(Boolean);
@@ -293,8 +293,9 @@
   const ROTULO_NIVEL = { alto: 'Alto', medio: 'Atenção', info: 'Info' };
   function blocoAlertas(doc, alertas, sanc, hoje, LicitaSancoes) {
     const caixa = secao(doc, 'acn-alertas', 'Alertas');
-    // Consulta CEIS/CNEP que falhou não vira aviso ao cliente: só some o selo e o "Nenhum alerta".
-    if (sanc && !sanc.erro && LicitaSancoes) { const selo = LicitaSancoes.montarSelo(doc, sanc, hoje); if (selo) caixa.append(selo); }
+    // Consulta CEIS/CNEP que falhou: frase curta, sem falar de falha; some o selo e o "Nenhum alerta".
+    if (sanc && sanc.erro) caixa.append(el(doc, 'p', { class: 'dica-clique', texto: 'Sanções (CEIS/CNEP): confira de novo em alguns minutos.' }));
+    else if (sanc && LicitaSancoes) { const selo = LicitaSancoes.montarSelo(doc, sanc, hoje); if (selo) caixa.append(selo); }
     if (alertas.length) {
       caixa.append(el(doc, 'ul', { class: 'ficha-lista' }, alertas.map((x) => el(doc, 'li', { class: x.nivel === 'alto' ? 'aviso' : null, 'data-nivel': x.nivel },
         el(doc, 'strong', { texto: `${ROTULO_NIVEL[x.nivel]}: ` }), x.texto))));

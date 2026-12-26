@@ -160,7 +160,7 @@
   }
   // A mensagem do servidor cita o nome técnico do campo; a tela mostra o rótulo.
   function mensagemDoErro(status, corpo) {
-    if (status === 503) return 'O perfil da empresa ainda não está disponível neste ambiente.';
+    if (status === 503) return 'Não foi possível abrir o perfil da empresa agora. Tente de novo em instantes.';
     if (status === 403) return 'Seu acesso é só de leitura. Peça a um gestor para preencher o perfil.';
     const erro = corpo?.erro || 'Não foi possível concluir. Tente novamente.', campo = corpo?.campo;
     if (!campo) return erro;

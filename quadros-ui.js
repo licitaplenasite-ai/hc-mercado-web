@@ -36,6 +36,8 @@
     return mapa;
   }
 
+  // Regra nossa (P0001), permissão e sessão em português; o resto do banco vira o texto padrão (detalhe só no console).
+  const amigavel = (e, padrao) => (e?.code === 'P0001' && e.message ? e.message : e?.code === '42501' ? 'Sem permissão para isso. Peça acesso ao responsável da conta.' : e?.code === 'PGRST301' || /JWT/i.test(e?.message || '') ? 'Sua sessão expirou. Entre de novo.' : padrao);
   // Erros do PostgREST/gatilho em português para quem usa.
   function mensagemErro(erro, contexto) {
     const msg = String(erro?.message || '');
@@ -44,6 +46,7 @@
     if (/Limite de (\d+)/.test(msg)) return `Limite atingido: até ${msg.match(/Limite de (\d+)/)[1]} neste quadro ou empresa.`;
     if (erro?.code === '42501' || erro?.semPermissao) return 'Seu acesso a esta empresa é só de leitura.';
     if (erro?.code === 'P0001' && msg) return msg; // regra de negócio nossa, já em português
+    if (erro?.code === 'PGRST301' || /JWT/i.test(msg)) return 'Sua sessão expirou. Entre de novo.';
     console.warn('Quadros: não salvo', erro);
     return 'Não foi possível salvar. Tente de novo.';
   }
@@ -138,7 +141,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
         sb.from('operacao_processos').select('id,numero,objeto').eq('empresa_id', empresa).neq('status', 'arquivado').order('criado_em', { ascending: false }).limit(300),
       ]);
       if (empresa !== estado.empresaId) return;
-      if (q.error) { console.warn('Quadros: leitura falhou', q.error); aviso(q.error.code === 'P0001' ? q.error.message : 'Não foi possível abrir os quadros. Atualize a página.', 'erro'); return; }
+      if (q.error) { console.warn('Quadros: leitura falhou', q.error); aviso(amigavel(q.error, 'Não foi possível abrir os quadros. Atualize a página.'), 'erro'); return; }
       estado.quadros = q.data || []; estado.processos = p.data || [];
       estado.quadroId = [escolher, estado.quadroId].find((id) => estado.quadros.some((x) => x.id === id)) || estado.quadros[0]?.id || null;
       $('quadro-atual').innerHTML = estado.quadros.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('');
@@ -199,7 +202,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
       if (error) { aviso(mensagemErro(error), 'erro'); return; }
       const colunas = COLUNAS_PADRAO.map((n, i) => ({ ...escopo(), quadro_id: data.id, nome: n, ordem: i + 1 }));
       const r = await sb.from('operacao_quadros_colunas').insert(colunas);
-      if (r.error) { console.warn('Quadros: colunas padrão', r.error); aviso(r.error.code === 'P0001' ? r.error.message : 'Quadro criado sem as colunas padrão. Crie as colunas à mão.', 'erro'); }
+      if (r.error) { console.warn('Quadros: colunas padrão', r.error); aviso(amigavel(r.error, 'Quadro criado sem as colunas padrão. Crie as colunas à mão.'), 'erro'); }
       await carregarQuadros(data.id);
     }
     async function renomearQuadro() {
@@ -336,7 +339,7 @@ ${prazo || proc ? `<div class="q-tags">${prazo}${proc}</div>` : ''}</article>`;
     (async () => {
       if (!await autenticar()) return;
       const { data: orgId, error } = await sb.rpc('bootstrap_operacao');
-      if (error) { console.warn('Quadros: organização', error); aviso(error.code === 'P0001' ? error.message : 'Não foi possível abrir a sua organização. Atualize a página.', 'erro'); return; }
+      if (error) { console.warn('Quadros: organização', error); aviso(amigavel(error, 'Não foi possível abrir a sua organização. Atualize a página.'), 'erro'); return; }
       estado.orgId = orgId;
       await carregarEmpresas();
     })();

@@ -408,7 +408,7 @@
       <p class="nota">Cada órgão abaixo tem CNPJ próprio e publica os próprios contratos e licitações. Por isso a ficha deste órgão pode mostrar poucos contratos.</p>
       <div class="fo-ente-soma"><span>${esc(t.soma)} (${esc(plural(d.total.orgaos, 'órgão', 'órgãos'))} somados)</span>
         <b>${esc(plural(d.total.contratos, 'contrato', 'contratos'))} · ${esc(brl(d.total.valor))}</b>
-        <small>Soma de órgãos diferentes, não de um só. Só este órgão: ${esc(plural(d.proprio?.contratos || 0, 'contrato', 'contratos'))}, ${esc(brl(d.proprio?.valor))}. Contratos coletados pelo robô do LicitaPlena.</small></div>
+        <small>Soma de órgãos diferentes, não de um só. Só este órgão: ${esc(plural(d.proprio?.contratos || 0, 'contrato', 'contratos'))}, ${esc(brl(d.proprio?.valor))}. Contratos reunidos pelo LicitaPlena.</small></div>
       ${d.orgaos.length ? `<div class="fo-tabela-wrap" tabindex="0" role="region" aria-label="${esc(t.titulo)}"><table class="fo-tabela"><thead><tr><th scope="col">Órgão</th><th scope="col">Tipo</th><th scope="col">Abertas agora</th><th scope="col">Contratos</th><th scope="col">Valor dos contratos</th><th scope="col" aria-label="Ação"></th></tr></thead><tbody>
         ${d.orgaos.map((o) => `<tr><td><a href="${link(o)}">${esc(o.nome)}</a><small>CNPJ ${esc(F.formatarCnpj(o.cnpj))}</small></td><td>${esc(ROTULO_TIPO[o.tipo] || 'Outros')}</td>
           <td>${o.abertas ? `<span class="fo-chip emdia">${esc(plural(o.abertas, 'aberta', 'abertas'))}</span>` : '<span class="fo-chip neutro">Nenhuma</span>'}</td><td class="num">${Number(o.contratos).toLocaleString('pt-BR')}</td><td class="num">${esc(brl(o.valor))}</td>

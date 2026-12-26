@@ -144,7 +144,7 @@ test('erro 422: campo do servidor vira id da tela e rótulo simples', () => {
   assert.equal(P.mensagemDoErro(422, { erro: 'Confira o campo banco.conta.', campo: 'banco.conta' }), 'Confira o campo Conta.');
   assert.equal(P.mensagemDoErro(422, { erro: 'premissas[2].frete_percentual deve ficar entre 0 e 100.', campo: 'premissas[2].frete_percentual' }), 'Premissas, linha 3, Frete (%) deve ficar entre 0 e 100.');
   assert.equal(P.mensagemDoErro(422, { erro: 'CPF inválido. Confira os dígitos.', campo: 'cpf_representante' }), 'CPF do representante: CPF inválido. Confira os dígitos.');
-  assert.equal(P.mensagemDoErro(503, { erro: 'qualquer' }), 'O perfil da empresa ainda não está disponível neste ambiente.');
+  assert.equal(P.mensagemDoErro(503, { erro: 'qualquer' }), 'Não foi possível abrir o perfil da empresa agora. Tente de novo em instantes.');
   assert.match(P.mensagemDoErro(403, {}), /só de leitura/);
 });
 

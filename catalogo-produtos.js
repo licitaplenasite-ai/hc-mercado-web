@@ -272,6 +272,8 @@
   }
 
   // ---------- tela ----------
+  // Regra nossa (P0001), permissão e sessão em português; o resto do banco vira o texto padrão (detalhe só no console).
+  const amigavel = (e, padrao) => (e?.code === 'P0001' && e.message ? e.message : e?.code === '42501' ? 'Sem permissão para isso. Peça acesso ao responsável da conta.' : e?.code === 'PGRST301' || /JWT/i.test(e?.message || '') ? 'Sua sessão expirou. Entre de novo.' : padrao);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const brl = (c) => (c === null ? '—' : (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
   const CAMPOS_FORM = [['nome', 'Nome do produto', 'inteiro'], ['descricao', 'Descrição', 'inteiro'], ['marca', 'Marca'], ['modelo', 'Modelo'], ['fabricante', 'Fabricante'], ['unidade', 'Unidade'],
@@ -411,7 +413,7 @@
         if (error) throw error;
       } catch (e) {
         erro.textContent = /row-level|permission|42501/i.test(e.message || '') ? SO_LEITURA
-          : /codigo_idx|duplicate key/i.test(e.message || '') ? 'Já existe um produto com este código interno.' : e?.code === 'P0001' ? e.message : 'Não foi possível salvar. Tente de novo.';
+          : /codigo_idx|duplicate key/i.test(e.message || '') ? 'Já existe um produto com este código interno.' : amigavel(e, 'Não foi possível salvar. Tente de novo.');
         console.warn('Catálogo: produto não salvo', e);
         botao.disabled = false;
         return;
@@ -452,7 +454,7 @@
       const lote = linhas.map((l) => ({ ...base, id: l.dados.id || global.crypto.randomUUID(), organizacao_id: estado.orgId, empresa_id: estado.empresaId, ...l.dados }));
       botao.disabled = true;
       const { error } = await sb.from('operacao_catalogo_produtos').upsert(lote, { onConflict: 'id' });
-      if (error) { console.warn('Catálogo: importação não gravada', error); $('.catalogo-importacao').insertAdjacentHTML('beforeend', `<p class="nota" role="alert">${error.code === 'P0001' ? `Nada foi gravado: ${esc(error.message)}` : 'Nada foi gravado. Confira a planilha e tente de novo.'}</p>`); botao.disabled = false; return; }
+      if (error) { console.warn('Catálogo: importação não gravada', error); $('.catalogo-importacao').insertAdjacentHTML('beforeend', `<p class="nota" role="alert">Nada foi gravado. ${esc(amigavel(error, 'Confira a planilha e tente de novo.'))}</p>`); botao.disabled = false; return; }
       $('.catalogo-importacao').innerHTML = ''; estado.importacao = null;
       await carregar();
       status(`Importação concluída: ${lote.length} produto(s) gravado(s).`);

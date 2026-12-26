@@ -16,7 +16,16 @@
     const origem = valor => { const url = linkSeguro(valor); return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Fonte oficial</a>` : ""; };
     const valorOpcional = valor => valor == null ? "Não informado" : dinheiro(valor);
     const valorNumero = valor => valor === "" || valor == null ? null : Number(valor);
-    const mensagemErro = erro => erro?.message || "Tente novamente.";
+    // Regra nossa (P0001) e erro da própria tela aparecem; permissão e sessão em português; o resto do banco fica no console.
+    const mensagemErro = erro => {
+      const texto = String(erro?.message || "");
+      if (erro?.code === "P0001" && texto) return texto;
+      if (erro?.code === "42501") return "Sem permissão para isso. Peça acesso ao responsável da conta.";
+      if (erro?.code === "PGRST301" || /JWT/i.test(texto)) return "Sua sessão expirou. Entre de novo.";
+      if (typeof erro?.code !== "string" && texto) return texto;
+      console.warn("Acompanhamento: erro do banco", erro);
+      return "Tente de novo em instantes.";
+    };
     const dataLocal = valor => { const instante = new Date(valor); return new Date(instante.getTime() - instante.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
     function atualizarValoresItem() {
       const form = $("form-item"), campo = nome => form.elements.namedItem(nome);
@@ -130,7 +139,7 @@
       const dados = { data_resultado: f.get("data_resultado") || null, fonte_resultado: linkSeguro(f.get("fonte_resultado")) || null, motivo_perda: f.get("motivo_perda") || null, atualizado_em: new Date().toISOString() };
       if (!itens.length) Object.assign(dados, { situacao_resultado: situacao, valor_homologado: valor });
       const { error } = await sb.from("operacao_processos").update(dados).eq("id", id).eq("organizacao_id", estado.orgId);
-      if (error) { aviso("Não foi possível salvar o resultado: " + error.message, "erro"); return; }
+      if (error) { aviso("Não foi possível salvar o resultado: " + mensagemErro(error), "erro"); return; }
       formulario.reset(); fechar("modal-resultado"); await atualizarEReabrir(id);
     }
 
@@ -171,7 +180,7 @@
         ? sb.from("operacao_itens_resultado").update(dados).eq("id", f.get("id")).eq("organizacao_id", estado.orgId)
         : sb.from("operacao_itens_resultado").insert({ ...dados, organizacao_id: estado.orgId, processo_id: id });
       const { error } = await consulta;
-      if (error) { aviso("Não foi possível salvar o item/lote: " + error.message, "erro"); return; }
+      if (error) { aviso("Não foi possível salvar o item/lote: " + mensagemErro(error), "erro"); return; }
       formulario.reset(); fechar("modal-item"); await atualizarEReabrir(id);
     }
 
@@ -180,8 +189,8 @@
       if (!item || !window.confirm(`Excluir o lançamento do ${item.tipo} ${item.identificador}? A apuração e os indicadores serão recalculados.`)) return;
       const { data: excluidos, error } = await sb.from("operacao_itens_resultado").delete()
         .eq("id", item.id).eq("processo_id", item.processo_id).eq("organizacao_id", estado.orgId).select("id");
-      if (error?.code === "23503") { aviso(error.message, "erro"); return; }
-      if (error || !excluidos?.length) { aviso("Não foi possível excluir o item/lote. Atualize a página e tente novamente." + (error ? ` ${error.message}` : ""), "erro"); return; }
+      if (error?.code === "23503") { console.warn("Acompanhamento: item/lote com vínculos", error); aviso("Este item/lote tem registros ligados a ele. Remova-os antes de excluir.", "erro"); return; }
+      if (error || !excluidos?.length) { aviso("Não foi possível excluir o item/lote. " + (error ? mensagemErro(error) : "Atualize a página e tente novamente."), "erro"); return; }
       await atualizarEReabrir(item.processo_id);
       const processo = estado.processos.find(registro => registro.id === item.processo_id);
       const restantes = doProcesso(estado.itens, item.processo_id);
@@ -198,7 +207,7 @@
         ? sb.from("operacao_ocorrencias").update(dados).eq("id", f.get("id")).eq("organizacao_id", estado.orgId)
         : sb.from("operacao_ocorrencias").insert({ ...dados, organizacao_id: estado.orgId, processo_id: id });
       const { error } = await consulta;
-      if (error) { aviso("Não foi possível salvar a ocorrência: " + error.message, "erro"); return; }
+      if (error) { aviso("Não foi possível salvar a ocorrência: " + mensagemErro(error), "erro"); return; }
       formulario.reset(); fechar("modal-ocorrencia"); await atualizarEReabrir(id);
     }
 
@@ -210,7 +219,7 @@
         ? sb.from("operacao_contratos").update(dados).eq("id", f.get("id")).eq("organizacao_id", estado.orgId)
         : sb.from("operacao_contratos").insert({ ...dados, organizacao_id: estado.orgId, processo_id: id });
       const { error } = await consulta;
-      if (error) { aviso("Não foi possível salvar o contrato: " + error.message, "erro"); return; }
+      if (error) { aviso("Não foi possível salvar o contrato: " + mensagemErro(error), "erro"); return; }
       formulario.reset(); fechar("modal-contrato"); await atualizarEReabrir(id);
     }
 
@@ -273,7 +282,7 @@
       const anexo = estado.anexos.find(item => item.id === id);
       if (!anexo) return;
       const { data: assinado, error } = await sb.storage.from("operacao-documentos").createSignedUrl(anexo.arquivo_caminho, 60);
-      if (error) { aviso("Não foi possível abrir o anexo: " + error.message, "erro"); return; }
+      if (error) { aviso("Não foi possível abrir o anexo: " + mensagemErro(error), "erro"); return; }
       window.open(assinado.signedUrl, "_blank", "noopener");
     }
 
@@ -345,7 +354,7 @@
         if (concluirPrazo) {
           const prazo = estado.prazos.find(x => x.id === concluirPrazo);
           const { error } = await sb.from("operacao_prazos_processo").update({ concluido_em: new Date().toISOString() }).eq("id", concluirPrazo).eq("organizacao_id", estado.orgId);
-          if (error) { aviso("Não foi possível concluir o prazo: " + error.message, "erro"); return; }
+          if (error) { aviso("Não foi possível concluir o prazo: " + mensagemErro(error), "erro"); return; }
           await atualizarEReabrir(prazo.processo_id);
         }
       });

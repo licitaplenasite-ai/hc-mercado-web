@@ -9,6 +9,8 @@
 // pela gaveta que já existe (avisos-celular.js). Texto do banco entra por textContent.
 (function (raiz) {
   'use strict';
+  // Regra nossa (P0001), permissão e sessão em português; o resto do banco vira o texto padrão (detalhe só no console).
+  const amigavel = (e, padrao) => (e?.code === 'P0001' && e.message ? e.message : e?.code === '42501' ? 'Sem permissão para isso. Peça acesso ao responsável da conta.' : e?.code === 'PGRST301' || /JWT/i.test(e?.message || '') ? 'Sua sessão expirou. Entre de novo.' : padrao);
   const CONVITE = 'lp-vigia-convite-celular';
 
   // Mesma regra dos robôs (scripts/chat_portais.js inicioDaSessao): a mais tarde entre o PNCP e a data do CRM.
@@ -160,10 +162,10 @@
       }
       if (r.data_sessao) patch.data_sessao = r.data_sessao;
       const salvo = await sb.rpc('definir_email_aviso_chat', { p_email: r.email });
-      if (salvo.error) { console.warn('Vigiar chat: e-mail', salvo.error); aviso(salvo.error.code === 'P0001' ? salvo.error.message : 'Não foi possível guardar o e-mail do aviso. Tente de novo.', 'erro'); return false; }
+      if (salvo.error) { console.warn('Vigiar chat: e-mail', salvo.error); aviso(amigavel(salvo.error, 'Não foi possível guardar o e-mail do aviso. Tente de novo.'), 'erro'); return false; }
     }
     const { error } = await sb.from('operacao_processos').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', processo.id);
-    if (error) { console.warn('Vigiar chat', error); aviso(error.code === 'P0001' ? error.message : `Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}. Tente de novo.`, 'erro'); return false; }
+    if (error) { console.warn('Vigiar chat', error); aviso(amigavel(error, `Não foi possível ${ligar ? 'marcar o vigia' : 'parar o vigia'}. Tente de novo.`), 'erro'); return false; }
     Object.assign(processo, patch);
     aviso(ligar ? 'Vigia marcado. Ele liga sozinho uns 10 minutos antes da sessão, e cada mensagem do pregoeiro chega no seu e-mail.' : 'Vigia desligado para este processo.', 'info');
     if (ligar) convidarCelular();

@@ -183,7 +183,7 @@
 
   // HTML do quadro "Contrato" (esc/dinheiro/data vêm da página; todo texto externo passa por esc).
   function htmlQuadroContrato(contratos, hoje, { esc, dinheiro, data }) {
-    if (!contratos.length) return '<p class="nota">Ainda não há contrato ou empenho publicado para este processo. O robô confere o PNCP e o Contratos.gov.br todo dia depois da vitória.</p>';
+    if (!contratos.length) return '<p class="nota">Ainda não há contrato ou empenho publicado para este processo. O LicitaPlena confere o PNCP e o Contratos.gov.br todo dia depois da vitória.</p>';
     const din = (v) => (v == null ? "Não informado" : dinheiro(v));
     return contratos.map((c) => {
       const s = situacaoContrato(c, hoje);

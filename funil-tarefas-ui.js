@@ -290,7 +290,7 @@
           <form class="ft-acoes" data-ft-salvar-modelo><label>Salvar estas tarefas como modelo<input maxlength="60" placeholder="Nome do modelo (ex.: Dispensa)"></label><button type="submit" class="btn-imprimir">Salvar modelo</button></form>
         </details>
         <div class="ft-monitor"><h4>Monitor do pregão</h4>
-          <p class="funil-fraco">O robô confere esta licitação no PNCP e lê as mensagens do chat que a extensão "Acompanhar chat" gravou. Quando o pregoeiro citar o CNPJ da sua empresa, você recebe aviso no celular e por e-mail.</p>
+          <p class="funil-fraco">O LicitaPlena confere esta licitação no PNCP e lê as mensagens do chat que a extensão "Acompanhar chat" gravou. Quando o pregoeiro citar o CNPJ da sua empresa, você recebe aviso no celular e por e-mail.</p>
           <form class="ft-acoes" data-ft-itens><label>Itens para acompanhar (até 10)<input inputmode="numeric" placeholder="Ex.: 1, 3, 7" value="${esc(itens.join(', '))}"></label><button type="submit" class="btn-imprimir">Salvar itens</button></form>
           <p class="funil-fraco">${itens.length ? `Acompanhando os itens ${esc(itens.join(', '))}: só mudanças e mensagens desses itens (e as que citam sua empresa) geram aviso.` : 'Sem itens escolhidos: toda mudança gera aviso.'}</p>
         </div>`;
@@ -390,7 +390,7 @@
         const t = acharTarefa(form.dataset.ftAnexo);
         ocupado = true;
         let anexoId;
-        try { anexoId = await ctx.anexar(arquivo, t); } catch (e) { ocupado = false; aviso(e.message || 'Não foi possível enviar o documento.'); return; }
+        try { anexoId = await ctx.anexar(arquivo, t); } catch (e) { ocupado = false; console.warn('Tarefas: anexo', e); aviso('Não foi possível enviar o documento. Tente de novo em instantes.'); return; }
         ocupado = false;
         await salvar(mudarTarefa(t.id, (x) => ({ ...x, anexo_id: anexoId, feita_em: new Date().toISOString() })));
       } else if (form.hasAttribute('data-ft-salvar-modelo')) {
@@ -398,14 +398,14 @@
         if (!nome) { aviso('Dê um nome ao modelo.'); return; }
         ocupado = true;
         try { const m = await ctx.salvarModelo(nome, paraModelo(secoesDo(atual()))); modelos = [...modelos, m]; mensagem = ''; desenhar(); }
-        catch (e) { aviso(e.message || 'Não foi possível salvar o modelo.'); }
+        catch (e) { console.warn('Tarefas: modelo', e); aviso('Não foi possível salvar o modelo. Tente de novo em instantes.'); }
         finally { ocupado = false; }
       } else if (form.hasAttribute('data-ft-itens')) {
         const novos = itensDoTexto(campo.value);
         if (!novos) { aviso('Informe até 10 números de item, separados por vírgula.'); return; }
         ocupado = true;
         try { await ctx.salvarItens(novos); itens = novos; mensagem = ''; desenhar(); }
-        catch (e) { aviso(e.message || 'Não foi possível salvar os itens.'); }
+        catch (e) { console.warn('Tarefas: itens', e); aviso('Não foi possível salvar os itens. Tente de novo em instantes.'); }
         finally { ocupado = false; }
       }
     };

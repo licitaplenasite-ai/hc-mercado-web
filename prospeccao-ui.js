@@ -167,10 +167,10 @@
     if (fresco) return;
     try {
       const { data: { session } } = await sb.auth.getSession();
-      if (!session?.access_token) throw new Error('Sessão expirada. Entre novamente.');
+      if (!session?.access_token) throw Object.assign(new Error('Sessão expirada. Entre novamente.'), { status: 401 });
       const r = await fetch(`/api/prospeccao?${chave}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
       const dados = await r.json();
-      if (!r.ok) throw new Error(dados.erro || 'Consulta indisponível.');
+      if (!r.ok) throw Object.assign(new Error(dados.erro || 'Não foi possível consultar agora.'), { status: r.status });
       cache.set(chave, dados);
       // Um resultado guardado por aba (não por busca), e só as 100 primeiras linhas: o localStorage é dividido com o resto do site.
       const paraGuardar = { ...dados, linhas: (dados.linhas || []).slice(0, 100) };
@@ -182,6 +182,8 @@
       $('tabela-corpo').innerHTML = '<tr><td colspan="6" class="vazio">Não deu para consultar agora. Espere um instante e clique em Buscar de novo.</td></tr>';
       $('contador').textContent = '';
       console.warn('Prospecção: consulta falhou', e);
+      // Pedido, sessão, plano e limite são do usuário: mostra o motivo. Falha do sistema fica só no texto neutro da tabela.
+      if ([400, 401, 403, 429].includes(e.status)) aviso(e.message, 'erro');
     }
   }
 

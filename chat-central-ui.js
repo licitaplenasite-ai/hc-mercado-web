@@ -139,7 +139,7 @@
     if (!UUID.test(ativa || '')) return { semEmpresa: true };
     const pr = await sb.from('operacao_processos').select('id,empresa_id,numero,orgao,objeto,sistema,url_origem,data_sessao,chat_vigiar,chat_vigiar_desde')
       .eq('chat_vigiar', true).eq('empresa_id', ativa).order('data_sessao', { ascending: false, nullsFirst: false }).limit(100);
-    if (pr.error) return { erro: semBanco(pr.error) ? 'O vigia do chat ainda não foi ligado no banco desta conta. Fale com o suporte.' : 'Não foi possível ler os pregões vigiados agora.' };
+    if (pr.error) return { erro: semBanco(pr.error) ? 'O vigia do chat ainda não está liberado nesta conta. Fale com o suporte.' : 'Não foi possível ler os pregões vigiados agora.' };
     const processos = pr.data || [];
     const ids = processos.map((p) => p.id);
     if (!ids.length) return { processos, monitores: {}, lista: [], empresa: null };
@@ -149,7 +149,7 @@
       sb.from('operacao_monitor_processos').select('processo_id,id_compra,link_portal,encerramento_propostas').in('processo_id', ids),
       sb.from('operacao_empresas').select('cnpj,razao_social').eq('id', ativa).maybeSingle(),
     ]);
-    if (mu.error) return { erro: semBanco(mu.error) ? 'O monitor do chat ainda não foi ligado no banco desta conta.' : 'Não foi possível ler as mensagens agora.' };
+    if (mu.error) return { erro: semBanco(mu.error) ? 'O monitor do chat ainda não está liberado nesta conta.' : 'Não foi possível ler as mensagens agora.' };
     const monitores = {};
     for (const m of mo.error ? [] : mo.data || []) monitores[m.processo_id] = m;
     return { processos, monitores, lista: mensagens(mu.data), empresa: em.error ? null : em.data };

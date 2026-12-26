@@ -121,7 +121,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 </div>
 <script src="ficha-orgao.js?v=20261226a"></script>
 <script src="seletor-ufs.js"></script>
-<script src="orgaos-navegacao.js?v=20261226a"></script>
+<script src="orgaos-navegacao.js?v=20261226b"></script>
 <script>
 (() => {
   'use strict';
@@ -580,7 +580,9 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   }
   async function gravar(acao, mensagem) {
     const { error } = await acao;
-    if (error) { console.warn('Órgão: não salvo', error); aviso(error.code === 'P0001' ? error.message : 'Não foi possível salvar. Tente de novo.', 'erro'); return false; }
+    // Regra nossa (P0001), permissão e sessão em português; o resto do banco vira o texto padrão (detalhe só no console).
+    const amigavel = (e, padrao) => (e?.code === 'P0001' && e.message ? e.message : e?.code === '42501' ? 'Sem permissão para isso. Peça acesso ao responsável da conta.' : e?.code === 'PGRST301' || /JWT/i.test(e?.message || '') ? 'Sua sessão expirou. Entre de novo.' : padrao);
+    if (error) { console.warn('Órgão: não salvo', error); aviso(amigavel(error, 'Não foi possível salvar. Tente de novo.'), 'erro'); return false; }
     await lerRegistros(); desenhar(); aviso(mensagem, 'info'); return true;
   }
   const base = () => ({ organizacao_id: estado.orgId, orgao_chave: estado.chave, orgao_nome: (estado.nome || F.formatarCnpj(estado.cnpj)).slice(0, 300) });

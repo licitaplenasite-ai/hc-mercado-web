@@ -2837,7 +2837,7 @@
         if (orgao) q = q.ilike("orgao", `%${orgao}%`);
         if (["14133", "10520", "8666"].includes(lei)) q = q.eq("lei", lei);
         const { data, error } = await q;
-        if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message || "") ? "O banco de peças ainda não está ligado neste ambiente." : "Não foi possível buscar as peças agora.");
+        if (error) { console.warn("Peças: busca falhou", error); throw new Error("Não foi possível buscar as peças agora. Tente de novo em instantes."); }
         return data || [];
       },
       baixarWord: async (minuta) => {
@@ -5701,7 +5701,7 @@
 
   // ---- Funil: filtros, lista, Arquivados, favoritas e checklist (funil-checklist-ui.js) ----
   const filtrosFunil = { visao: "quadro", texto: "", portal: "", modalidade: "", de: "", ate: "", favoritas: false };
-  const SEM_COLUNA_CHECKLIST = "O banco ainda não tem o checklist do Funil. Peça ao suporte para rodar supabase/operacao_funil_checklist.sql.";
+  const SEM_COLUNA_CHECKLIST = "O checklist do Funil ainda não está liberado nesta conta. Fale com o suporte.";
   function mostrarVistaFunil(visao) {
     document.getElementById("kanban-quadro").hidden = visao !== "quadro";
     document.getElementById("funil-lista").hidden = visao !== "lista";
@@ -5771,7 +5771,7 @@
     });
   }
   // ---- Funil v3: tarefas do cartão, monitor por item, Prospecta e metas (funil-tarefas-ui.js, funil-metas-ui.js, funil_v3.sql) ----
-  const SEM_FUNIL_V3 = "O banco ainda não tem as tarefas avançadas do Funil. Peça ao suporte para rodar supabase/funil_v3.sql.";
+  const SEM_FUNIL_V3 = "As tarefas avançadas do Funil ainda não estão liberadas nesta conta. Fale com o suporte.";
   function datasTarefasCard(edital) { return { abertura: edital.dataSessao || edital.encerramento || null, ata: edital.dataResultado || null }; }
   function htmlTarefasCardFunil(id, edital, valorStatus) {
     const c = LicitaFunilTarefas.contar(edital.tarefasCard, LicitaFunilTarefas.datasDoCard(edital.tarefasCard, datasTarefasCard(edital)));
@@ -5789,7 +5789,7 @@
     const { organizacaoId } = await empresaOperacionalParaDossie(empresaId);
     const { data, error } = await window.__sbClient.from("operacao_processos").update(campos)
       .eq("id", edital.processoId).eq("organizacao_id", organizacaoId).eq("empresa_id", empresaId).select("id");
-    if (error) throw new Error(erroColunaFunil(error) ? SEM_FUNIL_V3 : error.code === "23514" ? (error.message || "O banco recusou: confira a tarefa.") : "O banco não aceitou a mudança. Confira a conexão e tente de novo.");
+    if (error) throw new Error(erroColunaFunil(error) ? SEM_FUNIL_V3 : error.code === "23514" ? "Confira a tarefa: algum campo não foi aceito." : "Não foi possível salvar a mudança. Tente de novo em instantes.");
     if (!data?.length) throw new Error("Seu acesso não permite mudar esta licitação. Peça a um administrador da conta.");
     const atual = lerMapa("kanban-editais", empresaId)[id];
     if (atual) salvarSnapshotKanban(id, { ...atual, ...retrato }, empresaId);
@@ -5874,7 +5874,7 @@
       },
     });
   }
-  document.getElementById("funil-metas").addEventListener("click", () => { void abrirMetasFunil().catch((e) => avisarSincronizacaoOperacional("Não foi possível abrir as metas: " + e.message, true)); });
+  document.getElementById("funil-metas").addEventListener("click", () => { void abrirMetasFunil().catch((e) => (console.warn("Metas do Funil:", e), avisarSincronizacaoOperacional("Não foi possível abrir as metas agora. Tente de novo em instantes.", true))); });
   async function restaurarArquivadoFunil(processoId, botao) {
     const p = arquivadosFunil.find((x) => x.id === processoId);
     if (!p) return;
@@ -8530,7 +8530,7 @@
           metaEl.textContent = metaBoletim(ufs, palavras, " · a atualização não trouxe novos resultados; mantendo a última edição disponível");
           return;
         }
-        alvo.innerHTML = avisoHtml + '<div class="aviso">Nenhuma oportunidade para o seu filtro por enquanto.</div>';
+        alvo.innerHTML = avisoHtml + (resp.falhaConexao ? '<div class="aviso">Não foi possível buscar agora. Tente de novo em instantes.</div>' : '<div class="aviso">Nenhuma oportunidade para o seu filtro por enquanto.</div>');
               bolResultadosCompletos = [];
               if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
         return;
@@ -9338,7 +9338,7 @@
 
       if (anterior) definirNotaResultadoOportunidades(alvo, `Atualizado com o PNCP às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`);
       if (resultados.length === 0) {
-        alvo.innerHTML = avisoConexao + '<div class="aviso">Nenhuma oportunidade aberta encontrada agora para esse filtro.</div>';
+        alvo.innerHTML = avisoConexao + (falhaConexao ? '<div class="aviso">Não foi possível buscar agora. Tente de novo em instantes.</div>' : '<div class="aviso">Nenhuma oportunidade aberta encontrada agora para esse filtro.</div>');
         return;
       }
 
@@ -10279,9 +10279,9 @@
   function renderizarRaioXFornecedor(dados, status) {
     const alvo = document.getElementById("fn-resultado");
     // Sem nenhum documento (inclui a resposta de erro, que não traz totalDocumentos): só o aviso, sem cartões "undefined".
-    // Só sessão (401) e limite (429) mostram o motivo do servidor; falha do portal fica neutra (vai para o admin).
+    // Pedido (400), sessão (401), plano/teste (403) e limite (429) mostram o motivo do servidor; falha do portal fica neutra.
     if (dados.erro && !dados.totalDocumentos) {
-      const motivo = status === 401 || status === 429 ? dados.erro : "Não foi possível consultar agora. Tente de novo em alguns instantes.";
+      const motivo = [400, 401, 403, 429].includes(status) ? dados.erro : "Não foi possível consultar agora. Tente de novo em alguns instantes.";
       alvo.innerHTML = `<div class="aviso">${escapeHtml(motivo)}</div>`;
       return;
     }

@@ -108,7 +108,7 @@
     const raiz = el(doc, 'div', 'mp');
     raiz.append(el(doc, 'h2', 'app-subtitulo', 'Mudou algo no edital?'));
     if (!monitor) {
-      raiz.append(el(doc, 'p', 'mp-apoio', 'Este processo ainda não está no monitor. O robô acompanha processos com número de controle do PNCP '
+      raiz.append(el(doc, 'p', 'mp-apoio', 'Este processo ainda não está no monitor. O LicitaPlena acompanha processos com número de controle do PNCP '
         + '(ou compra do Compras.gov) e confere de hora em hora; a primeira conferência sai em até 1 hora depois de salvar o processo.'));
       alvo.replaceChildren(raiz);
       return;

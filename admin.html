@@ -1296,7 +1296,8 @@
     marcarContador("cobranca", (cob?.em_atraso || []).length + (cob?.vence_hoje || []).length);
     marcarContador("clientes", Number(data.pendentes) || 0);
     marcarContador("normas", normas);
-    marcarContador("saude", robosComProblema.length + audProblema.length);
+    // Robô (dado gravado) e workflow (auditoria) costumam ser o mesmo problema visto de dois lados; sem mapa entre eles, conta o maior.
+    marcarContador("saude", Math.max(robosComProblema.length, audProblema.length));
     marcarContador("boletim", falhasHoje);
   }
 
