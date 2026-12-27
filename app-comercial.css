@@ -75,6 +75,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
    grade (Meu dia, alertas e empresas na mesma largura): cartão sozinho ocupa a linha, como o Meu dia; em par, metade
    cada; o que sobra numa linha fica do tamanho de uma coluna. Cartões da mesma linha já ficam da mesma altura (stretch do grid); sem igualar linhas, para não esticar cartão curto. */
 .hoje-empresa{max-width:none;min-width:0}
+/* Dono (27/12): em tela larga o Hoje ficava numa coluna de 960 px no meio, com sobra dos lados. Só no Hoje a área cresce
+   até 1280 px: cabem 3 colunas e alertas/empresas ficam alinhados na mesma grade. As outras telas seguem em 960 px. */
+.app-principal:has(> #hoje:not([hidden])){max-width:1280px}
 @media (min-width:641px){
   .hoje-lista{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
 }
