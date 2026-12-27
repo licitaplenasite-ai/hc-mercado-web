@@ -92,6 +92,17 @@
     return null;
   }
   const casa = (texto, termos) => termoQueCasa(texto, termos) !== null;
+  // "Não quero ver" e "Precisa ter também" (auditoria 27/12: "ar" derrubava "material hospitalar", "obra" derrubava
+  // "mão de obra" por pedaço de palavra, "pneus" não excluía "pneu"): mesma palavra inteira + plural do casa(), sem
+  // sinônimos (excluir "escritório" não pode sumir com "material de expediente"). Termo sem palavra útil: false.
+  // Expressão é palavra por palavra: excluir "obra" tira também "mão de obra" (tem a palavra "obra").
+  function contem(texto, termo) {
+    const ps = palavras(termo);
+    if (!ps.length) return false;
+    const lista = palavras(texto);
+    const doTexto = new Set(lista);
+    return ps.every((p) => palavraCasa(p, doTexto, lista));
+  }
   const umaPalavra = (termo) => palavras(termo).length === 1;
   const confiaNaBusca = (termo) => { const ps = palavras(termo); return ps.length === 1 && ps[0].length >= 3; };
 
@@ -188,7 +199,7 @@
       .filter((e, i, l) => l.indexOf(e) === i).slice(0, MAX_ETIQUETAS);
   }
 
-  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, umaPalavra, confiaNaBusca, executar, etiquetas };
+  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, contem, umaPalavra, confiaNaBusca, executar, etiquetas };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     if (require.main === module) {

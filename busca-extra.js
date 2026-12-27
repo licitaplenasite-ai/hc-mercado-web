@@ -14,7 +14,9 @@
   const PORTAIS = ["Compras.gov.br", "Portal de Compras Públicas", "Licitanet", "BLL", "BNC", "BBMNET", "BR Conectado", "Licitações-e (BB)", "Licitar Digital", "Licita+Brasil", "LicitaCon (TCE-RS)"];
 
   // "Limitar": cada termo precisa aparecer (o campo de palavras-chave aceita qualquer um deles).
-  const temTodos = (objeto, limitar) => { const t = norm(objeto); return lista(limitar).every((p) => t.includes(p)); };
+  // Palavra inteira + plural, a regra do boletim (CasarTermos.contem): "pneus" acha "pneu", "ar" não acha "hospitalar".
+  const casar = () => raiz.CasarTermos || require("./casar-termos.js");
+  const temTodos = (objeto, limitar) => lista(limitar).every((p) => !casar().palavras(p).length || casar().contem(objeto, p));
   // shortcut: ME/EPP e SRP pelo texto do objeto e pelo campo srp do robô; o PNCP só marca ME/EPP item a item.
   const ME_EPP = /exclusiv\w*\b.{0,60}\b(me|epp|mei|microempresas?|pequeno porte)\b|\b(me|epp)\s*\/\s*(me|epp)\b.{0,30}exclusiv/;
   const exclusivaMeEpp = (r) => ME_EPP.test(norm(r && r.objeto));

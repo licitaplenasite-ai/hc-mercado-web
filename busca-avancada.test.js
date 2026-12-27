@@ -122,3 +122,15 @@ test("passaNoBoletim: tira o que tem palavra excluída e exige todas as de 'prec
   assert.equal(B.passaNoBoletim("Qualquer objeto", {}), true);
   assert.equal(B.passaNoBoletim("Qualquer objeto", null), true);
 });
+
+// Auditoria 27/12: pedaço de palavra excluía demais ("ar" em "hospitalar") e o plural não excluía o singular.
+test("textoExcluido e passaNoBoletim: palavra inteira com plural (regra do CasarTermos)", () => {
+  assert.equal(B.textoExcluido("Material hospitalar", "ar"), false);
+  assert.equal(B.textoExcluido("Aquisição de ar condicionado", "ar"), true);
+  assert.equal(B.textoExcluido("Aquisição de pneu aro 15", "pneus"), true);
+  assert.equal(B.textoExcluido("Serviço de manobra", "obra"), false);
+  // Regra do dono: palavra inteira. "mão de obra" tem a palavra "obra", então excluir "obra" tira também.
+  assert.equal(B.textoExcluido("Contratação de mão de obra", "obra"), true);
+  assert.equal(B.passaNoBoletim("Aquisição de pneu aro 15", { limitar: "pneus" }), true, "limitar aceita o plural");
+  assert.equal(B.passaNoBoletim("Aquisição de pneu aro 15", { limitar: "de" }), true, "termo sem palavra útil não é exigido");
+});

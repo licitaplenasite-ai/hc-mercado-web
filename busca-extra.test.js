@@ -158,3 +158,8 @@ test("itens: produto ou serviço e faixa de valor unitário estimado", () => {
   assert.deepEqual(B.partesControle("12345678000190-1-000123/2026"), { cnpj: "12345678000190", sequencial: 123, ano: 2026 });
   assert.equal(B.partesControle("lixo"), null);
 });
+
+test("limitar: palavra inteira com plural (auditoria 27/12)", () => {
+  assert.equal(B.temTodos("Aquisição de pneu aro 15", "pneus"), true);
+  assert.equal(B.temTodos("Material hospitalar", "ar"), false);
+});
