@@ -159,6 +159,11 @@ test("itens: produto ou serviço e faixa de valor unitário estimado", () => {
   assert.equal(B.partesControle("lixo"), null);
 });
 
+test("limitar: palavra inteira com plural (auditoria 27/12)", () => {
+  assert.equal(B.temTodos("Aquisição de pneu aro 15", "pneus"), true);
+  assert.equal(B.temTodos("Material hospitalar", "ar"), false);
+});
+
 test("noPeriodo: data só com dia não some no 1º dia do filtro (compara o dia, sem fuso)", () => {
   const r = { publicacao: "2026-12-20", encerramento: "2026-12-30T09:00:00" };
   assert.equal(B.noPeriodo(r, "", "2026-12-20", "2026-12-20"), true);

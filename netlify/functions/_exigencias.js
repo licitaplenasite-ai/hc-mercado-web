@@ -4,14 +4,15 @@
 // listou ganha selo, e documento não lido trava a etapa em "aguardando_leitura".
 // O dono já perdeu uma licitação por uma declaração escondida num anexo.
 const { createHash } = require("node:crypto");
-const { catalogarRequisitos, paginasDaFonte, localizarReferencia } = require("./_edital_operacional");
+const { catalogarRequisitos, paginasDaFonte, localizarReferencia, ME_EPP_EXCLUSIVA } = require("./_edital_operacional");
 
 const LIMITE_TRECHO = 600;
 const GATILHO = /declar|sob pena|inabilita|desclassifica|amostra|vistoria|visita|garantia|atestado|registro no|anexo [^.]{0,80}modelo/i;
 // Fortes valem por página: foi uma declaração numa página sem extração, num documento
 // que já tinha outra exigência, que fez o dono perder uma licitação. "modelo de
 // declaração" e "sob pena de inabilitação" já caem em declar/inabilita.
-const GATILHO_FORTE = /declar|inabilita|desclassifica|amostra|vistoria|visita t|garantia de proposta|atestado|registro no/i;
+// ME/EPP exclusiva por item e cota reservada (CIM Norte/ES, pág. 6: "para os itens 2, 5, 13… participação é exclusiva").
+const GATILHO_FORTE = new RegExp(`declar|inabilita|desclassifica|amostra|vistoria|visita t|garantia de proposta|atestado|registro no|${ME_EPP_EXCLUSIVA.source}`, "i");
 // Fracos aparecem em quase toda página (sanções); continuam só por documento.
 const GATILHO_FRACO = /sob pena|garantia|visita|anexo [^.]{0,80}modelo/i;
 const MAX_ALERTAS_POR_DOCUMENTO = 8;
@@ -133,6 +134,8 @@ function juntarExigencias({ fonteRegras, dossieIA, textoFonte, documentos } = {}
   return { exigencias: exigencias.map(({ chaves: _chaves, ...e }) => ({ ...e, categoria: classificar(e) })), avisos };
 }
 
+// Participação exclusiva ME/EPP e cota reservada ficam em "proposta" (decidem em quais itens a empresa pode ofertar),
+// salvo quando a cláusula também pede amostra, visita ou atestado: aí a categoria é essa e ME/EPP vira motivo extra.
 const REGRAS_CATEGORIA = [
   ["amostra", /amostra|prova de conceito/],
   ["visita", /visita|vistoria/],
@@ -154,7 +157,9 @@ function classificar(exigencia) {
   const campo = exigencia?.categoriaFonte;
   if (["exigeAmostra", "exigeVisitaTecnica", "garantiaProposta", "prazoEntrega"].includes(campo)) return POR_CAMPO[campo];
   const texto = simples(exigencia?.texto);
-  return REGRAS_CATEGORIA.find(([, re]) => re.test(texto))?.[0] || POR_CATEGORIA_IA[exigencia?.categoriaIA] || POR_CAMPO[campo] || "execucao";
+  const regra = REGRAS_CATEGORIA.find(([, re]) => re.test(texto))?.[0];
+  if (ME_EPP_EXCLUSIVA.test(texto) && !["amostra", "visita", "tecnica"].includes(regra)) return "proposta";
+  return regra || POR_CATEGORIA_IA[exigencia?.categoriaIA] || POR_CAMPO[campo] || "execucao";
 }
 
 // Exigência → operacao_documentos.tipo (nomes fixos do select de operacao.html). A view
@@ -182,7 +187,10 @@ function tipoDocumentoDaExigencia(texto, categoria) {
   const t = simples(texto).replace(/caixa economica federal|lei federal|governo federal|justica (?:federal|estadual)|distrito federal/g, " ");
   if (t && CERTIDAO_FALENCIA.test(t) && !/declara|dispensad/.test(t)) return "Certidão de falência";
   if (!t || SEM_TIPO.test(t)) return null;
-  const tipos = TIPOS_DOCUMENTO.filter(([, re]) => re.test(t)).map(([tipo]) => tipo);
+  // Certidão só quando o texto pede certidão/prova de regularidade: regra de desempate ME/EPP que cita a "Receita
+  // Federal" virava "Certidão Federal" e a Central mostrava vigente sem o edital pedir nada (auditoria 27/12/2026).
+  const pedeCertidao = /certid|regularidade|\bcnd\b|\bcrf\b|\bcndt\b|prova de (?:inscricao|inexistencia)|quitacao/.test(t);
+  const tipos = TIPOS_DOCUMENTO.filter(([tipo, re]) => re.test(t) && (pedeCertidao || !/^(?:CNDT|FGTS|Certidão)/.test(tipo))).map(([tipo]) => tipo);
   // Mais de um tipo numa frase ("Fazenda Federal, Estadual e Municipal"): não dá para cruzar um só.
   return tipos.length === 1 ? tipos[0] : null;
 }
@@ -205,7 +213,14 @@ const UFS = { AC: "acre", AL: "alagoas", AP: "amapa", AM: "amazonas", BA: "bahia
   GO: "goias", MA: "maranhao", MT: "mato grosso", MS: "mato grosso do sul", MG: "minas gerais", PA: "para", PB: "paraiba", PR: "parana",
   PE: "pernambuco", PI: "piaui", RJ: "rio de janeiro", RN: "rio grande do norte", RS: "rio grande do sul", RO: "rondonia", RR: "roraima",
   SC: "santa catarina", SP: "sao paulo", SE: "sergipe", TO: "tocantins" };
-const ehTROuMinuta = (o) => o.minuta || /termo.?de.?refer|\btr\b|minuta|contrato/i.test(o.documento || "");
+// Só minuta/contrato: o TR é onde a exigência técnica costuma estar de verdade (e é o que vale, revisão 27/12/2026).
+const ehMinuta = (o) => o.minuta || /minuta|contrato/i.test(o.documento || "");
+// "Não será exigida amostra" não é "exige amostra".
+// Só o termo logo depois da negação: em "não será exigida visita, sendo obrigatória amostra" a amostra continua.
+// "nem será obrigatória a visita" continua a negação; "para ME", "das ME e EPP", "do item 3" restringem (não é total).
+const RESTRICAO = "(?![a-z]*\\s+(?:para|das|dos|do|da|de|aos|as)\\s+(?:as\\s+|os\\s+|a\\s+|o\\s+)?(?:me\\b|epp\\b|microempresa|empresas? de pequeno|pequeno porte|ite(?:m|ns)\\b|lotes?\\b))";
+const negado = (t, termo) => new RegExp(`\\b(?:nao|nem) (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*\\s+(?:(?:a|o|as|os|de|da|do|das|dos|apresentacao|realizacao|entrega)\\s+){0,3}${termo}${RESTRICAO}|${termo}[^.;,]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)[a-z]*${RESTRICAO}`).test(t);
+const DISPENSA_ME = /(?:nao sera exigid|dispensad)[a-z]*\s+(?:[a-z]+\s+){0,3}?(?:para|das|dos|aos|as)\s+(?:as\s+|os\s+)?(?:me\b|epp\b|microempresa|empresas? de pequeno|pequeno porte)/;
 
 function ufsCitadas(original, t) {
   const porNome = Object.entries(UFS).filter(([uf, nome]) => new RegExp(`(?:estado|governo) d[eoa] ${nome}\\b${uf === "MT" ? "(?! do sul)" : ""}`).test(t)).map(([uf]) => uf);
@@ -218,9 +233,10 @@ function motivosIncomuns(e, ufSede) {
   const motivos = [];
   // "Fora da lista" só conta quando a cláusula pede algo à empresa; regra de sessão, lance ou faculdade ("poderá") não é exigência incomum.
   if (!PADRAO_14133.some((re) => re.test(t)) && PEDIDO.test(t) && !FACULDADE.test(t)) motivos.push("fora da lista padrão da Lei 14.133");
-  if (/amostra/.test(t)) motivos.push("exige amostra");
-  if (/visita|vistoria/.test(t) && /obrigat/.test(t) && !/facultativ/.test(t)) motivos.push("visita técnica obrigatória");
-  if (/garantia (?:de|da) (?:proposta|participacao)/.test(t)) motivos.push("garantia de proposta");
+  if (ME_EPP_EXCLUSIVA.test(t)) motivos.push("participação exclusiva de ME/EPP ou cota reservada em itens");
+  if (/amostra/.test(t) && !negado(t, "amostra")) motivos.push(DISPENSA_ME.test(t) ? "exige amostra (dispensada para ME/EPP)" : "exige amostra");
+  if (/visita|vistoria/.test(t) && /obrigat/.test(t) && !/facultativ/.test(t) && !negado(t, "(?:visita|vistoria)")) motivos.push("visita técnica obrigatória");
+  if (/garantia (?:de|da) (?:proposta|participacao)/.test(t) && !negado(t, "garantia")) motivos.push("garantia de proposta");
   if (/atestado|capacidade tecnica/.test(t)) {
     const acima = [...t.matchAll(/(\d+(?:,\d+)?)\s*%/g)].map((m) => Number(m[1].replace(",", "."))).filter((v) => v > 50);
     if (acima.length) motivos.push(`atestado com percentual acima de 50% (${acima.join("%, ")}%)`);
@@ -241,7 +257,7 @@ function motivosIncomuns(e, ufSede) {
       .filter((m) => (m[2] === "horas" ? Number(m[1]) <= 120 : Number(m[1]) <= 5));
     if (prazos.length) motivos.push(`prazo de entrega curto (${prazos[0][1]} ${prazos[0][2]})`);
   }
-  if (e.ocorrencias?.length && e.ocorrencias.every(ehTROuMinuta)) motivos.push(`só aparece em ${[...new Set(e.ocorrencias.map((o) => o.documento))].join(", ")} (minuta/TR)`);
+  if (e.ocorrencias?.length && e.ocorrencias.every(ehMinuta)) motivos.push(`só aparece em ${[...new Set(e.ocorrencias.map((o) => o.documento))].join(", ")} (minuta)`);
   return motivos;
 }
 
@@ -315,9 +331,24 @@ function coberturaPorDocumento({ documentos, exigencias = [], textoPorDocumento 
     if (nome) registro(nome).pendencias.push(String(r).slice(nome.length).replace(/^[:,]\s*/, "") || String(r));
     else pendenciasGerais.push(String(r));
   }
+  // ZIP do PNCP: o cabeçalho "Edital.zip (#1)" vem vazio e o texto fica nos arquivos de dentro, listados logo
+  // depois sem "(#n)" ("anexo.zip/tr.pdf, página 3"). Sem isso o ZIP lido aparecia como "Não consegui ler o anexo".
+  const nomesTexto = Object.keys(textos);
+  const arquivosInternos = (documento) => {
+    const internos = new Set();
+    for (let k = nomesTexto.indexOf(documento) + 1; k > 0 && k < nomesTexto.length && !/\(#\d+\)/.test(nomesTexto[k]); k++) {
+      if (typeof textos[nomesTexto[k]] === "string" && textos[nomesTexto[k]].trim()) internos.add(nomesTexto[k].replace(/, página \d+$/, ""));
+    }
+    return internos.size;
+  };
   const alertas = [];
   const lista = [...registros].map(([documento, { lido, pendencias }]) => {
     const texto = textos[documento];
+    const internos = lido && (typeof texto !== "string" || !texto.trim()) ? arquivosInternos(documento) : 0;
+    if (internos) {
+      const motivo = `texto extraído de ${internos} arquivo(s) de dentro do anexo compactado`;
+      return pendencias.length ? { documento, estado: "parcial", motivo: pendencias.join("; "), exigencias: 0 } : { documento, estado: "lido", motivo, exigencias: 0 };
+    }
     if (typeof texto !== "string" || !texto.trim()) {
       return { documento, estado: "nao_lido", motivo: pendencias.join("; ") || (lido ? "listado como lido, mas sem texto disponível para conferência" : "sem texto extraído") };
     }

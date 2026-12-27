@@ -268,16 +268,53 @@ function aplicarPrazosDaFonte(estrutura, texto) {
   return estrutura;
 }
 
+// Auditoria 27/12/2026 (textos reais). Seção de sanções descreve punição, não pedido à empresa ("deixar de apresentar
+// amostra"). Disputa/lances/julgamento NÃO entram: "7.5. O primeiro colocado deverá apresentar amostra" mora lá.
+// Negação ("Não será exigida amostra") não é exigência.
+const SECAO_SEM_EXIGENCIA = /san[cç](?:[aã]o|[oõ]es)|infra[cç](?:[aã]o|[oõ]es)|penalidade/i;
+const NEGACAO_EXIGENCIA = /\bn[aã]o\s+(?:ser[aá]o?|h[aá]ver[aá]|[eé]|s[aã]o|constituir[aá])\s+(?:exig|necess[aá]ri|obrigat[oó]ri|solicitad|requerid|requisito)/i;
+// ME/EPP exclusiva por item e cota reservada decidem quem pode disputar o item: viram exigência mesmo fora da habilitação.
+// Só com itens/lotes numerados, "licitação exclusiva" ou cota: "no item exclusivo para…" sem número é texto padrão.
+// "exclusivamente" não conta; "não for exclusiva" também não. Usado também por _exigencias.js.
+const ME_EPP_CONTEXTO = String.raw`exclusiv[ao]s?\s+(?:para\s+|[àa]\s+|de\s+)?(?:a\s+)?(?:participa[cç][aã]o\s+(?:de\s+|d[ao]s?\s+)?)?(?:\bme\b|epp\b|microempresas?|empresas?\s+de\s+pequeno\s+porte|pequeno\s+porte)`;
+const ITENS_NUMERADOS = String.raw`(?:ite(?:m|ns)|lotes?)\s+(?:n[º°o.]*\s*)?\d[\d\s,e]*`;
+const ME_EPP_EXCLUSIVA_RE = new RegExp(`${ITENS_NUMERADOS}[^.;]{0,60}${ME_EPP_CONTEXTO}|${ME_EPP_CONTEXTO}[^.;]{0,40}${ITENS_NUMERADOS}|licita[cç][aã]o\\s+(?:[eé]\\s+)?${ME_EPP_CONTEXTO}|cota\\s+(?:reservada|de\\s+at[eé]\\s+25\\s*%)`, "i");
+const ME_EPP_EXCLUSIVA = { source: ME_EPP_EXCLUSIVA_RE.source,
+  test: (t) => ME_EPP_EXCLUSIVA_RE.test(t) && !/\bn[aã]o\s+(?:for\s+|forem\s+|ser[aá]o?\s+|[eé]\s+)?exclusiv/i.test(t) };
+// Tema forte fora da seção de habilitação (visita, garantia, atestado, índice contábil) também é pedido à empresa,
+// desde que a mesma frase peça algo e não fale de custo, rescisão, foro ou multa (cláusulas da minuta).
+const TEMA_FORTE = /amostra|visita\s+t[eé]cnica|vistoria|garantia\s+(?:contratual|de\s+execu|da\s+proposta|de\s+proposta|de\s+participa)|atestado|[ií]ndices?\s+(?:cont[aá]be|de\s+liquidez|financeir)|liquidez\s+(?:geral|corrente)|solv[eê]ncia|patrim[oô]nio\s+l[ií]quido/i;
+// Negação total = "não será exigid…" até a vírgula, continuando por ", nem …". Negação com restrição ("para ME",
+// "das ME e EPP", "do item 3") não é total: a exigência continua para os demais.
+const RESTRICAO_NEGACAO = /(?:para|das|dos|do|da|de|aos|[àa]s)\s+(?:as\s+|os\s+|a\s+|o\s+)?(?:\bme\b|epp\b|microempresas?|empresas?\s+de\s+pequeno|pequeno\s+porte|ite(?:m|ns)\b|lotes?\b)/i;
+const NEGACAO_ATE_VIRGULA = new RegExp(`${NEGACAO_EXIGENCIA.source}[^.;,]*(?:,\\s*nem\\b[^.;,]*)*`, "gi");
+const semNegacoesTotais = (texto) => texto.replace(NEGACAO_ATE_VIRGULA, (trecho) => (RESTRICAO_NEGACAO.test(trecho) ? trecho : " "));
+// "Não serão aceitas propostas sem amostra" e "sob pena de desclassificação" pedem algo, mesmo sem "deverá".
+const AFIRMACAO = /dever[aá]|dever[aã]o|devendo|exigid|obrigat[oó]ri|comprova|no\s+m[ií]nimo|sob\s+pena|n[aã]o\s+ser[aã]o?\s+aceit[ao]s?\b[^.;]{0,80}\bsem\b/i;
 function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
   const resultado = { documentosHabilitacao: [], documentosCredenciamento: [], requisitosProposta: [], declaracoesExigidas: [] };
-  let documento = "Documento oficial", pagina = "", categoria = null, raiz = "", bloco = null;
+  let documento = "Documento oficial", pagina = "", categoria = null, raiz = "", bloco = null, excluida = false;
   const guardar = () => {
     if (!bloco) return;
     const conteudo = bloco.linhas.join(" ").replace(/\s+/g, " ").trim();
+    if (!identidadeLegada && bloco.excluida) return;
+    // Negação que é a cláusula inteira ("Não será exigida amostra") some mesmo dentro de seção com categoria;
+    // se a cláusula pede outra coisa depois ("…; deverá apresentar"), fica.
+    // A negação vale só até a vírgula: "Não será exigida visita técnica, sendo obrigatória amostra" fica (pela amostra).
+    const primeira = conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/)[0];
+    if (!identidadeLegada && semNegacoesTotais(primeira) !== primeira && !/dever[aá]|dever[aã]o|devendo|obrigat[oó]ri|sob pena|exigid/i.test(semNegacoesTotais(conteudo))) return;
     if (!bloco.categoria && /dever[aá]|dever[aã]o|exigid|apresenta[cç][aã]o|obrigat/i.test(conteudo)) {
       if (/declara[cç][aã]o|declara[cç][oõ]es/i.test(conteudo)) bloco.categoria = "declaracoesExigidas";
       else if (/ficha t[eé]cnica|cat[aá]logo|amostra|proposta reformulada|documentos de habilita[cç][aã]o/i.test(conteudo)) bloco.categoria = "requisitosProposta";
       else if (!identidadeLegada && /dilig[eê]ncia/i.test(conteudo) && /dever[aá] ser atendida/i.test(conteudo)) bloco.categoria = "requisitosProposta";
+    }
+    if (!identidadeLegada && !bloco.categoria) {
+      if (ME_EPP_EXCLUSIVA.test(conteudo)) bloco.categoria = "requisitosProposta";
+      // Só as 3 primeiras frases: o bloco sem numeração seguinte (ex.: ETP depois da minuta) não é a cláusula.
+      else if (conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/).slice(0, 3).some((frase) => TEMA_FORTE.test(frase) && AFIRMACAO.test(frase)
+        && !NEGACAO_EXIGENCIA.test(frase) && !/custos?\b|despesas?|[oô]nus|rescis|\bforo\b|multa|penalidade|ap[oó]s a contrata/i.test(frase))) {
+        bloco.categoria = /atestado|[ií]ndice|liquidez|solv[eê]ncia|patrim[oô]nio/i.test(conteudo) ? "documentosHabilitacao" : "requisitosProposta";
+      }
     }
     if (!bloco.categoria) return;
     if (conteudo.length < 6) return;
@@ -287,22 +324,25 @@ function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
   };
   for (const linha of limparLinhas(texto)) {
     const doc = linha.match(/^--- (.+) ---$/);
-    if (doc) { guardar(); bloco = null; documento = doc[1]; categoria = null; raiz = ""; continue; }
+    if (doc) { guardar(); bloco = null; documento = doc[1]; categoria = null; raiz = ""; excluida = false; continue; }
     const pg = linha.match(/^\[Página (\d+)\]$/);
     if (pg) { pagina = pg[1]; continue; }
     const tituloSemNumero = identidadeLegada ? linha.length < 100 && /^(Habilita[cç][aã]o|Qualifica[cç][aã]o|Regularidade fiscal|Credenciamento|Documentos de habilita[cç][aã]o|Declara[cç][oõ]es exigidas)/i.test(linha) && !/[.;]$/.test(linha) : /^(?:Habilita[cç][aã]o(?:\s+(?:Jur[ií]dica|T[eé]cnica|Econ[oô]mico\s*[-–]?\s*Financeira))?|Qualifica[cç][aã]o(?:\s+(?:T[eé]cnica|Econ[oô]mico\s*[-–]?\s*Financeira))?|Regularidade fiscal(?:,\s*social)?(?:\s+e\s+trabalhista)?|Credenciamento|Documentos de habilita[cç][aã]o|Declara[cç][oõ]es exigidas)\s*:?$/i.test(linha);
     if (tituloSemNumero && categoriaSecao(linha)) {
-      guardar(); bloco = null; categoria = categoriaSecao(linha); raiz = ""; continue;
+      guardar(); bloco = null; categoria = categoriaSecao(linha); raiz = ""; excluida = false; continue;
     }
     const numero = identidadeLegada ? linha.match(/^(\d+(?:\.\d+)*)(?:\.|\s*[-–])\s+(.+)/) : numeroDaClausula(linha);
     const anexo = /^ANEXO\s+[IVX\d]+/i.test(linha);
     const cabecalho = numero && numero[2].length < 150 && numero[2] === numero[2].toUpperCase() && /[A-ZÀ-Ú]/.test(numero[2]);
     if (numero || anexo) {
       guardar(); bloco = null;
-      if (anexo) { categoria = categoriaSecao(linha); raiz = ""; }
-      else if ((cabecalho && categoriaSecao(numero[2])) || !numero[1].includes(".")) { categoria = categoriaSecao(numero[2]); raiz = numero[1].split(".")[0]; }
-      else if (raiz && numero[1].split(".")[0] !== raiz) categoria = null;
-      bloco = { categoria, documento, pagina, linhas: [linha] };
+      if (anexo) { categoria = categoriaSecao(linha); raiz = ""; excluida = false; }
+      else if ((cabecalho && categoriaSecao(numero[2])) || !numero[1].includes(".")) {
+        categoria = categoriaSecao(numero[2]); raiz = numero[1].split(".")[0];
+        excluida = !categoria && numero[2].length < 150 && SECAO_SEM_EXIGENCIA.test(numero[2]);
+      }
+      else if (raiz && numero[1].split(".")[0] !== raiz) { categoria = null; excluida = false; }
+      bloco = { categoria, documento, pagina, linhas: [linha], excluida };
     } else if (bloco && linha) bloco.linhas.push(linha);
   }
   guardar();
@@ -551,4 +591,4 @@ function selecionarContexto(texto, limite = 22000, pergunta = "") {
   return prepararContextoResumo(texto, limite).texto;
 }
 
-module.exports = { clausulasDaFonte, extrairRequisitosOperacionais, complementarRequisitos, selecionarContexto, selecionarAcoesChecklist, catalogarRequisitos, prepararContextoResumo, marcarRequisitosNaFonte, aplicarPrazosDaFonte, paginasDaFonte, localizarReferencia, validarFatosDaFonte, completarDossieDaFonte };
+module.exports = { clausulasDaFonte, extrairRequisitosOperacionais, complementarRequisitos, selecionarContexto, selecionarAcoesChecklist, catalogarRequisitos, prepararContextoResumo, marcarRequisitosNaFonte, aplicarPrazosDaFonte, paginasDaFonte, localizarReferencia, validarFatosDaFonte, completarDossieDaFonte, ME_EPP_EXCLUSIVA };

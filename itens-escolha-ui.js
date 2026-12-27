@@ -108,20 +108,32 @@
       return p ? `${p[1]}-1-${p[3].padStart(6, '0')}/${p[2]}` : null;
     } catch { return null; }
   }
+  // Caminho inverso de idPncpDaUrl: página pública do edital no PNCP, onde ficam o edital e o TR.
+  function linkPncp(id) {
+    const m = /^(\d{14})-\d+-(\d+)\/(\d{4})$/.exec(String(id || ''));
+    return m ? `https://pncp.gov.br/app/editais/${m[1]}/${m[3]}/${Number(m[2])}` : null;
+  }
   // Pergunta à IA do edital (/api/ia-edital, até 3000 letras): itens como o sistema mostra, para o TR dizer o que vale.
   // Itens que não cabem ficam de fora e são contados (a pessoa compara o resto em outra rodada).
   // shortcut: no máximo 5 itens por pergunta (a IA responde bem poucos de cada vez); o resto a tela lista para a próxima rodada.
   const MAX_COMPARAR = 5;
+  const GENERICAS_ITEM = /^(material|materiais|servico|servicos|aquisicao|contratacao|fornecimento|caixa|unidade|und|tipo|item|lote|formato|marca|modelo|de|da|do|para|com)$/i;
   function perguntaComparacao(itens, limite = 3000) {
     const topo = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):';
-    let texto = topo, usados = 0;
+    // Linha "Itens: SAL; OVO BRANCO" no começo: o servidor busca esses nomes no edital mesmo com 3 letras
+    // (as outras palavras precisam de 4). Pula código numérico e palavra genérica ("MATERIAL", "SERVIÇO").
+    const nome = (i) => String(i.descricao || '').split(/[\s,;:.()/|-]+/)
+      .filter((p) => /\p{L}{3,}/u.test(p) && !GENERICAS_ITEM.test(p.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).slice(0, 2).join(' ').slice(0, 60);
+    const montarTexto = (linhas, nomes) => `Itens: ${[...new Set(nomes.filter(Boolean))].join('; ')}\n${topo}${linhas.join('')}`;
+    const linhas = [], nomes = [];
     for (const i of itens) {
       const q = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
       const linha = `\n- ${i.lote ? `Lote ${i.lote}, ` : ''}item ${i.identificador}: ${String(i.descricao || '').replace(/\s+/g, ' ').slice(0, 220)} | quantidade ${q || '?'}${i.unidade ? ` ${i.unidade}` : ''}`;
-      if (usados >= MAX_COMPARAR || texto.length + linha.length > limite) break;
-      texto += linha; usados++;
+      if (linhas.length >= MAX_COMPARAR || montarTexto([...linhas, linha], [...nomes, nome(i)]).length > limite) break;
+      linhas.push(linha); nomes.push(nome(i));
     }
-    return { texto, usados, fora: itens.length - usados, itensFora: itens.slice(usados) };
+    const usados = linhas.length;
+    return { texto: montarTexto(linhas, nomes), usados, fora: itens.length - usados, itensFora: itens.slice(usados) };
   }
 
   // Itens que a empresa não ME/EPP estaria marcando nos exclusivos/cota: pedem confirmação.
@@ -480,16 +492,22 @@
         const r = await requisitar('/api/ia-edital', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', signal: ctrl?.signal,
           body: JSON.stringify({ modo: 'pergunta', edital: { numeroControlePNCP: idPncp }, pergunta: p.texto }) });
         d = await r.json().catch(() => null);
-        if (!r.ok) erro = d?.erro || 'Não foi possível ler o edital agora.';
+        // 502/503 do Cloudflare vem em HTML (sem JSON): mensagem própria em vez de "não foi possível".
+        if (!r.ok || !d) erro = d?.erro || 'A leitura automática do edital não respondeu agora. Tente de novo em 1 minuto ou abra o termo de referência pelo link abaixo.';
       } catch { erro = 'A leitura do edital demorou ou falhou. Tente de novo em instantes.'; }
       global.clearTimeout(relogio);
       if (!vivo) return;
       botao.disabled = false;
       const ev = Array.isArray(d?.evidencias) ? d.evidencias : [];
       saida.dataset.situacao = erro ? 'erro' : 'ok';
+      const linkEdital = linkPncp(idPncp);
+      // Com trechos, os avisos de cobertura (leitura parcial, anexo não lido) vêm antes da lista: sem eles o cliente
+      // acha que o TR foi lido inteiro e cota pela tela do sistema.
+      const avisos = !erro && ev.length && Array.isArray(d?.avisos) ? d.avisos.slice(0, 4).map((a) => h('p', { classe: 'itens-apoio', texto: String(a).slice(0, 600) })) : [];
       saida.replaceChildren(
+        ...avisos,
         h('p', { texto: erro || (ev.length ? 'Trechos do edital/TR sobre estes itens. Compare com a descrição da lista:' : 'Resposta da leitura do edital:') }),
-        ...(erro ? [] : ev.length
+        ...(erro ? (linkEdital ? [h('p', {}, h('a', { href: linkEdital, target: '_blank', rel: 'noopener', texto: 'Abrir o edital e o termo de referência no PNCP' }))] : []) : ev.length
           ? [h('ul', {}, ...ev.slice(0, 30).map((c) => h('li', {}, h('span', { texto: String(c.trecho || '') }), ' ',
             c.url ? h('a', { href: c.url, target: '_blank', rel: 'noopener', texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }) : h('em', { texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }))))]
           : [h('p', { classe: 'itens-comparacao-texto', texto: String(d?.resposta || 'Não encontrado no TR.').slice(0, 8000) })]),
@@ -534,7 +552,7 @@
     };
   }
 
-  const api = { montar, criarFila, normalizarLote, detectarLote, listaDoFiltro, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
+  const api = { montar, criarFila, normalizarLote, detectarLote, listaDoFiltro, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, linkPncp, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
   global.LicitaItensEscolha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

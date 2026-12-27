@@ -218,3 +218,57 @@ test("bomba de zip: arquivo acima de 40 MB e soma acima de 60 MB não são desco
     assert.equal(r.coberturaLeitura.parcial, true);
   } finally { global.fetch = originalFetch; }
 });
+
+test("zip com planilha, .doc, .rar, imagem e mais de 12 PDFs: tudo que não vira texto fica como não lido (revisão 27/12)", async () => {
+  const zip = new AdmZip();
+  zip.addFile("edital.docx", docxComTexto(`Prazo de entrega de 15 dias corridos contados do empenho. ${"Demais condições no termo de referência. ".repeat(6)}`));
+  for (const nome of ["planilha.xlsx", "modelo.doc", "anexos.rar", "foto.jpg"]) zip.addFile(nome, Buffer.from("conteudo"));
+  zip.addFile("corrompido.pdf", Buffer.from("%PDF-1.4 lixo"));
+  for (let i = 1; i <= 12; i++) zip.addFile(`extra${i}.pdf`, Buffer.from("%PDF-1.4 lixo"));
+  const corpo = zip.toBuffer();
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => /\/arquivos$/.test(url)
+    ? new Response(JSON.stringify([{ sequencialDocumento: 1, titulo: "anexos.zip" }]))
+    : new Response(corpo);
+  try {
+    const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
+    assert.match(r.texto || "", /Prazo de entrega de 15 dias/);
+    const aviso = r.coberturaLeitura.documentosNaoLidos.join(" | ");
+    for (const nome of ["modelo.doc", "anexos.rar", "foto.jpg"]) assert.match(aviso, new RegExp(`${nome.replace(".", "\\.")} \\(formato não lido`));
+    // Planilha é só de apoio (informativo); imagem pode ser o TR escaneado e continua pendência.
+    assert.doesNotMatch(aviso, /planilha\.xlsx/);
+    assert.match(r.coberturaLeitura.documentosInformativos.join(" "), /planilha\.xlsx/);
+    assert.doesNotMatch(r.coberturaLeitura.documentosInformativos.join(" "), /foto\.jpg/);
+    assert.match(aviso, /corrompido\.pdf \((arquivo corrompido|sem texto)/);
+    assert.match(aviso, /limite de 12 arquivos por zip/);
+    assert.equal(r.coberturaLeitura.parcial, true);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("título codificado (Termo+de+Refer%c3%aancia) é decodificado e o TR ganha prioridade de leitura", () => {
+  const lista = [
+    { sequencialDocumento: 1, titulo: "Anexo II - Modelo de proposta" },
+    { sequencialDocumento: 2, titulo: "Termo+de+Refer%c3%aancia" },
+    { sequencialDocumento: 3, titulo: "Planilha 100%" },
+  ];
+  const escolhidos = __test.selecionarDocumentosParaLeitura(lista, 3);
+  assert.equal(escolhidos[0].titulo, "Termo de Referência");
+  assert.equal(escolhidos.find((d) => d.sequencialDocumento === 3).titulo, "Planilha 100%");
+});
+
+test("zip só com documento lido + planilha/imagem de apoio não fica parcial (não trava defesa nem cache)", async () => {
+  const zip = new AdmZip();
+  zip.addFile("edital.docx", docxComTexto(`Prazo de entrega de 15 dias corridos contados do empenho. ${"Demais condições no termo de referência. ".repeat(6)}`));
+  for (const nome of ["planilha.xlsx", "orcamento.csv", "planta.dwg", "dados.xml"]) zip.addFile(nome, Buffer.from("conteudo"));
+  const corpo = zip.toBuffer();
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => /\/arquivos$/.test(url)
+    ? new Response(JSON.stringify([{ sequencialDocumento: 1, titulo: "anexos.zip" }]))
+    : new Response(corpo);
+  try {
+    const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
+    assert.equal(r.coberturaLeitura.parcial, false);
+    assert.deepEqual(r.coberturaLeitura.documentosNaoLidos, []);
+    for (const nome of [/planilha\.xlsx/, /orcamento\.csv/, /planta\.dwg/, /dados\.xml/]) assert.match(r.coberturaLeitura.documentosInformativos[0], nome);
+  } finally { global.fetch = originalFetch; }
+});

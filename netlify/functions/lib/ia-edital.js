@@ -147,9 +147,16 @@ function prioridadeDocumento(doc) {
   if (PALAVRAS_DOCUMENTO_PRINCIPAL.test(titulo)) return 4;
   return PALAVRAS_DOCUMENTO_PRINCIPAL.test(`${doc.tipoDocumentoNome || ""} ${doc.tipoDocumentoDescricao || ""}`) ? 5 : 6;
 }
+// Alguns órgãos sobem o título codificado ("Termo+de+Refer%c3%aancia"): o TR perdia a prioridade de leitura e o
+// nome aparecia assim no checklist (auditoria 27/12/2026). Título com "%" que não decodifica fica como veio.
+function tituloLegivel(titulo) {
+  if (!/%[0-9a-f]{2}/i.test(titulo)) return titulo;
+  try { return decodeURIComponent(titulo.replace(/\+/g, " ")); } catch (_) { return titulo; }
+}
 function selecionarDocumentosParaLeitura(lista, limite = MAX_DOCUMENTOS_PARA_LEITURA) {
   const vistos = new Set();
-  return lista.map((doc, indice) => ({ doc, indice }))
+  return lista.map((doc) => (doc && typeof doc.titulo === "string" && tituloLegivel(doc.titulo) !== doc.titulo ? { ...doc, titulo: tituloLegivel(doc.titulo) } : doc))
+    .map((doc, indice) => ({ doc, indice }))
     .sort((a, b) => prioridadeDocumento(a.doc) - prioridadeDocumento(b.doc) || a.indice - b.indice)
     .map(({ doc }) => doc)
     .filter((doc) => {
@@ -196,8 +203,9 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     // documento. Em 10–12/10/2026 o serviço de arquivos do PNCP passou o fim de semana em 503
     // e o robô descartou 40 editais como "sem documento"; quem chama deve tentar de novo depois.
     if (!respLista.ok) return { texto: null, escaneado: false, indisponivel: respLista.status >= 500 || respLista.status === 429 };
-    const lista = await respLista.json();
-    if (!Array.isArray(lista) || lista.length === 0) return { texto: null, escaneado: false };
+    const listaBruta = await respLista.json();
+    if (!Array.isArray(listaBruta) || listaBruta.length === 0) return { texto: null, escaneado: false };
+    const lista = listaBruta.map((doc) => (doc && typeof doc.titulo === "string" && tituloLegivel(doc.titulo) !== doc.titulo ? { ...doc, titulo: tituloLegivel(doc.titulo) } : doc));
 
     // O documento principal nem sempre se chama "Edital" (pode ser "Aviso de Contratação
     // Direta", "Aviso de Dispensa", "Carta Convite", "Instrumento de Credenciamento" etc.
@@ -223,6 +231,8 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     let algumPdfPareceEscaneado = false;
     let paginasPoucoTexto = [];
     let entradasZipPuladas = [];
+    let entradasZipInformativas = [];
+    const documentosInformativos = [];
     const ocrDocumentos = [];
     const avisosOCR = [];
     let ocrDoDocumento = [];
@@ -309,28 +319,41 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
             return texto ? [texto] : [];
           }
 
-          const entradas = zip.getEntries().filter((e) => !e.isDirectory && (/\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName)));
+          // Todo arquivo de dentro do zip que não vira texto fica registrado (com o motivo): sem isso a planilha,
+          // o .doc/.rar ou o PDF escaneado sumiam e o anexo aparecia como lido por inteiro (revisão 27/12/2026).
+          const arquivos = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/i.test(e.entryName));
+          const entradas = arquivos.filter((e) => /\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName));
+          // Planilha, desenho, xml e texto de apoio só viram aviso informativo (não deixam a leitura "parcial" nem
+          // travam defesa/cache). Imagem pode ser o TR escaneado e documento (.doc, .odt, .rar…) pode ter exigência:
+          // continuam pendência.
+          for (const e of arquivos) {
+            if (entradas.includes(e)) continue;
+            if (/\.(xlsx?|ods|csv|dwg|dxf|xml|txt)$/i.test(e.entryName)) entradasZipInformativas.push(e.entryName);
+            else entradasZipPuladas.push(`${e.entryName} (formato não lido automaticamente)`);
+          }
           const prioritariasZip = entradas.filter((e) => PALAVRAS_DOCUMENTO_PRINCIPAL.test(e.entryName));
           const ordemZip = [...prioritariasZip, ...entradas.filter((e) => !prioritariasZip.includes(e))];
+          for (const e of ordemZip.slice(12)) entradasZipPuladas.push(`${e.entryName} (limite de 12 arquivos por zip)`);
           const textos = [];
-          for (const entrada of ordemZip.slice(0, 12)) {
+          for (const [k, entrada] of ordemZip.slice(0, 12).entries()) {
             try {
               // Bomba de descompactação: o tamanho declarado é conferido antes de abrir e o real depois.
               if (entrada.header.size > MAX_BYTES_ENTRADA_ZIP || entrada.header.size > orcamento.restante) {
-                entradasZipPuladas.push(entrada.entryName);
+                entradasZipPuladas.push(`${entrada.entryName} (limite de descompactação do zip)`);
                 continue;
               }
               const conteudo = entrada.getData();
               orcamento.restante -= conteudo.length;
               if (conteudo.length > MAX_BYTES_ENTRADA_ZIP || orcamento.restante < 0) {
-                entradasZipPuladas.push(entrada.entryName);
+                for (const e of ordemZip.slice(k, 12)) entradasZipPuladas.push(`${e.entryName} (limite de descompactação do zip)`);
                 break;
               }
               if (/\.zip$/i.test(entrada.entryName)) { textos.push(...await textosDoArquivo(conteudo, profundidade + 1, orcamento)); continue; }
               const texto = /\.docx$/i.test(entrada.entryName) ? await textoDeDocx(conteudo) : await textoDePdf(conteudo);
               if (texto) textos.push(`\n--- ${entrada.entryName} ---\n${texto}`);
+              else entradasZipPuladas.push(`${entrada.entryName} (sem texto extraível; pode ser escaneado)`);
             } catch (eInterno) {
-              // tenta o próximo arquivo dentro do zip
+              entradasZipPuladas.push(`${entrada.entryName} (arquivo corrompido ou ilegível)`);
             }
           }
           return textos;
@@ -416,6 +439,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         paginasPoucoTexto = [];
         ocrDoDocumento = [];
         entradasZipPuladas = [];
+        entradasZipInformativas = [];
         let textos;
         if (extrairArquivo) {
           try {
@@ -440,7 +464,8 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         }
         if (!textos.length) throw new Error("Formato ilegível ou documento sem texto");
         documentosLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento})`);
-        if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): ${entradasZipPuladas.join(", ")} não aberto(s) (limite de descompactação do zip)`);
+        if (entradasZipInformativas.length) documentosInformativos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): não lido(s) dentro do zip, só de apoio: ${entradasZipInformativas.join("; ")}`);
+        if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): não lido(s) dentro do zip: ${entradasZipPuladas.join("; ")}`);
         if (paginasPoucoTexto.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}), páginas ${paginasPoucoTexto.join(", ")}: pouco texto extraível; conferir imagens e tabelas`);
         for (const texto of textos) {
           const rotulo = `${doc.titulo || doc.tipoDocumentoNome || "Documento"} (#${doc.sequencialDocumento})`;
@@ -459,11 +484,11 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     }
 
     if (pedacos.length === 0) return { texto: null, escaneado: algumPdfPareceEscaneado, indisponivel: downloadsIndisponiveis === candidatos.length,
-      semTempo: documentosNaoLidos.some((item) => item.endsWith(": limite de tempo da leitura")), coberturaLeitura: { documentosLidos, documentosNaoLidos, ocrDocumentos, avisosOCR, parcial: true, prioridadeDocumentoPrincipal: true } };
+      semTempo: documentosNaoLidos.some((item) => item.endsWith(": limite de tempo da leitura")), coberturaLeitura: { documentosLidos, documentosNaoLidos, documentosInformativos, ocrDocumentos, avisosOCR, parcial: true, prioridadeDocumentoPrincipal: true } };
     const textoCompleto = pedacos.join("").trim();
     if (textoCompleto.length > MAX_CARACTERES_TEXTO) documentosNaoLidos.push("Texto excedeu o limite de leitura; conteúdo final não analisado");
     return { texto: textoCompleto.slice(0, MAX_CARACTERES_TEXTO), escaneado: false,
-      coberturaLeitura: { documentosLidos, documentosNaoLidos, ocrDocumentos, avisosOCR, parcial: documentosNaoLidos.length > 0, prioridadeDocumentoPrincipal: true } };
+      coberturaLeitura: { documentosLidos, documentosNaoLidos, documentosInformativos, ocrDocumentos, avisosOCR, parcial: documentosNaoLidos.length > 0, prioridadeDocumentoPrincipal: true } };
   } catch (e) {
     // Timeout ou erro de rede na lista de arquivos: PNCP indisponível, não edital sem documento.
     return { texto: null, escaneado: false, indisponivel: e?.name === "AbortError" || e?.name === "TypeError" };
@@ -1207,7 +1232,7 @@ function montarEstruturaBasica(edital, motivoFonteNaoLida) {
   return {
     identificacao: {
       objeto: edital.objeto || naoInformado,
-      numero: edital.numeroCompra && edital.anoCompra ? `${edital.numeroCompra}/${edital.anoCompra}` : edital.numero || edital.numeroControlePNCP || naoInformado,
+      numero: edital.numeroCompra && edital.anoCompra ? (/\/\d{2,4}$/.test(String(edital.numeroCompra).trim()) ? String(edital.numeroCompra).trim() : `${edital.numeroCompra}/${edital.anoCompra}`) : edital.numero || edital.numeroControlePNCP || naoInformado,
       uasg: edital.uasg || naoInformado,
       contratacao: edital.tipo || naoInformado,
       modalidade: edital.modalidade || naoInformado,
@@ -1466,7 +1491,8 @@ exports.handler = async (event) => {
         if (ehRoboInterno && cacheDoBlob) await salvarDossiePersistido(edital.numeroControlePNCP, cache);
         const novaLeitura = !ehRoboInterno && pedidoDeNovaLeitura(body, cache);
         const fila = novaLeitura ? await enfileirarDossie(edital.numeroControlePNCP, { novaLeitura: true, usuario: sessao.userId }) : { ok: true };
-        if (!fila.ok) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
+        // Só o teto diário (429) bloqueia; falha da fila sem status segue respondendo (fail-open).
+        if (!fila.ok && fila.status) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
         return {
           statusCode: 200,
           headers,
@@ -1501,7 +1527,7 @@ exports.handler = async (event) => {
   if (modo === "resumo" && edital.numeroControlePNCP) {
     if (!ehRoboInterno) {
       const fila = await enfileirarDossie(edital.numeroControlePNCP, { usuario: sessao.userId });
-      if (!fila.ok) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
+      if (!fila.ok && fila.status) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
     }
     // Opt-in apenas do processo de homologação local; nenhum parâmetro do cliente ativa a leitura.
     if (!ehRoboInterno && process.env.LEITURA_DOCUMENTAL_LOCAL === "1" && fichaIdentificada(edital)) {
@@ -1573,7 +1599,7 @@ exports.handler = async (event) => {
   const documental = require("../_pergunta_documental");
   const pagamento = modo === "pergunta" && documental.responderPagamento(textoEdital, pergunta);
   if (pagamento) return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(pagamento, coberturaLeitura?.parcial, false), estrutura: null, textoEdital, fonteLida, motivoFonteNaoLida,
-    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false), erro: null }) };
+    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false, coberturaLeitura?.documentosNaoLidos, coberturaLeitura?.documentosInformativos), erro: null }) };
   if (modo !== "resumo" && !haProvedorConfigurado(process.env)) {
     // Texto para o cliente; o nome das variáveis (GEMINI_API_KEY etc.) fica só no log do servidor.
     console.warn("ia-edital: nenhum provedor de IA configurado (GEMINI_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_AI_TOKEN ou GROQ_API_KEY)");
@@ -1608,7 +1634,7 @@ exports.handler = async (event) => {
     // evidencias/avisos: citação estruturada da Plena (trecho literal, documento, página, cláusula e link oficial),
     // montada aqui a partir das fontes validadas; o texto da IA nunca vira link nem página.
     return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(resposta, coberturaLeitura?.parcial, contexto.selecaoParcial), estrutura: null, textoEdital: textoEdital || null, fonteLida, motivoFonteNaoLida,
-      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial), erro: null }) };
+      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial, coberturaLeitura?.documentosNaoLidos, coberturaLeitura?.documentosInformativos), erro: null }) };
   }
 
   // modo === "resumo"
@@ -1786,6 +1812,17 @@ exports.handler = async (event) => {
 };
 
 // Pergunta sem dossiê pronto (ou de fonte fora do PNCP): lê o PDF na hora com o Gemini (_pergunta_pdf.js).
+// A fila roda em paralelo ao download; o resultado só decide o aviso do ZIP grande: promete o robô só com
+// fila confirmada em até `ms`; sem resposta a tempo (ou falha), fica a frase neutra do link.
+async function avisosComFila(avisos, fila, ms = 3000) {
+  if (!fila) return avisos;
+  let relogio;
+  const res = await Promise.race([fila, new Promise((ok) => { relogio = setTimeout(() => ok(null), ms); })]);
+  clearTimeout(relogio);
+  const { AVISO_LINK, AVISO_ROBO } = require("../_pergunta_pdf");
+  return res?.ok ? avisos.map((a) => a.replace(AVISO_LINK, AVISO_ROBO)) : avisos;
+}
+
 // Mesma cota diária da pergunta com dossiê; a leitura completa entra na fila para as próximas perguntas.
 const CAMPOS_FICHA_PERGUNTA = ["objeto", "orgao", "numero", "modalidade", "municipio", "uf", "encerramento", "dataAbertura", "valor", "fonte"];
 async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno }) {
@@ -1799,10 +1836,12 @@ async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInte
   const base = pncp ? { ...edital, ...((await buscarFichaCanonica(numero)) || {}) } : edital;
   const ficha = Object.fromEntries(CAMPOS_FICHA_PERGUNTA.filter((c) => base[c] !== undefined && base[c] !== null && base[c] !== "")
     .map((c) => [c, String(base[c]).slice(0, 2000)]));
-  const r = await require("../_pergunta_pdf").responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
+  const leitorPdf = require("../_pergunta_pdf");
+  const r = await leitorPdf.responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
     pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura });
-  await fila;
+  r.avisos = await avisosComFila(r.avisos, fila);
   return { statusCode: 200, headers, body: JSON.stringify({ resposta: [r.resposta, ...r.avisos].join("\n\n"), estrutura: null, fonteLida: r.lidoDoPdf, leituraNaHora: true,
     documento: r.documento, avisos: r.avisos, evidencias: [], dossieEmPreparacao: pncp, erro: null }) };
 }
 exports.__test.perguntarLendoPdf = perguntarLendoPdf;
+exports.__test.avisosComFila = avisosComFila;

@@ -17,9 +17,11 @@ const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 // O Gemini aceita PDF de até 50 MB, mas copiar mais que ~15 MB na memória já pesa na CPU do Cloudflare
 // grátis; o arquivo maior é pulado e a resposta avisa qual ficou de fora.
 const MAX_BYTES_PDF = 15 * 1024 * 1024;
-// ZIP: entrada sem compressão sempre serve (é só um recorte); comprimida só até 2 MB compactados e 10 MB
+// ZIP: entrada sem compressão sempre serve (é só um recorte); comprimida só até 512 KB compactados e 10 MB
 // descomprimidos, porque descompactar gasta CPU. O tamanho declarado no ZIP não vale: o teto é medido.
-const MAX_COMPACTADO_ZIP = 2 * 1024 * 1024;
+// Medido em 27/12/2026 com o edital de Tabatinga 026/2026 (PDF de 1,19 MB comprimido): 7 ms de CPU com o
+// motor aquecido e 40 ms a frio, acima dos 10 ms do Cloudflare grátis. Maior que isso: a leitura do robô responde.
+const MAX_COMPACTADO_ZIP = 512 * 1024;
 const MAX_DESCOMPRIMIDO = 10 * 1024 * 1024;
 const MAX_ENTRADAS_ZIP = 200;
 const MAX_REDIRECIONAMENTOS = 3;
@@ -142,6 +144,8 @@ async function pdfDoZip(bytes) {
       compactado: dv.getUint32(p + 20, true), tamanho: dv.getUint32(p + 24, true), local: dv.getUint32(p + 42, true) });
     p += 46 + tamNome + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
   }
+  // PDF comprimido grande não é aberto aqui (CPU): quem chama avisa que a leitura do robô vai responder.
+  const grandes = entradas.filter((e) => /\.pdf$/i.test(e.nome) && e.metodo === 8 && e.compactado > MAX_COMPACTADO_ZIP).map((e) => e.nome.split("/").pop());
   const pdfs = entradas.filter((e) => /\.pdf$/i.test(e.nome) && (e.metodo === 0 || (e.metodo === 8 && e.compactado <= MAX_COMPACTADO_ZIP)) && e.local + 30 <= bytes.length)
     .sort((a, b) => pesoNome(a.nome) - pesoNome(b.nome) || b.tamanho - a.tamanho);
   for (const e of pdfs) {
@@ -153,12 +157,16 @@ async function pdfDoZip(bytes) {
       if (conteudo && ehPdf(conteudo)) return { nome: e.nome.split("/").pop(), bytes: conteudo };
     } catch (_) { /* entrada corrompida: tenta a próxima */ }
   }
-  return null;
+  return grandes.length ? { grandes } : null;
 }
 const ehPdf = (bytes) => String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-";
 
+// Fim do aviso do ZIP grande: promete o robô só quando a leitura entrou mesmo na fila.
+const AVISO_ROBO = "Já pedi a leitura completa ao robô: pergunte de novo em alguns minutos.";
+const AVISO_LINK = "Abra o PDF pelo link do edital.";
+
 // Baixa o primeiro candidato que for PDF e couber no limite. Retorna { doc, bytes } ou null, com avisos.
-async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar) {
+async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar, leituraPedida = false) {
   for (const doc of candidatos) {
     const r = await buscar(fetchFn, doc.url, { headers: { "User-Agent": USER_AGENT } }, TIMEOUT_DOWNLOAD_MS, validar);
     if (!r?.ok) continue;
@@ -169,7 +177,8 @@ async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar) {
     if (!bytes) { grande(`mais de ${MAX_BYTES_PDF / 1048576} MB`); continue; }
     if (ehPdf(bytes)) return { doc, bytes };
     const doZip = String.fromCharCode(...bytes.subarray(0, 4)) === "PK\u0003\u0004" ? await pdfDoZip(bytes) : null;
-    if (doZip) return { doc: { ...doc, nome: `${doc.nome} (${doZip.nome})` }, bytes: doZip.bytes };
+    if (doZip?.bytes) return { doc: { ...doc, nome: `${doc.nome} (${doZip.nome})` }, bytes: doZip.bytes };
+    if (doZip?.grandes) avisos.push(`O arquivo "${doc.nome}" é um ZIP com PDF grande demais para abrir na hora (${doZip.grandes.slice(0, 3).join(", ")}). ${leituraPedida ? AVISO_ROBO : AVISO_LINK}`);
     // DOCX/imagem/ZIP sem PDF: o Gemini não lê; tenta o próximo documento.
   }
   return null;
@@ -256,7 +265,8 @@ function respostaSemDocumento(ficha, link, motivo) {
 }
 
 // Retorna sempre { resposta, documento, avisos, lidoDoPdf } (nunca o "volte depois").
-async function responderLendoPdf({ edital, pergunta, ficha, selecionar, env = process.env, fetchFn = fetch, agora = Date.now }) {
+// leituraPedida: quem chama confirmou que a leitura completa entrou na fila do robô (só aí o aviso promete isso).
+async function responderLendoPdf({ edital, pergunta, ficha, selecionar, leituraPedida = false, env = process.env, fetchFn = fetch, agora = Date.now }) {
   const prazo = agora() + ORCAMENTO_MS;
   const partes = partesPncp(edital.numeroControlePNCP);
   const link = partes ? `https://pncp.gov.br/app/editais/${partes.cnpj}/${partes.ano}/${partes.sequencial}` : (urlPermitida(edital.link)?.href || null);
@@ -266,7 +276,7 @@ async function responderLendoPdf({ edital, pergunta, ficha, selecionar, env = pr
 
   const candidatos = partes ? await documentosPncp(partes, selecionar, fetchFn) : await documentosDaPagina(edital.link, fetchFn);
   const avisos = [];
-  const baixado = candidatos.length ? await baixarPrimeiroPdf(candidatos, fetchFn, avisos, partes ? urlPncp : urlPermitida) : null;
+  const baixado = candidatos.length ? await baixarPrimeiroPdf(candidatos, fetchFn, avisos, partes ? urlPncp : urlPermitida, leituraPedida) : null;
   if (!baixado) return semDocumento(candidatos.length ? "Os arquivos deste edital não estão em PDF legível (podem ser ZIP, planilha ou imagem) ou o portal não os entregou agora." : "O PDF deste edital não estava disponível no portal de origem agora.", avisos);
 
   const modelo = String(env.GEMINI_MODELOS_PERGUNTA || MODELO_GEMINI_PADRAO).split(",")[0].trim() || MODELO_GEMINI_PADRAO;
@@ -279,4 +289,4 @@ async function responderLendoPdf({ edital, pergunta, ficha, selecionar, env = pr
   return { resposta: formatarResposta(j, baixado.doc.nome), documento: { nome: baixado.doc.nome, url: baixado.doc.url }, avisos, lidoDoPdf: true };
 }
 
-module.exports = { responderLendoPdf, documentosDaPagina, urlPermitida, MAX_BYTES_PDF };
+module.exports = { responderLendoPdf, documentosDaPagina, urlPermitida, MAX_BYTES_PDF, AVISO_ROBO, AVISO_LINK };

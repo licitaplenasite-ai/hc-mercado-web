@@ -63,9 +63,11 @@ async function salvarDossiePersistido(numeroControlePNCP, dossie) {
 // novaLeitura (botão do resumo parcial): zera as tentativas para o robô ler o edital outra vez.
 // usuario: pedido de cliente conta no teto diário por pessoa (limitarFilaDossies); edital que já está na fila
 // esperando não conta de novo (reabrir o mesmo resumo não gasta). Devolve { ok:false, status:429 } acima do teto.
+// Falha de infraestrutura (sem chave, POST recusado, exceção) devolve { ok:false, motivo } SEM status: quem chama
+// não bloqueia o cliente por isso (só o teto 429 bloqueia), mas também não promete que o robô vai ler.
 async function enfileirarDossie(numeroControlePNCP, { novaLeitura = false, usuario = null } = {}) {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!chave || !numeroControlePNCP) return { ok: true };
+  if (!chave || !numeroControlePNCP) return { ok: false, motivo: !chave ? "fila sem chave de serviço" : "edital sem número PNCP" };
   const pedidoNovo = Boolean(usuario) && (novaLeitura || !(await jaNaFila(numeroControlePNCP, chave)));
   if (pedidoNovo) {
     const teto = await require("./_auth").limitarFilaDossies(usuario);
@@ -82,12 +84,16 @@ async function enfileirarDossie(numeroControlePNCP, { novaLeitura = false, usuar
       },
       body: JSON.stringify([{ numero_controle_pncp: numeroControlePNCP, concluido_em: null, ...(novaLeitura ? { tentativas: 0 } : {}) }]),
     });
-    if (!resposta.ok) console.error(`fila_dossies: pedido recusado HTTP ${resposta.status} ${numeroControlePNCP}`);
+    if (!resposta.ok) {
+      console.error(`fila_dossies: pedido recusado HTTP ${resposta.status} ${numeroControlePNCP}`);
+      return { ok: false, motivo: `fila recusou o pedido (HTTP ${resposta.status})` };
+    }
     // Pedido novo do cliente não espera o cron do GitHub (incidente 23/11); sem token configurado, não faz nada.
-    else if (pedidoNovo) await require("./_disparo_robos").dispararWorkflows(["gerar-dossies.yml"]);
+    if (pedidoNovo) await require("./_disparo_robos").dispararWorkflows(["gerar-dossies.yml"]);
   } catch (e) {
     // A ficha oficial continua sendo exibida; o boletim ainda alimenta a fila.
     console.error(`fila_dossies: pedido falhou ${numeroControlePNCP}: ${e.message}`);
+    return { ok: false, motivo: "falha ao gravar na fila" };
   }
   return { ok: true };
 }

@@ -167,6 +167,11 @@ test('pergunta de comparação com o TR: cabe em 3000 letras, pede "não encontr
   assert.match(p.texto, /não encontrado no TR/);
   assert.match(p.texto, /Lote 1, item 1: .* \| quantidade 10 RESMA/);
   assert.equal(p.usados, 5); // no máximo 5 por pergunta
+  // Linha "Itens:" com 1-2 palavras de cada item: o servidor busca esses nomes no edital (3 letras valem).
+  assert.match(p.texto.split('\n')[0], /^Itens: /);
+  const linha = (descricoes) => E.perguntaComparacao(descricoes.map((descricao, k) => ({ identificador: String(k + 1), descricao }))).texto.split('\n')[0];
+  assert.equal(linha(['SAL refinado iodado', 'OVO branco', 'KIT higiene']), 'Itens: SAL refinado; OVO branco; KIT higiene');
+  assert.equal(linha(['MATERIAL DE LIMPEZA: DETERGENTE líquido', '01 - SERVIÇO de manutenção predial', 'PÃO francês 50g']), 'Itens: LIMPEZA DETERGENTE; manutenção predial; PÃO francês');
   assert.equal(p.fora, 35);
   assert.deepEqual(p.itensFora.slice(0, 2).map((i) => i.identificador), ['6', '7']);
   const longos = E.perguntaComparacao(itens.slice(0, 3).map((i) => ({ ...i, descricao: 'x'.repeat(5000) })), 600);
@@ -192,4 +197,10 @@ test('marcar todos do filtro: item exclusivo ME/EPP que entra pelo lote também 
   const lista = E.listaDoFiltro([itens[0]], itens, true); // filtro "Ampla concorrência" mostra só o item a
   assert.deepEqual(lista.map((i) => i.id), ['a', 'b']);
   assert.deepEqual(E.bloqueadosParaPorte(lista, 'demais').map((i) => i.id), ['b']);
+});
+
+test('link do edital no PNCP a partir do número de controle (caminho inverso de idPncpDaUrl)', () => {
+  assert.equal(E.linkPncp('04011805000191-1-000067/2026'), 'https://pncp.gov.br/app/editais/04011805000191/2026/67');
+  assert.equal(E.idPncpDaUrl(E.linkPncp('12345678000190-1-000045/2026')), '12345678000190-1-000045/2026');
+  assert.equal(E.linkPncp('fonte:x:1'), null);
 });

@@ -39,7 +39,7 @@ const CAMPOS = {
   }
   function numeroLicitacao(resumo, edital) {
     const numero = util(resumo.identificacao?.numero);
-    const oficial = util(edital.numeroCompra) && util(edital.anoCompra) ? `${edital.numeroCompra}/${edital.anoCompra}` : util(edital.numero);
+    const oficial = util(edital.numeroCompra) && util(edital.anoCompra) ? (/\/\d{2,4}$/.test(String(edital.numeroCompra).trim()) ? String(edital.numeroCompra).trim() : `${edital.numeroCompra}/${edital.anoCompra}`) : util(edital.numero);
     return numero && !/^\d{14}-\d-\d+\/\d{4}$/.test(numero) ? numero : oficial || numero || util(edital.numeroControlePNCP);
   }
   // Conta quantos itens compartilham cada valor de um campo do PNCP, ignorando os
