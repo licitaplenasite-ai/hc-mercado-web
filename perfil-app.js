@@ -82,7 +82,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = { tipoPela
     .topo-conta .lp-foto-item { min-height: 40px; padding: 0 12px; border: 1px solid var(--border-default, #d0d7e2); border-radius: 10px;
       background: var(--surface-default, #fff); color: var(--text-primary, #1a2b45); font: 500 14px/20px var(--font-sans, system-ui); cursor: pointer; }
     .lp-foto-mini { width: 36px; height: 36px; flex-shrink: 0; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border-default, #d0d7e2);
-      border-radius: 10px; background: var(--surface-default, #fff); color: #3772F8; cursor: pointer; }
+      border-radius: 10px; background: var(--surface-default, #fff); color: var(--action-strong, #3772F8); cursor: pointer; }
     .lp-foto-mini svg { width: 20px; height: 20px; }
     .lp-foto-mini:focus-visible, .lp-foto-item:focus-visible { outline: 3px solid #22D3EE; outline-offset: 2px; }
     /* No computador o CRM troca a foto pelo quadradinho com a foto (no celular ele vai para o botão da conta). */
@@ -110,6 +110,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = { tipoPela
 
   // ---------- Foto no botão da conta ----------
   function aplicarFoto(dataUrl) {
+    if (dataUrl && !String(dataUrl).startsWith("data:image/jpeg")) return; // só a foto que nós geramos: barra valor plantado no localStorage (ex.: pixel externo)
     for (const botao of document.querySelectorAll("#header-user-btn, #topo-conta-btn, .lp-foto-mini")) {
       let img = botao.querySelector(".lp-foto-perfil");
       if (!dataUrl) { img?.remove(); botao.classList.remove("lp-com-foto"); continue; }
