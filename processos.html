@@ -96,9 +96,10 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
 /* Celular (auditoria 27/12): cabeçalho do cartão empilha; no dossiê o "Fechar" fica no alto e o título encolhe. */
 @media(max-width:640px){.cabecalho-card{flex-direction:column;align-items:stretch;gap:12px}#modal-dossie .cabecalho-card{flex-direction:column-reverse}.cabecalho-card>.btn{align-self:flex-end}#d-titulo{font-size:20px;line-height:28px;overflow-wrap:anywhere}}
 .fases-filtro button[aria-pressed="true"]{border-color:var(--action-strong);background:var(--action-tint);color:var(--text-primary);font-weight:600}
-.fases-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
-.fase{display:grid;gap:2px;padding:12px 16px;border:1px solid var(--border-default);border-radius:var(--radius-card);background:var(--surface-default);min-width:0}
-.fase span{font:var(--text-label);color:var(--text-secondary)}.fase b{font:600 20px/28px var(--font-sans);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.fase small{color:var(--text-secondary)}
+/* Valor do cartão nunca quebra (celular 27/12: "R$ 1.234.567,89" caía em 2 linhas): sem espaço, o cartão desce e ocupa a linha. */
+.fases-resumo{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.fase{display:grid;gap:2px;padding:12px 16px;border:1px solid var(--border-default);border-radius:var(--radius-card);background:var(--surface-default);flex:1 1 150px;min-width:min-content}
+.fase span{font:var(--text-label);color:var(--text-secondary)}.fase b{font:600 20px/28px var(--font-sans);font-variant-numeric:tabular-nums;white-space:nowrap}.fase small{color:var(--text-secondary)}
 .fase[data-fase="recebido"]{border-color:var(--success-border);background:var(--success-bg)}.fase[data-fase="recebido"] b,.valor-recebido{color:var(--success-text)}
 .caminho{position:relative;height:10px;min-width:140px;margin:6px 0 4px;border:1px solid var(--border-default);border-radius:999px;background:var(--surface-sunken);overflow:hidden}
 .caminho span{position:absolute;left:0;top:0;bottom:0;border-radius:999px}
