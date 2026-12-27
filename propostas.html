@@ -58,6 +58,8 @@ tr.linha-aviso td{color:var(--error-text);background:var(--error-bg);font-size:1
 .selo.ok{background:var(--success-bg);border-color:var(--success-border);color:var(--success-text)}
 .erro-texto{color:var(--error-text)}
 .vigia-proposta{margin:8px 0 0;font:var(--text-label)}
+.empresa-proposta{margin:6px 0 0;font:var(--text-label)}.empresa-proposta:empty{display:none}
+.troca-empresa{margin:0 0 16px;border:1px solid #22D3EE;border-radius:var(--radius-card);padding:12px 16px;background:var(--info-bg);color:var(--info-text);line-height:1.5}.troca-empresa p{margin:0 0 8px}.troca-empresa .acoes{display:flex;gap:8px;flex-wrap:wrap}.troca-empresa .btn{white-space:normal;text-align:center}
 /* Janela do "Vigiar chat" (vigiar-chat-ui.js), aberta quando a proposta fica pronta. Mesmo visual do painel. */
 .lp-vigia-janela{border:1px solid var(--border-default);border-radius:12px;padding:20px;width:min(420px,calc(100vw - 32px));background:var(--surface-default);color:var(--text-primary)}
 .lp-vigia-janela::backdrop{background:rgba(10,22,40,.55)}
@@ -125,13 +127,14 @@ tr.linha-aviso td{color:var(--error-text);background:var(--error-bg);font-size:1
 
   <section id="editor" hidden>
     <div class="topo"><div><h1>Cadastrar proposta</h1><p>Preencha o valor unitário (até 4 casas), a marca e o modelo de cada item que vai cotar. Item sem valor fica de fora.</p></div></div>
-    <div class="cabeca-edital"><h2 id="ed-titulo">Edital</h2><p class="sub" id="ed-objeto"></p><p id="ed-vigia" class="vigia-proposta" role="status" hidden></p></div>
+    <div class="cabeca-edital"><h2 id="ed-titulo">Edital</h2><p class="sub" id="ed-objeto"></p><p class="empresa-proposta" id="ed-empresa"></p><p class="empresa-proposta" hidden><a id="ed-edital" href="#" target="_blank" rel="noopener noreferrer">Abrir o edital e o termo de referência no PNCP</a></p><p id="ed-vigia" class="vigia-proposta" role="status" hidden></p></div>
+    <div class="troca-empresa" id="ed-troca" role="status" hidden></div>
     <div class="barra">
       <div id="ed-resumo"></div>
-      <div class="acoes"><button class="btn" id="btn-recarregar" type="button">Recarregar</button><button class="btn" id="btn-usar-todos" type="button" disabled>Usar todas as referências</button><button class="btn primario" id="btn-salvar" type="button" disabled>Salvar proposta</button></div>
+      <div class="acoes"><button class="btn" id="btn-escolha" type="button" hidden></button><button class="btn" id="btn-recarregar" type="button">Recarregar</button><button class="btn" id="btn-usar-todos" type="button" disabled>Usar todas as referências</button><button class="btn primario" id="btn-salvar" type="button" disabled>Salvar proposta</button></div>
     </div>
     <div class="card" id="ed-itens"><p class="vazio">Carregando…</p></div>
-    <p class="regras">"Usar" só preenche itens com o valor vazio: nada do que você digitou é trocado. O sistema avisa valor acima do estimado do edital, abaixo do seu piso e texto maior do que o portal aceita (50 caracteres em marca/fabricante e em modelo); nada é cortado. A extensão confere tudo de novo no portal, nunca clica em Salvar e nunca marca termo nem declaração por você.</p>
+    <p class="regras"><b>Confira cada item no termo de referência do edital.</b> A descrição que vem do sistema é a do catálogo padrão e muitas vezes não é a mesma do termo de referência (que pode ter uma descrição complementar maior). Vale o que o edital pede. "Usar" só preenche itens com o valor vazio: nada do que você digitou é trocado. O sistema avisa valor acima do estimado do edital, abaixo do seu piso e texto maior do que o portal aceita (50 caracteres em marca/fabricante e em modelo); nada é cortado. A extensão confere tudo de novo no portal, nunca clica em Salvar e nunca marca termo nem declaração por você.</p>
   </section>
 </main>
 </div>

@@ -16,7 +16,8 @@
 
   function iniciar(sb) {
     const $ = (id) => document.getElementById(id);
-    const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0, digitado: new Map() };
+    const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0, digitado: new Map(), fora: null, soEscolhidos: true };
+    const temDigitado = (i) => ['valorUnitario', 'piso'].some((c) => estado.digitado.has(chaveDigitado(i.item, c)));
     function aviso(texto, tipo = 'info') { const e = $('aviso'); e.textContent = texto || ''; e.className = texto ? `aviso ${tipo}` : 'aviso'; }
     // Valor guardado -> campo: "11.87" vira "11,8700"; o que não dá para ler aparece como foi digitado.
     const campoValor = (t) => { if (!t) return ''; const n = L.lerValor(t); return n === null ? t : L.reais4(n); };
@@ -30,11 +31,14 @@
     }
 
     // ---------- lista ----------
+    const empresaAtiva = () => { try { return localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { return ''; } };
+    const lerEmpresas = () => sb.from('operacao_empresas').select('id,razao_social,cnpj').eq('organizacao_id', estado.orgId).eq('ativo', true).order('razao_social');
+    const cnpjTexto = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
     async function carregarLista() {
       $('lista').hidden = false; $('editor').hidden = true;
-      const { data: empresas, error: e1 } = await sb.from('operacao_empresas').select('id,razao_social').eq('organizacao_id', estado.orgId).eq('ativo', true).order('razao_social');
+      const { data: empresas, error: e1 } = await lerEmpresas();
       if (e1) { aviso('Não foi possível carregar as empresas agora. Recarregue a página em instantes.', 'erro'); return; }
-      let preferida = ''; try { preferida = localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { /* sem armazenamento */ }
+      const preferida = empresaAtiva();
       const empresaId = (empresas || []).some((e) => e.id === preferida) ? preferida : empresas?.[0]?.id || '';
       $('empresa-atual').innerHTML = (empresas || []).map((e) => `<option value="${esc(e.id)}">${esc(e.razao_social)}</option>`).join('');
       $('empresa-atual').value = empresaId;
@@ -68,8 +72,12 @@
       const { data: p, error } = await sb.from('operacao_processos').select('id,organizacao_id,empresa_id,numero,objeto,orgao,url_origem,origem_externa_id,chat_vigiar,modalidade,data_sessao,sistema').eq('id', id).maybeSingle();
       if (error || !p) { aviso('Este processo não foi encontrado ou é de outra empresa.', 'erro'); return; }
       estado.processo = p;
+      void mostrarEmpresa(p);
       $('ed-titulo').textContent = `${p.numero || 'Edital'} · ${p.orgao || ''}`.replace(/ · $/, '');
       $('ed-objeto').textContent = p.objeto || '';
+      // O texto do item no sistema (catálogo padrão) muitas vezes difere do termo de referência: o atalho fica no cabeçalho.
+      const edital = linkSeguro(p.url_origem);
+      $('ed-edital').parentElement.hidden = !edital; if (edital) { $('ed-edital').href = edital; $('ed-edital').textContent = /^https:\/\/([a-z0-9-]+\.)*pncp\.gov\.br\//i.test(edital) ? 'Abrir o edital e o termo de referência no PNCP' : 'Abrir o edital e o termo de referência'; }
       mostrarVigia();
       const salvo = await sb.from('operacao_propostas').select('status,itens').eq('processo_id', p.id).maybeSingle();
       if (salvo.error) { estado.semTabela = semTabela(salvo.error); aviso(estado.semTabela ? AVISO_SQL : 'Não foi possível ler a proposta salva. Não salve agora para não perder o que já estava lá; recarregue em instantes.', 'erro'); }
@@ -88,11 +96,29 @@
       // Valores já lançados nos itens do processo (kit) pré-preenchem o que ainda não tem valor aqui. Falha na leitura: segue sem.
       const kit = await sb.from('operacao_itens_resultado').select('*').eq('processo_id', p.id).limit(L.MAX_ITENS);
       const doKit = kit.error ? [] : (kit.data || []).filter((k) => k.participar !== false);
+      estado.fora = kit.error ? null : L.foraDaEscolha(kit.data); estado.soEscolhidos = true;
       estado.itens = L.mesclarComPncp(pncp, salvo.data?.itens, doKit);
-      if (!salvo.error && pncp.length && estado.itens.some((i) => i.doKit)) aviso('Os valores que já estavam nos itens do processo foram trazidos para cá. Confira e salve.');
+      const escolhidos = L.itensDaEscolha(estado.itens, estado.fora, temDigitado).length;
+      const daEscolha = pncp.length && escolhidos < estado.itens.length ? ` Mostrando só os ${escolhidos} itens que você marcou em "Vou participar".` : '';
+      if (!salvo.error && pncp.length && estado.itens.some((i) => i.doKit)) aviso(`Os valores que já estavam nos itens do processo foram trazidos para cá. Confira e salve.${daEscolha}`);
+      else if (!salvo.error && daEscolha) aviso(daEscolha.trim());
       estado.salvoComErro = Boolean(salvo.error) && !estado.semTabela;
       desenhar();
       void buscarReferencias();
+    }
+
+    // Cliente com 2+ CNPJs: o cabeçalho diz de qual empresa é a proposta. Se a empresa ativa foi trocada em outra tela,
+    // avisa e oferece as duas saídas (nada é trocado nem salvo sozinho). Falha ao ler as empresas: segue sem a linha.
+    async function mostrarEmpresa(p) {
+      const { data: empresas } = await lerEmpresas();
+      const { dona, outraAtiva } = L.empresaDaProposta(p.empresa_id, empresas, empresaAtiva());
+      $('ed-empresa').textContent = dona ? `Empresa: ${dona.razao_social}${dona.cnpj ? ` · CNPJ ${cnpjTexto(dona.cnpj)}` : ''}` : '';
+      const troca = $('ed-troca');
+      troca.hidden = !outraAtiva;
+      if (!outraAtiva) return;
+      troca.innerHTML = `<p>Esta proposta é da <b>${esc(dona.razao_social)}</b>. A empresa ativa agora é <b>${esc(outraAtiva.razao_social)}</b>.</p>
+        <div class="acoes"><a class="btn primario" href="propostas.html">Ver propostas da ${esc(outraAtiva.razao_social)}</a><button class="btn" type="button" data-ficar>Continuar nesta proposta</button></div>`;
+      troca.querySelector('[data-ficar]').addEventListener('click', () => { try { localStorage.setItem(CHAVE_EMPRESA, dona.id); } catch { /* só nesta aba */ } troca.hidden = true; });
     }
 
     function celulaReferencia(i) {
@@ -120,6 +146,7 @@
         <td data-rotulo="Fabricante"><input data-campo="fabricante" value="${esc(i.fabricante)}" aria-label="Fabricante do item ${k}"></td>
       </tr>${avisos.length ? `<tr class="linha-aviso" data-aviso="${k}"><td colspan="10">${avisos.map((a) => esc(a.mensagem)).join('<br>')}</td></tr>` : ''}`;
     }
+    const visiveis = () => (estado.soEscolhidos ? L.itensDaEscolha(estado.itens, estado.fora, temDigitado) : estado.itens);
     function resumo() {
       const { lote, pendentes } = L.montarLote(estado.itens);
       const total = lote.reduce((s, l) => s + (L.totalCentavos(l.quantidade, l.valorUnitario) ?? 0n), 0n);
@@ -127,14 +154,18 @@
       $('ed-resumo').innerHTML = `<span class="selo ${status === 'pronta' ? 'ok' : ''}">${status === 'pronta' ? 'Pronta para preencher' : 'Rascunho'}</span>
         <span>${lote.length} de ${estado.itens.length} itens cotados</span><span>Total: <b>${L.reais2(total)}</b></span>
         ${pendentes.length || estado.digitado.size ? `<span class="erro-texto">${Math.max(pendentes.length, estado.digitado.size)} ${Math.max(pendentes.length, estado.digitado.size) === 1 ? 'item precisa' : 'itens precisam'} de ajuste</span>` : ''}`;
-      const usaveis = estado.itens.filter((i) => !String(i.valorUnitario ?? '').trim() && !estado.digitado.has(chaveDigitado(i.item, 'valorUnitario')) && L.lerValor(i.referencia) !== null).length;
+      const escondidos = estado.itens.length - L.itensDaEscolha(estado.itens, estado.fora, temDigitado).length;
+      $('btn-escolha').hidden = !escondidos;
+      $('btn-escolha').textContent = estado.soEscolhidos ? `Mostrar todos os itens do edital (+${escondidos})` : 'Mostrar só os que vou participar';
+      const usaveis = visiveis().filter((i) => !String(i.valorUnitario ?? '').trim() && !estado.digitado.has(chaveDigitado(i.item, 'valorUnitario')) && L.lerValor(i.referencia) !== null).length;
       $('btn-usar-todos').disabled = !usaveis;
       $('btn-usar-todos').textContent = usaveis ? `Usar todas as referências (${usaveis})` : 'Usar todas as referências';
       $('btn-salvar').disabled = estado.semTabela || estado.salvoComErro || !estado.processo || estado.digitado.size > 0;
     }
     function desenhar() {
-      $('ed-itens').innerHTML = estado.itens.length
-        ? `<div class="tabela-rolagem"><table class="tabela itens"><thead><tr><th>Item</th><th>Descrição</th><th>Estimado</th><th>Referência</th><th>Valor unitário</th><th>Total</th><th>Piso</th><th>Marca</th><th>Modelo</th><th>Fabricante</th></tr></thead><tbody>${estado.itens.map(linhaItem).join('')}</tbody></table></div>`
+      const v = visiveis();
+      $('ed-itens').innerHTML = v.length
+        ? `<div class="tabela-rolagem"><table class="tabela itens"><thead><tr><th>Item</th><th>Descrição</th><th>Estimado</th><th>Referência</th><th>Valor unitário</th><th>Total</th><th>Piso</th><th>Marca</th><th>Modelo</th><th>Fabricante</th></tr></thead><tbody>${v.map(linhaItem).join('')}</tbody></table></div>`
         : '<p class="vazio">Nenhum item para mostrar.</p>';
       resumo();
     }
@@ -174,9 +205,10 @@
     }
     function usar(numero) {
       // Item com valor digitado ainda por corrigir não recebe a referência: o que a pessoa digitou vale mais.
-      const pendente = (x) => estado.digitado.has(chaveDigitado(x.item, 'valorUnitario'));
+      // Item escondido pela escolha do "Vou participar" também fica como está: ganhar valor o colocaria na proposta.
+      const pendente = (x) => estado.digitado.has(chaveDigitado(x.item, 'valorUnitario')), aVista = new Set(visiveis().map((x) => x.item));
       const r = L.usarReferencia(estado.itens, numero);
-      const itens = r.itens.map((x, n) => (pendente(x) ? estado.itens[n] : x));
+      const itens = r.itens.map((x, n) => (pendente(x) || !aVista.has(x.item) ? estado.itens[n] : x));
       const usados = itens.filter((x, n) => x.valorUnitario !== estado.itens[n].valorUnitario).length;
       if (!usados) return;
       estado.itens = itens; estado.sujo = true;
@@ -187,7 +219,7 @@
     async function buscarReferencias() {
       const ip = IP();
       if (!ip?.unidadeCompras || !ip?.referenciaDeResposta) return;
-      const fila = estado.itens.filter((i) => i.codigoCatalogo && L.lerValor(i.referencia) === null && ip.unidadeCompras(i.unidade || '')).slice(0, MAX_REFERENCIAS);
+      const fila = visiveis().filter((i) => i.codigoCatalogo && L.lerValor(i.referencia) === null && ip.unidadeCompras(i.unidade || '')).slice(0, MAX_REFERENCIAS);
       const geracao = ++estado.buscando;
       for (const i of fila) {
         if (geracao !== estado.buscando) return;
@@ -260,9 +292,11 @@
     $('ed-itens').addEventListener('change', (ev) => { if (ev.target.dataset?.campo) aoSairDoCampo(ev.target); });
     $('ed-itens').addEventListener('click', (ev) => { const b = ev.target.closest('[data-usar]'); if (b) usar(b.dataset.usar); });
     $('btn-usar-todos').addEventListener('click', () => usar());
+    $('btn-escolha').addEventListener('click', () => { estado.soEscolhidos = !estado.soEscolhidos; desenhar(); void buscarReferencias(); });
     $('btn-salvar').addEventListener('click', () => void salvar());
     $('btn-recarregar').addEventListener('click', () => { if (!estado.sujo || window.confirm('Há mudanças não salvas. Recarregar e perder essas mudanças?')) location.reload(); });
     $('empresa-atual').addEventListener('change', (ev) => { try { localStorage.setItem(CHAVE_EMPRESA, ev.target.value); } catch { /* só nesta aba */ } void carregarLista(); });
+    window.__lpTemAlteracoes = () => estado.sujo || estado.digitado.size > 0; // casca única (casca.js): não descarta a tela com proposta não salva
     window.addEventListener('beforeunload', (ev) => { if (estado.sujo) { ev.preventDefault(); ev.returnValue = ''; } });
 
     (async () => {

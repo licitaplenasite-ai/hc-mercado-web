@@ -152,3 +152,27 @@ test('decisaoVigia: pronta + vigia desligado + pregão que faz sentido liga; nun
   assert.strictEqual(P.decisaoVigia('pronta', pregao, undefined), 'nada', 'sem o vigiar-chat-ui.js carregado: não liga');
   assert.strictEqual(P.decisaoVigia('pronta', null, fs), 'nada');
 });
+
+test('empresaDaProposta: mostra a dona e avisa só quando a ativa é outra empresa da conta', () => {
+  const empresas = [{ id: 'hcm', razao_social: 'HCM LTDA' }, { id: 'rymo', razao_social: 'RYMO LTDA' }];
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'hcm'), { dona: empresas[0], outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'rymo'), { dona: empresas[0], outraAtiva: empresas[1] });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, ''), { dona: empresas[0], outraAtiva: null });
+  // Ativa que não é desta conta (ou sumiu) não gera aviso; processo de empresa fora da lista não tem dona.
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'outra'), { dona: empresas[0], outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('x', empresas, 'rymo'), { dona: null, outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', null, 'rymo'), { dona: null, outraAtiva: null });
+});
+
+test('escolha do "Vou participar": esconde só os itens desmarcados e sem valor', () => {
+  assert.strictEqual(P.foraDaEscolha([]), null);
+  assert.strictEqual(P.foraDaEscolha(null), null);
+  // Importados do PNCP começam desmarcados: nada marcado = não escolheu, mostra tudo.
+  assert.strictEqual(P.foraDaEscolha([{ identificador: '1', participar: false }, { identificador: '2', participar: false }]), null);
+  const fora = P.foraDaEscolha([{ identificador: '001', participar: true }, { identificador: '002', participar: false }, { identificador: '3', participar: false }]);
+  assert.deepStrictEqual([...fora].sort(), ['2', '3']);
+  const itens = [{ ...base, item: '1' }, { ...base, item: '2' }, { ...base, item: '3', valorUnitario: '4.5' }, { ...base, item: '4' }];
+  assert.deepStrictEqual(P.itensDaEscolha(itens, fora).map((i) => i.item), ['1', '3', '4']); // 3 tem valor: fica à vista
+  assert.strictEqual(P.itensDaEscolha(itens, null).length, 4);
+  assert.deepStrictEqual(P.itensDaEscolha(itens, fora, (i) => i.item === '2').map((i) => i.item), ['1', '2', '3', '4']); // valor por corrigir não some
+});

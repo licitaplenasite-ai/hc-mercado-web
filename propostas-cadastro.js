@@ -169,7 +169,31 @@
     return null;
   }
 
-  const api = { referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
+  // Cliente com 2+ CNPJs (ex.: HCM e RYMO): de qual empresa é a proposta aberta e se a empresa ativa (trocada em outra
+  // tela) é outra. A proposta nunca troca de empresa sozinha; a tela só deixa claro de quem ela é.
+  function empresaDaProposta(processoEmpresaId, empresas, ativaId) {
+    const lista = Array.isArray(empresas) ? empresas : [];
+    const dona = lista.find((e) => e?.id === processoEmpresaId) || null;
+    const ativa = ativaId && ativaId !== processoEmpresaId ? lista.find((e) => e?.id === ativaId) || null : null;
+    return { dona, outraAtiva: dona && ativa ? ativa : null };
+  }
+
+  // "Vou participar" (Itens do processo, coluna participar): edital de 200 itens em que a empresa marcou 5 não abre aqui
+  // com 200 cartões. Devolve os números dos itens deixados de fora, ou null se não houve escolha (nenhum item marcado:
+  // os importados do PNCP começam desmarcados, então "nada marcado" é "não escolheu", não "não quer nenhum").
+  const chaveItem = (v) => String(v ?? '').trim().replace(/^0+(?=\d)/, '');
+  function foraDaEscolha(kit) {
+    const lista = Array.isArray(kit) ? kit : [];
+    if (!lista.some((k) => k?.participar === true)) return null;
+    return new Set(lista.filter((k) => k?.participar === false).map((k) => chaveItem(k.identificador)));
+  }
+  // Itens da tela com a escolha aplicada. Item com valor nunca some (ele entra na proposta, a pessoa precisa vê-lo).
+  // `pendente(i)`: item com valor digitado ainda por corrigir também fica à vista, senão o erro some da tela.
+  function itensDaEscolha(itens, fora, pendente = () => false) {
+    return fora ? itens.filter((i) => !fora.has(chaveItem(i.item)) || textoLivre(i.valorUnitario) || pendente(i)) : itens;
+  }
+
+  const api = { foraDaEscolha, itensDaEscolha, empresaDaProposta, referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
   global.LicitaPropostas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
