@@ -151,12 +151,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = { tipoPela
     } catch { /* sem rede: fica a guardada */ }
   }
 
-  function preparar(arquivo) {
+  async function preparar(arquivo) {
+    // data: e não blob:: o CSP (img-src 'self' data: https:) bloqueia blob: e a imagem nunca abria.
+    const url = await paraDataUrl(arquivo);
     return new Promise((ok, erro) => {
       const img = new Image();
-      const url = URL.createObjectURL(arquivo);
       img.onload = () => {
-        URL.revokeObjectURL(url);
         if (!img.naturalWidth || !img.naturalHeight) { erro(new Error("Não deu para ler o tamanho dessa imagem. Escolha outra.")); return; }
         const { lado, dx, dy, dw, dh } = encaixeQuadrado(img.naturalWidth, img.naturalHeight);
         const tela = Object.assign(document.createElement("canvas"), { width: lado, height: lado });
@@ -167,7 +167,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = { tipoPela
         c.drawImage(img, dx, dy, dw, dh);
         tela.toBlob((b) => (b ? ok(b) : erro(new Error("Não deu para preparar a foto. Tente outra imagem."))), "image/jpeg", 0.85);
       };
-      img.onerror = () => { URL.revokeObjectURL(url); erro(new Error("O aparelho não conseguiu abrir essa imagem. Escolha um JPG, PNG ou WEBP.")); };
+      img.onerror = () => { erro(new Error("O aparelho não conseguiu abrir essa imagem. Escolha um JPG, PNG ou WEBP.")); };
       img.src = url;
     });
   }

@@ -16,7 +16,7 @@
   montarTopo();
   topoCelular();
   // Foto do perfil e puxar para atualizar (perfil-app.js), sem mexer no HTML de cada página do CRM.
-  if (!document.querySelector('script[src^="perfil-app.js"]')) document.body.append(Object.assign(document.createElement('script'), { src: 'perfil-app.js?v=20261227', defer: true }));
+  if (!document.querySelector('script[src^="perfil-app.js"]')) document.body.append(Object.assign(document.createElement('script'), { src: 'perfil-app.js?v=20261227b', defer: true }));
 
   const recolher = document.getElementById('nav-colapsar-btn');
   if (recolher) {
