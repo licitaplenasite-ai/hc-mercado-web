@@ -71,8 +71,12 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .hoje-indisponivel{margin-top:var(--space-24)}
 #voltar-hoje{margin-bottom:var(--space-12)}
 #hoje:not([hidden]){display:block}
+/* Dono (26/12): o cartão da empresa ficava em 720 px, menor que os blocos de cima. Agora o Hoje inteiro usa a mesma
+   grade (Meu dia, alertas e empresas na mesma largura): cartão sozinho ocupa a linha, como o Meu dia; em par, metade
+   cada; o que sobra numa linha fica do tamanho de uma coluna. grid-auto-rows:1fr deixa todas as linhas da mesma altura. */
+.hoje-empresa{max-width:none;min-width:0}
 @media (min-width:641px){
-  .hoje-empresa{max-width:720px}
+  .hoje-lista{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));grid-auto-rows:1fr}
 }
 
 /* Cadastro de processo no Hoje. Só tokens do DS. */
@@ -132,7 +136,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .hoje-alerta li[data-situacao="atencao"] .hoje-selo{border-color:var(--attention-border);background:var(--attention-bg);color:var(--attention-text)}
 .hoje-alerta li[data-situacao="atrasado"] .hoje-selo{border-color:var(--error-border);background:var(--error-bg);color:var(--error-text)}
 @media (min-width:641px){
-  .hoje-alertas{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));max-width:960px}
+  .hoje-alertas{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));grid-auto-rows:1fr}
 }
 
 /* Importação de item do PNCP dentro de Itens do processo. */
