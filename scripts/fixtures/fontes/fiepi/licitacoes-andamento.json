@@ -1,0 +1,132 @@
+{
+ "count": 3,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "id": 465,
+   "numero": 47,
+   "titulo": "Fornecimento, preparo, acondicionamento, transporte е entrega de lanc",
+   "data_abertura": "23/12/2026",
+   "empresas": [
+    {
+     "id": 2,
+     "nome": "SENAI"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "Chamamento Público",
+   "objeto": "Contratação de empresa especializada na prestação de serviços de alimentação,\r\ncompreendendo fornecimento, preparo, acondicionamento, transporte е entrega de lanches individuais, para atendimento de 9 (nove) turmas de cursos profissionalizantes do\r\nSENAI em parceria com a Fundação Wall Ferraz,",
+   "documentos": [
+    {
+     "id": 2522,
+     "descricao": "Edital",
+     "arquivo": "/media/14122026_SENA%C3%AD.pdf",
+     "tipo": "EDITAL",
+     "edital_filho": 465
+    },
+    {
+     "id": 2523,
+     "descricao": "Relatório de envio de arquivos",
+     "arquivo": "/media/14122026_Notifica%C3%A7%C3%A3o_de_PUBLICA%C3%87%C3%83O_de_edital.pdf",
+     "tipo": "OUTROS DOCUMENTOS",
+     "edital_filho": 465
+    },
+    {
+     "id": 2530,
+     "descricao": "Ata da Reunião inicial",
+     "arquivo": "/media/23122026_SeNA%C3%AD.pdf",
+     "tipo": "OUTROS DOCUMENTOS",
+     "edital_filho": 465
+    }
+   ],
+   "status": "Aberto/Em execução",
+   "criterios_julgamento": null,
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  },
+  {
+   "id": 464,
+   "numero": 23,
+   "titulo": "Fornecimento de solução educacional integrada destinada à implantação",
+   "data_abertura": "23/12/2026",
+   "empresas": [
+    {
+     "id": 3,
+     "nome": "SESI"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "Chamamento Público",
+   "objeto": "Fornecimento de solução educacional integrada destinada à implantação, execução e acompanhamento de Programa de Ensino Bilingue",
+   "documentos": [
+    {
+     "id": 2520,
+     "descricao": "Edital",
+     "arquivo": "/media/14122026_Dr._C%C3%ADceroVd%C3%BCSou_Brito_AssessoVjuridico.pdf",
+     "tipo": "EDITAL",
+     "edital_filho": 464
+    },
+    {
+     "id": 2524,
+     "descricao": "Termo de Cancelamento",
+     "arquivo": "/media/15122026_OSERM%C3%87O_SCX_iAL_DA_IND%C3%9ASTRIA_DEPARTAMENTO_REGIONAL__DO.pdf",
+     "tipo": "OUTROS DOCUMENTOS",
+     "edital_filho": 464
+    }
+   ],
+   "status": "Aberto/Em execução",
+   "criterios_julgamento": null,
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  },
+  {
+   "id": 463,
+   "numero": 46,
+   "titulo": "Fornecimento de equipamentos de medição de energia",
+   "data_abertura": "18/12/2026",
+   "empresas": [
+    {
+     "id": 2,
+     "nome": "SENAI"
+    }
+   ],
+   "ano": 2026,
+   "modalidade": "Chamamento Público",
+   "objeto": "Fornecimento de equipamentos de medição de energia, instrumentos de análises e dispositivos auxiliares destinados ao desenvolvimento das ações do Projeto \"Ampliação Interestadual do Programa Pontencializee\"",
+   "documentos": [
+    {
+     "id": 2513,
+     "descricao": "Edital",
+     "arquivo": "/media/08122026_PARECER_JUR%C3%8DDICO__Dr._C%C3%ADcero_de_Sousa_Brito_ASSUNTO__Ch.pdf",
+     "tipo": "EDITAL",
+     "edital_filho": 463
+    },
+    {
+     "id": 2514,
+     "descricao": "Relatório de envio de arquivos",
+     "arquivo": "/media/08122026_Notifica%C3%A7%C3%A3o_de_PUBLICA%C3%87%C3%83O_de_edita.pdf",
+     "tipo": "OUTROS DOCUMENTOS",
+     "edital_filho": 463
+    },
+    {
+     "id": 2526,
+     "descricao": "Ata da Reunião inicial",
+     "arquivo": "/media/18122026_5NA%C3%AD.pdf",
+     "tipo": "OUTROS DOCUMENTOS",
+     "edital_filho": 463
+    }
+   ],
+   "status": "Aberto/Em execução",
+   "criterios_julgamento": null,
+   "homologacao": null,
+   "proposta_vencedora_valor": null,
+   "participantes": {},
+   "propostas_vencedora": {}
+  }
+ ]
+}

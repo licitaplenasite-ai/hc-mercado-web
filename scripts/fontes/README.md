@@ -16,9 +16,9 @@ boletim já leem (`oportunidades_abertas`, chave `fonte:<id>:...`).
 | `senac_am.js` | `senac_am` | SENAC Amazonas — lista de licitações do site regional | `coletar_fontes_extras.js` |
 | `senar_am.js` | `senar_am` | SENAR Amazonas — licitações em andamento (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
 | `sest_senat.js` | `sest_senat` | SEST SENAT — E-Compras (nacional e todas as unidades) | `coletar_fontes_extras.js` |
-| `fieam.js` | `fieam` | SESI/SENAI Amazonas — Portal de Licitações FIEAM (API JSON) | `coletar_fontes_extras.js` |
+| `fieam.js` | `fieam`, `fiepi` | SESI/SENAI Amazonas e Piauí — Portais de Licitações FIEAM e FIEPI (mesma API JSON) | `coletar_fontes_extras.js` |
 | `senar.js` | `senar` | SENAR — licitações em andamento das Administrações Regionais (Transparência CNA/SENAR) | `coletar_fontes_extras.js` |
-| `paradigma_wbc.js` | `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems` | Portais de compras das federações de indústria (SESI, SENAI, IEL) em MG, RJ, SC, BA, CE, MS | `coletar_fontes_extras.js` |
+| `paradigma_wbc.js` | `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `findes`, `cetiqt` | Portais de compras das federações de indústria (SESI, SENAI, IEL) em MG, RJ, SC, BA, CE, MS, ES e do SENAI CETIQT (RJ) | `coletar_fontes_extras.js` |
 | `petrobras.js` | `petrobras` | Petrobras — oportunidades do Petronect | `coletar_fontes_extras.js` |
 | `cemig.js` | `cemig` | Cemig — Portal de Compras (Licitar Digital) | `coletar_fontes_extras.js` |
 | `itaipu.js` | `itaipu` | Itaipu Binacional — Portal de Compras Eletrônicas | `coletar_fontes_extras.js` |
@@ -49,7 +49,7 @@ Apoio (não são adaptadores): `comum.js` (cliente HTTP, PDF, `paraLinha`), `tc_
 
 | Robô | Workflow (cron UTC) | Adaptadores | Situação da rodada |
 |---|---|---|---|
-| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`17 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `tce_se`, `tce_rn`, `caixa_imoveis`, `detran_am`, `pcp`, `csc_am`, `contrata_mais_brasil` | `dados_robo` `fontes_extras_status` |
+| `scripts/coletar_fontes_extras.js` | `coletar-fontes-extras.yml` (`17 3,9,15,20 * * *`) | portais: `aadc`, `faepi`, `faepi_cotacoes`, `bll`, `sebrae`, `senac_am`, `senar_am`, `sest_senat`, `fieam`, `fiepi`, `senar`, `fiemg`, `firjan`, `fiesc`, `fieb`, `sfiec`, `fiems`, `findes`, `cetiqt`, `petrobras`, `cemig`, `itaipu`, `banrisul`, `correios`, `tce_ce`, `tce_se`, `tce_rn`, `caixa_imoveis`, `detran_am`, `pcp`, `csc_am`, `contrata_mais_brasil` | `dados_robo` `fontes_extras_status` |
 | `scripts/coletar_diarios_am.js` | `coletar-diarios-am.yml` (`23 9,14 * * *`) | `diario-aam`, `diario-dom-manaus`, `diario-doe-am` | ver cabeçalho do robô (`diarios_am_lidos`, `diarios_am_revisao`) |
 | `scripts/coletar_diarios_municipais.js` | `coletar-diarios-municipais.yml` (`11 8 * * *`, `51 14 * * *`) | `diario-mun-<slug>` (SIGPub) e `diario-mun-sc` | `dados_robo` `diarios_mun_status` |
 | `scripts/coletar_diarios_oficiais.js` | `coletar-diarios-oficiais.yml` (`41 9 * * *`) | `dou`, `qd` | ver cabeçalho do robô (`diarios_visto_primeiro`) |
@@ -205,6 +205,34 @@ amurc (BA) e amunes (ES) seguem sem matéria em 12/2026. UFs que continuam fora,
 | BA | nenhuma | Sem diário único das associações (UPB não publica diário); cada município usa um fornecedor. Coberto só pelo Querido Diário |
 | SE, TO, AC, AP | nenhuma | Sites das associações (FAMES, ATM, AMAC, AMAP) sem diário próprio; municípios publicam em diários individuais ou no do Estado |
 
+
+## Sistema S: cobertura por UF (27/12/2026)
+
+Sebrae entra em todas as UFs (`sebrae.js`), SENAR em todas (`senar.js` + `senar_am.js`), SEST SENAT pelo E-Compras
+(`sest_senat.js`, pulado no GitHub). SESI/SENAI (federação da indústria de cada UF):
+
+| UF | Portal | Sistema | Situação | Teste ao vivo (27/12/2026) |
+|---|---|---|---|---|
+| AM | `licitacoes.fieam.com.br` | API Django própria | ligada (`fieam`) | 39 processos em andamento, 0 com sessão futura |
+| PI | `licitacao.fiepi.com.br` | mesma API da FIEAM (data em dd/mm/aaaa) | ligada (`fiepi`, 27/12) | 150 lidos (5 páginas), último com sessão em 23/12; 0 com sessão futura hoje. A lista "Aberto/Em execução" também traz chamamentos antigos: a data da sessão vencida tira do painel |
+| MG, RJ, SC, BA, CE, MS | portais Paradigma WBC | Paradigma WBC | ligadas | (30/11) |
+| ES | `portaldecompras.findes.org.br` | Paradigma WBC | ligada (`findes`, 27/12) | 31 publicados na janela, 6 abertos (ex.: CH 004/2027 SESI-ES, sessão 11/01/2027) |
+| RJ (SENAI CETIQT, unidade nacional) | `compras.cetiqt.senai.br` | Paradigma WBC; robots.txt só proíbe `/WBCPublic/` | ligada (`cetiqt`, 27/12) | 50 no mural, 1 publicado na janela, 0 aberto hoje |
+| RS | `compras.sistemafiergs.org.br` | Paradigma WBC | em espera | HTTP 403 com desafio JavaScript (anti-robô) no mural. Não forjamos navegador |
+| PR | `portaldecompras.sistemafiep.org.br` | Paradigma WBC | em espera | mesmo 403 com desafio JavaScript |
+| SP | Portal do Fornecedor SESI-SP/SENAI-SP | SAP SRM | em espera | proposta e lista de processos ficam no portal com pré-cadastro (login) de fornecedor. Os processos de SESI-SP e SENAI-SP com edital no PNCP já chegam pelo robô do PNCP (5 abertos em 27/12: SENAI-SP 3, SESI-SP 2) |
+| AP | "Cotações e Compras" do SESI/SENAI-AP | portal próprio | em espera | exige login de fornecedor |
+| AL | e-compras (cotações) FIEA | portal próprio | em espera | cotação eletrônica só com cadastro de fornecedor |
+| GO | `fieg.com.br/.../licitacao` | site próprio | a avaliar | sem lista estruturada achada; manual do fornecedor fala em pré-cadastro |
+| PA | site da FIEPA (`fiepa.org.br`) | site próprio | a avaliar | editais da COCEL em PDF no site, sem lista estruturada achada |
+| MT, PE, PB, RN, MA, SE, TO, RO, RR, AC, DF | — | — | a avaliar | portal de compras não achado em 27/12 (busca e `compras.`/`portaldecompras.` nos domínios das federações sem resposta; `compras.fier.org.br` dá 404) |
+
+SESC e SENAC (comércio): não há portal comum. Vários regionais fazem pregão no Compras.gov.br e publicam no PNCP,
+que o robô do PNCP já lê. Busca no PNCP em 27/12/2026 ("recebendo proposta"): SESC em AM (7), PE (7), DF (4), MG (4),
+CE e RN; SENAC em DF (3), AM (2), AP, ES, MS e PE. Fora do PNCP, ligados: `senac_am`. Ficam fora: SENAC-SP e SESC-SP
+(robots.txt da nuvem Paradigma proíbe tudo, ver o cabeçalho de `paradigma_wbc.js`). Os demais regionais publicam
+editais em PDF no site de cada um (WordPress/Liferay, ex.: `sescdf.com.br`, `sescrn.com.br/licitacoes`,
+`licitacao.sc.senac.br`), sem API: a avaliar um a um, depois de medir o que já chega pelo PNCP.
 
 ## Tribunais de Contas avaliados e não ligados — PR, RS, SP, PE, MT, MS, PB (26/12/2026)
 
