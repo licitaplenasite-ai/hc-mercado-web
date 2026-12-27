@@ -716,7 +716,7 @@ def main():
             continue
         nome = (cliente or {}).get("empresa") or (cliente or {}).get("nome") or "Cliente"
         if so_registrar:
-            log("[SO REGISTRAR] enviaria para " + email + ": licitação " + str(lembrete.get("numero_controle_pncp")) + ", aviso " + str(lembrete.get("dias_antes")) + " dia(s) antes às " + str(lembrete.get("hora_aviso")) + "h.")
+            log("[SO REGISTRAR] enviaria o lembrete " + str(lembrete["id"]) + ": licitação " + str(lembrete.get("numero_controle_pncp")) + ", aviso " + str(lembrete.get("dias_antes")) + " dia(s) antes às " + str(lembrete.get("hora_aviso")) + "h.")
             enviados += 1
             continue
         try:
@@ -730,9 +730,9 @@ def main():
         try:
             enviar_email(email, nome, lembrete)
             enviados += 1
-            log("Lembrete enviado para " + email + " (licitação " + str(lembrete.get("numero_controle_pncp")) + ").")
+            log("Lembrete " + str(lembrete["id"]) + " enviado (licitação " + str(lembrete.get("numero_controle_pncp")) + ").")
         except Exception as e:
-            log("ERRO ao enviar lembrete " + lembrete["id"] + " para " + email + ": " + str(e))
+            log("ERRO ao enviar lembrete " + lembrete["id"] + ": " + str(e))
             try:
                 liberar_envio(lembrete["id"])
             except Exception as e2:

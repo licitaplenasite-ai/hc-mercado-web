@@ -46,7 +46,7 @@ const FOLGA_DIAS = 2; // re-busca os últimos dias pra pegar publicações atras
 // Desde 30/11 a janela de 18 dias (213 páginas) nunca fechava: cada rodada lia 42-106 páginas e o PNCP mudava o
 // total de registros da janela entre rodadas (106344 -> 106332 -> 106331), o que invalida o cursor e recomeça
 // da página 1. Blocos de ~4 dias (~50 páginas) cabem numa rodada; sobrando tempo, segue para o bloco seguinte.
-const JANELA_MAX_DIAS_CONTRATOS = parseInt(process.env.JANELA_MAX_DIAS_CONTRATOS || "4", 10);
+const JANELA_MAX_DIAS_CONTRATOS = Math.max(1, parseInt(process.env.JANELA_MAX_DIAS_CONTRATOS || "4", 10) || 4);
 const LIMITE_MINUTOS_CONTRATOS = parseFloat(process.env.LIMITE_MINUTOS_CONTRATOS || "13");
 const LIMITE_MINUTOS_MERCADO = parseFloat(process.env.LIMITE_MINUTOS_MERCADO || "13");
 const CONCORRENCIA_PAGINAS = parseInt(process.env.CONCORRENCIA_PAGINAS || "5", 10);
