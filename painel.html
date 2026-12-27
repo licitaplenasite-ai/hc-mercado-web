@@ -8984,17 +8984,31 @@
   // Salva o último filtro usado (e, junto com opJaBuscado, evita que o usuário precise
   // refiltrar tudo de novo toda vez que sai da aba e volta, ou recarrega a página — mesma
   // ideia já usada no filtro salvo do Boletim.
-  function salvarFiltroOportunidades(ufs, municipio, dataDe, dataAte, palavrasRaw, uasg, avancados) {
+  // Cada empresa guarda o seu último filtro (27/12, dono: "troquei da HCM para a Haiku e o filtro continuou o mesmo").
+  // Mesma chave pessoa:empresa dos lidos/favoritos (chaveConjunto); sem pessoa ou empresa ainda, vale a chave antiga.
+  function empresaDoFiltroOportunidades() {
+    try { return empresaOperacionalId || localStorage.getItem("licitaplena_empresa_operacional_id") || null; } catch (e) { return empresaOperacionalId || null; }
+  }
+  function chaveFiltroOportunidades(empresaId = empresaDoFiltroOportunidades()) {
+    return window.__clienteIdAtual && empresaId ? `hc_oportunidades_filtro:${window.__clienteIdAtual}:${empresaId}` : "hc_oportunidades_filtro";
+  }
+  function salvarFiltroOportunidades(ufs, municipio, dataDe, dataAte, palavrasRaw, uasg, avancados, empresaId = empresaDoFiltroOportunidades()) {
     const lista = normalizarUfs(ufs);
     const filtro = { ufs: lista, uf: lista[0] || "", municipio, dataDe, dataAte, palavrasRaw, uasg, ...avancados };
     try {
-      localStorage.setItem("hc_oportunidades_filtro", JSON.stringify(filtro));
+      localStorage.setItem(chaveFiltroOportunidades(empresaId), JSON.stringify(filtro));
     } catch (e) { /* localStorage indisponível */ }
     return filtro;
   }
   function lerFiltroOportunidades() {
     try {
-      const bruto = localStorage.getItem("hc_oportunidades_filtro");
+      const chave = chaveFiltroOportunidades();
+      let bruto = localStorage.getItem(chave);
+      // Migração: o filtro antigo sem dono vira o da empresa ativa na primeira abertura (e sai, para não ir para as outras).
+      if (bruto === null && chave !== "hc_oportunidades_filtro") {
+        bruto = localStorage.getItem("hc_oportunidades_filtro");
+        if (bruto !== null) { localStorage.setItem(chave, bruto); localStorage.removeItem("hc_oportunidades_filtro"); }
+      }
       return bruto ? JSON.parse(bruto) : null;
     } catch (e) {
       return null;
@@ -9542,8 +9556,13 @@
   // Restaura o último filtro salvo apenas quando a ferramenta é aberta. Consultas de
   // ferramentas escondidas durante o login só competem por rede e atrasam a primeira tela.
   async function restaurarOportunidades(explicito) {
+    opEmpresaDoFormulario = empresaDoFiltroOportunidades();
     const filtro = explicito || lerFiltroOportunidades();
     if (!filtro || !filtro.palavrasRaw) return;
+    await preencherFormularioOportunidades(filtro, !!explicito);
+    await buscarOportunidades({ restauracao: !explicito });
+  }
+  async function preencherFormularioOportunidades(filtro, explicito) {
     document.getElementById("op-excluir").value = filtro.excluir || "";
     document.getElementById("op-regiao").value = filtro.regiao || "";
     document.getElementById("op-raio-km").value = filtro.raio ? filtro.raio.km : "";
@@ -9566,6 +9585,10 @@
     document.getElementById("op-periodo-por").value = filtro.periodoPor || "";
     document.getElementById("op-me-epp").checked = filtro.mePp === true;
     document.getElementById("op-excluir-srp").checked = filtro.excluirSrp === true;
+    document.getElementById("op-modo-disputa").value = filtro.modoDisputa || "";
+    document.getElementById("op-tipo-item").value = filtro.tipoItem || "";
+    document.getElementById("op-item-min").value = filtro.itemMin || "";
+    document.getElementById("op-item-max").value = filtro.itemMax || "";
     if (filtro.municipio) {
       try {
         const municipios = await carregarTodosMunicipios();
@@ -9579,8 +9602,37 @@
     atualizarSeletorUfs(document.getElementById("op-uf"));
     // O resumo de "Filtros de busca" só escuta "change": sem isso ficava "Nenhum filtro preenchido".
     document.getElementById("op-palavras").dispatchEvent(new Event("change"));
-    await buscarOportunidades({ restauracao: !explicito });
+    document.querySelector('.layout-filtros[data-filtros="oportunidades"]')?.filtrosColuna?.marcar();
   }
+  // Troca de empresa: o filtro que está na tela fica guardado na empresa anterior (mesmo sem ter buscado) e entra o
+  // último da nova; sem filtro dela, os campos ficam vazios com a UF do cadastro. A busca da empresa anterior ainda no
+  // ar é descartada (opBuscaSeq) e a da nova roda uma vez só: agora, se a tela está aberta, ou ao abrir a tela.
+  let opEmpresaDoFormulario = null;
+  window.addEventListener("lp:empresa-ativa", async () => {
+    const nova = empresaDoFiltroOportunidades();
+    if (!opEmpresaDoFormulario || opEmpresaDoFormulario === nova) return;
+    const palavrasRaw = document.getElementById("op-palavras").value.trim();
+    if (palavrasRaw) {
+      salvarFiltroOportunidades(ufsDoSelect(document.getElementById("op-uf")), document.getElementById("op-municipio").value, document.getElementById("op-data-de").value,
+        document.getElementById("op-data-ate").value, palavrasRaw, document.getElementById("op-uasg").value.trim(),
+        { ...filtroDaTela(), ...filtroExtraDaTela(), palavrasRaw, codigo: document.getElementById("op-codigo").value.trim() }, opEmpresaDoFormulario);
+    }
+    opEmpresaDoFormulario = nova;
+    opBuscaSeq++;
+    opJaBuscado = false;
+    document.getElementById("op-buscar").disabled = false;
+    document.getElementById("op-resultado").innerHTML = "";
+    definirNotaResultadoOportunidades(document.getElementById("op-resultado"), "");
+    const filtro = lerFiltroOportunidades();
+    if (filtro && filtro.palavrasRaw) await preencherFormularioOportunidades(filtro, true);
+    else {
+      await preencherFormularioOportunidades({}, true);
+      definirUfsNoSelect(document.getElementById("op-uf"), ufUnicaDoPerfil(window.__clienteAtual) || []);
+      atualizarSeletorUfs(document.getElementById("op-uf"));
+    }
+    if (opEmpresaDoFormulario !== nova) return; // trocou de novo enquanto os municípios carregavam: vale a troca mais nova
+    if (document.getElementById("oportunidades").classList.contains("ativa") && filtro && filtro.palavrasRaw) await buscarOportunidades({ restauracao: true });
+  });
   document.querySelector('nav button[data-alvo="oportunidades"]').addEventListener("click", () => {
     // A aba pode voltar do cache visual do navegador: força os chips a espelharem
     // o select nativo que guarda o filtro selecionado.

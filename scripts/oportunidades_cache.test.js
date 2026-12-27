@@ -56,7 +56,8 @@ function criarContexto({ palavras = "expediente", armazenado = {} } = {}) {
     filtroExtraDaTela: () => ({}),
     window: { BuscaExtra: { filtrarExtra: (lista) => lista, dataDoPeriodo: (r) => r.publicacao } },
   });
-  for (const nome of ["salvarFiltroOportunidades", "lerResultadoOportunidades", "salvarResultadoOportunidades", "definirNotaResultadoOportunidades", "avisoPncpGuardado", "buscarOportunidades"]) {
+  vm.runInContext("let empresaOperacionalId = null;", contexto); // filtro por empresa (27/12): sem empresa, chave antiga
+  for (const nome of ["empresaDoFiltroOportunidades", "chaveFiltroOportunidades", "salvarFiltroOportunidades", "lerResultadoOportunidades", "salvarResultadoOportunidades", "definirNotaResultadoOportunidades", "avisoPncpGuardado", "buscarOportunidades"]) {
     vm.runInContext(extrairFuncao(nome), contexto);
   }
   const nota = () => elementos.get("op-resultado-nota")?.textContent || "";

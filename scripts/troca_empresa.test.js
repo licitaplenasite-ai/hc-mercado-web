@@ -110,3 +110,30 @@ test("Jurídico: a lista de processos recarrega na troca de empresa e avisa quan
   assert.equal(ui.split("addEventListener?.('lp:empresa-ativa'").length - 1, 2, "abas Modelos e Montar peça");
   assert.match(ui, /else aviso\.textContent = 'Este processo não está na empresa ativa\./);
 });
+
+test("Encontrar Licitações: cada empresa guarda o seu último filtro; o filtro antigo sem dono vai para a empresa ativa", () => {
+  const dados = new Map([["hc_oportunidades_filtro", JSON.stringify({ palavrasRaw: "antigo", ufs: ["AM"] })]]);
+  const localStorage = { getItem: (k) => (dados.has(k) ? dados.get(k) : null), setItem: (k, v) => dados.set(k, String(v)), removeItem: (k) => dados.delete(k) };
+  const ctx = vm.createContext({ window: { __clienteIdAtual: "u1" }, localStorage, JSON, normalizarUfs: (u) => [].concat(u || []) });
+  vm.runInContext(`let empresaOperacionalId = null;
+    ${["empresaDoFiltroOportunidades", "chaveFiltroOportunidades", "salvarFiltroOportunidades", "lerFiltroOportunidades"].map(funcao).join("\n")}
+    this.empresa = (id) => { empresaOperacionalId = id; };
+    this.ler = () => { const f = lerFiltroOportunidades(); return f ? f.palavrasRaw + "|" + (f.ufs || []).join(",") : null; };
+    this.salvar = (p, ufs, empresaId) => salvarFiltroOportunidades(ufs, "", "", "", p, "", {}, empresaId);`, ctx);
+
+  ctx.empresa("hcm");
+  assert.equal(ctx.ler(), "antigo|AM"); // migração: a empresa ativa na primeira abertura herda o filtro antigo
+  assert.equal(dados.has("hc_oportunidades_filtro"), false);
+  ctx.empresa("haiku");
+  assert.equal(ctx.ler(), null); // a outra empresa não herda o filtro da HCM
+  ctx.salvar("notebook", ["SP"]);
+  ctx.empresa("hcm");
+  assert.equal(ctx.ler(), "antigo|AM");
+  ctx.salvar("material de limpeza", ["AM"]);
+  ctx.salvar("cadeira", ["RJ"], "haiku"); // troca: o filtro da tela fica na empresa anterior, mesmo já com a nova ativa
+  assert.equal(ctx.ler(), "material de limpeza|AM");
+  ctx.empresa("haiku");
+  assert.equal(ctx.ler(), "cadeira|RJ");
+  ctx.window.__clienteIdAtual = "u2"; // outra pessoa no mesmo navegador não vê o filtro da primeira
+  assert.equal(ctx.ler(), null);
+});
