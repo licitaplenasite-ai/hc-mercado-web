@@ -76,18 +76,38 @@
         window.location.replace(doBoletim ? "login.html?voltar=" + encodeURIComponent(window.location.pathname + window.location.search + window.location.hash) : "login.html");
         return;
       }
+      // Volta no outro dia (27/12, dono: "quero abrir direto, como o ConLicitação"): medido, o painel esperava em fila a
+      // renovação do token e depois esta consulta do perfil (~1,7 s com o Supabase a 700 ms) antes de buscar qualquer dado.
+      // Com o token já renovado (getSession acima), o perfil aprovado guardado há menos de 24 h para este mesmo usuário
+      // libera as ferramentas na hora; a consulta segue e, se a conta não estiver mais aprovada, a tela some e vai ao login.
+      // Chave "lp_dados:": Sair e a tela de login apagam (EstadoTela.limparTudo).
+      // shortcut: perfil editado em outro aparelho só aparece na próxima abertura; se precisar na hora, redesenhar ao chegar.
+      const PERFIL = "lp_dados:perfil", PERFIL_MS = 24 * 60 * 60 * 1000;
+      let guardado = null;
+      try {
+        const g = JSON.parse(localStorage.getItem(PERFIL) || "null"), idade = g ? Date.now() - g.em : -1;
+        if (g && g.u === session.user.id && g.c && g.c.status === "aprovado" && idade >= 0 && idade < PERFIL_MS) guardado = g.c;
+      } catch (e) { guardado = null; }
+      const liberar = (c) => {
+        window.__clienteAtual = c;
+        window.__clienteIdAtual = session.user.id;
+        window.__clienteEmailAtual = session.user.email || "";
+        if (typeof window.__resolverClientePronto === "function") window.__resolverClientePronto(c);
+        if (typeof window.__preencherIdentidadeUsuario === "function") window.__preencherIdentidadeUsuario();
+      };
+      if (guardado) liberar(guardado);
       const { data: cliente } = await sb.from("clientes").select("nome, empresa, cnpj, telefone, status, segmento, atividades, estados_interesse, como_conheceu, quantidade_funcionarios, licitacoes_por_mes, faturamento_anual, como_pretende_usar, plano").eq("id", session.user.id).maybeSingle();
             if (!cliente || cliente.status !== "aprovado") {
+                      document.documentElement.style.visibility = "hidden"; // liberada pelo guardado: nada à vista até o login
+                      try { localStorage.removeItem(PERFIL); } catch (e) { /* segue */ }
                       await sb.auth.signOut();
                       if (typeof window.__resolverClientePronto === "function") window.__resolverClientePronto(null);
                       window.location.replace("login.html");
                       return;
             }
-            window.__clienteAtual = cliente;
-            window.__clienteIdAtual = session.user.id;
-            window.__clienteEmailAtual = session.user.email || "";
-            if (typeof window.__resolverClientePronto === "function") window.__resolverClientePronto(cliente);
-            if (typeof window.__preencherIdentidadeUsuario === "function") window.__preencherIdentidadeUsuario();
+            try { localStorage.setItem(PERFIL, JSON.stringify({ u: session.user.id, em: Date.now(), c: cliente })); } catch (e) { /* segue sem guardar */ }
+            if (guardado) { window.__clienteAtual = cliente; if (typeof window.__preencherIdentidadeUsuario === "function") window.__preencherIdentidadeUsuario(); }
+            else liberar(cliente);
     }).catch((erro) => {
       // Evita que os módulos do painel fiquem presos indefinidamente se a sessão/perfil
       // falhar durante a inicialização. A guarda redireciona para o login e as consultas
