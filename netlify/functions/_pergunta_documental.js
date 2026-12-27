@@ -270,6 +270,14 @@ function trechosDosItens(pergunta, fontes, numeroControlePNCP) {
   return saida;
 }
 
+// Aviso da saída sem IA: o motivo muda o texto. invalida = a IA respondeu mas a citação não conferiu com a fonte;
+// sem isso, a IA nem respondeu (indisponível, tempo esgotado, todos os provedores falharam).
+function avisoTrechosSemIa(invalida) {
+  return invalida
+    ? 'A IA não conseguiu copiar o texto literal do TR (tabela). Abaixo, a parte do documento onde cada item aparece: confira quantidade, unidade, descrição e marca.'
+    : 'A IA não respondeu agora. Abaixo, a parte do documento onde cada item aparece: confira quantidade, unidade, descrição e marca.';
+}
+
 function avisosDeCobertura(leituraParcial, selecaoParcial, naoLidos = [], informativos = []) {
   const avisos = [];
   if (leituraParcial) avisos.push('Atenção: a leitura dos documentos é parcial. Confira também o material não lido.');
@@ -286,4 +294,4 @@ function avisarCobertura(resposta, leituraParcial, selecaoParcial) {
   return [...avisosDeCobertura(leituraParcial, selecaoParcial), resposta].join('\n\n');
 }
 
-module.exports = { trechosDosItens, prepararFontesPergunta, responderPagamento, citacoesPagamento, formatarRespostaDocumental, citacoesDocumentais, urlDocumentoPncp, avisosDeCobertura, avisarCobertura };
+module.exports = { trechosDosItens, avisoTrechosSemIa, prepararFontesPergunta, responderPagamento, citacoesPagamento, formatarRespostaDocumental, citacoesDocumentais, urlDocumentoPncp, avisosDeCobertura, avisarCobertura };

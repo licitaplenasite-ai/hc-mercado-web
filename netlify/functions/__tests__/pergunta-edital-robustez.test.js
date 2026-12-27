@@ -109,6 +109,23 @@ test("todas as citações inválidas: erro claro com próximo passo, nunca trech
   assert.match(r.corpo.erro, /não consegui confirmar no edital[\s\S]*Reformule[\s\S]*Baixar Edital/i);
 });
 
+test("comparação com itens: citação recusada mostra o trecho do TR com o aviso de cópia literal", async () => {
+  const r = await perguntar({ pergunta: "Itens: GARANTIA; ATESTADO\nCompare com o TR.", gemini: invalida, groq: invalida });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.semIa, true);
+  assert.ok(r.corpo.evidencias.length >= 1);
+  assert.ok(r.corpo.avisos.some((a) => /não conseguiu copiar o texto literal do TR/.test(a)));
+  assert.ok(!r.corpo.avisos.some((a) => /não respondeu agora/.test(a)));
+});
+
+test("comparação com itens: IA fora do ar mostra o trecho do TR com o aviso de IA sem resposta", async () => {
+  const r = await perguntar({ pergunta: "Itens: GARANTIA; ATESTADO\nCompare com o TR.", gemini: 503, groq: () => { throw new Error("rede fora"); } });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.semIa, true);
+  assert.ok(r.corpo.avisos.some((a) => /A IA não respondeu agora\. Abaixo, a parte do documento/.test(a)));
+  assert.ok(!r.corpo.avisos.some((a) => /copiar o texto literal/.test(a)));
+});
+
 test("omissão que esconde negação nunca vira citação (repro do QA: \"não ... exigida garantia\")", () => {
   const fonte = "--- Edital.pdf (#1) ---\n[Página 4]\nNão será exigida garantia de proposta nesta licitação. A garantia contratual será de 5% do valor do contrato, salvo dispensa expressa no termo de referência.";
   const { fontes } = prepararFontesPergunta(fonte, "Qual a garantia exigida?");

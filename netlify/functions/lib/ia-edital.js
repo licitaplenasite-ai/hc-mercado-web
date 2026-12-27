@@ -1631,7 +1631,7 @@ exports.handler = async (event) => {
     const doTr = r.ok ? [] : documental.trechosDosItens(pergunta, contexto.fontes, edital.numeroControlePNCP);
     if (doTr.length) return { statusCode: 200, headers, body: JSON.stringify({ resposta: "Trechos do termo de referência onde os itens aparecem (texto do documento, sem interpretação da IA).", estrutura: null, fonteLida, motivoFonteNaoLida, semIa: true,
       evidencias: doTr, avisos: [...documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial, coberturaLeitura?.documentosNaoLidos, coberturaLeitura?.documentosInformativos),
-        "A IA não conseguiu copiar o texto literal do TR (tabela). Abaixo, a parte do documento onde cada item aparece: confira quantidade, unidade, descrição e marca."], erro: null }) };
+        documental.avisoTrechosSemIa(r.invalida)], erro: null }) };
     if (!r.ok) return { statusCode: 502, headers, body: JSON.stringify({ erro: r.invalida
       ? "Não consegui confirmar no edital a resposta: a IA citou um trecho que não confere com o documento, e eu não mostro citação sem conferir. Reformule a pergunta com outras palavras (ex.: \"prazo de execução\") ou abra o edital pelo botão Baixar Edital."
       : "Não consegui responder agora. Tente de novo em 1 minuto; o resumo e o botão Baixar Edital continuam funcionando." }) };
