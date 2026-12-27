@@ -167,6 +167,8 @@ test('pergunta de comparação com o TR: cabe em 3000 letras, pede "não encontr
   assert.match(p.texto, /não encontrado no TR/);
   assert.match(p.texto, /Lote 1, item 1: .* \| quantidade 10 RESMA/);
   assert.equal(p.usados, 5); // no máximo 5 por pergunta
+  // Nomes dos itens na 1ª linha: o servidor só busca no edital os primeiros termos da pergunta.
+  assert.equal(p.texto.split('\n')[0], [...new Set(itens.slice(0, 5).map((i) => i.descricao.trim().split(/[\s,;:.]+/)[0]))].join('; '));
   assert.equal(p.fora, 35);
   assert.deepEqual(p.itensFora.slice(0, 2).map((i) => i.identificador), ['6', '7']);
   const longos = E.perguntaComparacao(itens.slice(0, 3).map((i) => ({ ...i, descricao: 'x'.repeat(5000) })), 600);

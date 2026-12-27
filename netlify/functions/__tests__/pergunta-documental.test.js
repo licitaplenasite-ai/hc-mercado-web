@@ -32,12 +32,20 @@ test('documento sem paginação nem cláusulas continua verificável, sem págin
 });
 
 // Regressão 27/12/2026 (Tabatinga 026/2026): "Comparar com o termo de referência" manda ~35 termos e o
-// Cloudflare grátis (10 ms de CPU) devolvia 502. Acima do teto ficam os termos mais raros, e a página do item acha.
-test('pergunta longa da comparação com o TR: limita os termos e ainda acha a página do item raro', () => {
+// Cloudflare grátis (10 ms de CPU) devolvia 502. Só os 8 primeiros termos buscam; a tela põe os nomes dos itens no começo.
+test('pergunta longa da comparação com o TR (nomes dos itens na 1ª linha): limita os termos e acha a página do item', () => {
   const comum = 'Quantidade unidade especificação descrição complementar marca indicada item termo referência sistema. ';
   const paginas = Array.from({ length: 80 }, (_, i) => `[Página ${i + 1}]\n${comum.repeat(30)}${i === 57 ? 'ABACATE Formato esferóide, casca verde. ' : ''}`);
   const texto = `--- TR.pdf ---\n${paginas.join('\n')}`;
-  const pergunta = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):\n- item 1: ABACATE | quantidade 300 KG';
+  const pergunta = 'ABACATE\nCompare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):\n- item 1: ABACATE | quantidade 300 KG';
   const { fontes } = prepararFontesPergunta(texto, pergunta, 3500);
   assert.ok(fontes.some((f) => f.pagina === '58' && f.texto.includes('ABACATE')), fontes.map((f) => f.pagina).join());
+});
+
+test('termos além do teto (8) não buscam: palavra só no fim de uma pergunta longa não escolhe página', () => {
+  const texto = `--- TR.pdf ---\n[Página 1]\nCapa do termo de referência. ${'Texto. '.repeat(40)}\n[Página 2]\nABACATE esferóide de primeira. ${'Texto. '.repeat(40)}`;
+  const longa = 'compare cada trecho informe quantidade unidade especificacao descricao complementar marca abacate';
+  const { fontes } = prepararFontesPergunta(texto, longa, 250);
+  assert.equal(fontes[0].pagina, '1'); // empate em zero: ordem do documento
+  assert.equal(prepararFontesPergunta(texto, 'abacate', 250).fontes[0].pagina, '2');
 });

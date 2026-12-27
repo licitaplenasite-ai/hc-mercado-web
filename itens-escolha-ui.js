@@ -119,14 +119,19 @@
   const MAX_COMPARAR = 5;
   function perguntaComparacao(itens, limite = 3000) {
     const topo = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):';
-    let texto = topo, usados = 0;
+    // O servidor busca no edital só os primeiros termos da pergunta (CPU do Cloudflare grátis): os nomes dos
+    // itens vão na primeira linha, antes das instruções, para a busca achar as páginas deles no TR.
+    const nome = (i) => String(i.descricao || '').trim().split(/[\s,;:.]+/)[0].slice(0, 40);
+    const montarTexto = (linhas, nomes) => `${[...new Set(nomes)].join('; ')}\n${topo}${linhas.join('')}`;
+    const linhas = [], nomes = [];
     for (const i of itens) {
       const q = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
       const linha = `\n- ${i.lote ? `Lote ${i.lote}, ` : ''}item ${i.identificador}: ${String(i.descricao || '').replace(/\s+/g, ' ').slice(0, 220)} | quantidade ${q || '?'}${i.unidade ? ` ${i.unidade}` : ''}`;
-      if (usados >= MAX_COMPARAR || texto.length + linha.length > limite) break;
-      texto += linha; usados++;
+      if (linhas.length >= MAX_COMPARAR || montarTexto([...linhas, linha], [...nomes, nome(i)]).length > limite) break;
+      linhas.push(linha); nomes.push(nome(i));
     }
-    return { texto, usados, fora: itens.length - usados, itensFora: itens.slice(usados) };
+    const usados = linhas.length;
+    return { texto: montarTexto(linhas, nomes), usados, fora: itens.length - usados, itensFora: itens.slice(usados) };
   }
 
   // Itens que a empresa não ME/EPP estaria marcando nos exclusivos/cota: pedem confirmação.

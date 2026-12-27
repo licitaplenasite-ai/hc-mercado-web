@@ -9,28 +9,20 @@ const PALAVRAS_VAZIAS = new Set('qual quais quanto quantos quantas como onde qua
 const SINONIMOS = { entrega: ['execucao', 'fornecimento', 'entregues'], atestado: ['atestados', 'capacidade tecnica', 'qualificacao tecnica', 'acervo tecnico'],
   garantia: ['garantias', 'caucao', 'seguro-garantia'], pagamento: ['liquidacao'], multa: ['multas', 'sancoes', 'penalidades'], visita: ['vistoria'], amostra: ['amostras', 'prova de conceito'] };
 const escaparRegex = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const contar = (texto, termo) => { let n = 0; for (let i = texto.indexOf(termo); i >= 0 && n < 5; i = texto.indexOf(termo, i + termo.length)) n += 1; return n; };
 
-// Teto de termos da pergunta: cada termo varre todas as páginas. A pergunta "Comparar com o TR" (5 itens,
-// ~35 termos e ~100 expressões) custava 32 ms de CPU num edital de 92 páginas e o Cloudflare grátis
-// (10 ms) devolvia 502 (Tabatinga 026/2026, 27/12/2026). Acima do teto ficam os termos mais raros no edital.
-const MAX_TERMOS = 16;
-
-// Termos raros primeiro (aparecem em menos páginas); termo que não aparece como palavra vai por último.
-function termosMaisRaros(principais, busca) {
-  const unicos = [...new Set(principais)];
-  if (unicos.length <= MAX_TERMOS) return new Set(unicos);
-  const paginasCom = new Map();
-  for (const b of busca) for (const w of new Set(b.match(/[a-z][a-z-]{3,}/g) || [])) paginasCom.set(w, (paginasCom.get(w) || 0) + 1);
-  const df = (t) => paginasCom.get(t) || Infinity;
-  return new Set(unicos.map((t, i) => [t, i]).sort((a, b) => df(a[0]) - df(b[0]) || a[1] - b[1]).slice(0, MAX_TERMOS).map(([t]) => t));
-}
+// Teto de termos da pergunta. Cada termo varre o edital inteiro (~0,16 ms por termo em 292 mil letras): a
+// pergunta "Comparar com o TR" (5 itens, ~50 termos e ~100 expressões) gastou 32 ms de CPU e o Cloudflare
+// grátis (10 ms) devolvia 502 (Tabatinga 026/2026, 27/12/2026). Escolher os termos "mais raros" exigiria
+// varrer todos de novo; ficam os primeiros da pergunta, e a tela da comparação põe os nomes dos itens no começo.
+const MAX_TERMOS = 8;
 
 // Pontua cada página por termo raro (IDF), frequência e termos vizinhos da pergunta ("prazo de entrega").
 function pontuarPaginas(paginas, pergunta) {
   const busca = paginas.map((p) => semAcento(p.texto));
   const todos = (semAcento(pergunta).match(/[\p{L}-]{4,}/gu) || []).filter((t) => !PALAVRAS_VAZIAS.has(t));
-  const escolhidos = termosMaisRaros(todos, busca);
+  const escolhidos = new Set([...new Set(todos)].slice(0, MAX_TERMOS));
   const principais = todos.filter((t) => escolhidos.has(t));
   const pesos = new Map();
   for (const t of principais) { pesos.set(t, 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
