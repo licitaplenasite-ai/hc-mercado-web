@@ -104,6 +104,14 @@ test("itens do processo com valor ganham da proposta antiga, sem ler operacao_pr
   assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_propostas"));
 }));
 
+test("piso: valorMinimo vem do valor mínimo do item do processo; sem mínimo vai null; proposta antiga não entra", () => comFetch(async () => {
+  const c = instalar({ processos: [proc(P1, "33/2026")], itens: [item(I1, "1", "10.00"), { ...item(I2, "2", "8.00"), valor_unitario_minimo: null }],
+    propostas: [{ processo_id: P1, organizacao_id: ORG, status: "pronta", itens: [{ item: "1", valorUnitario: "9", piso: "1" }] }] });
+  const corpo = JSON.parse((await handler(ev())).body);
+  assert.deepEqual(corpo.itens.map((i) => [i.item, i.valorMinimo]), [["1", "9.00"], ["2", null]]);
+  assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_propostas"));
+}));
+
 test("Minhas propostas: linha de outro processo é ignorada; erro do banco (não 404) não manda lote vazio", () => comFetch(async () => {
   const semValor = [item(I1, "1", null)];
   instalar({ processos: [proc(P1, "33/2026")], itens: semValor, propostas: [{ processo_id: P2, organizacao_id: ORG, status: "pronta", itens: [{ item: "9", valorUnitario: "1" }] }] });

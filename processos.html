@@ -472,7 +472,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     // D1 (decisão do dono, 18/11/2026): a proposta DOCX é feita só no editor do sistema. O dossiê leva para lá pelo link
     // direto do processo, que o /sistema confere de novo (catálogo + consultar). LicitaKitDocumentos segue em uso no sistema.html.
     const preparar=document.createElement("a");preparar.className="btn primario";preparar.textContent="Preparar proposta";
-    preparar.href=`/sistema?empresa=${encodeURIComponent(estado.empresaId)}&processo=${encodeURIComponent(p.id)}`;
+    preparar.href=`/sistema?empresa=${encodeURIComponent(estado.empresaId)}&processo=${encodeURIComponent(p.id)}#aba=itens`;
     $("d-kit-documentos").replaceChildren(preparar);
     abrir("modal-dossie");
     renderizarItensOficiais(p);
