@@ -231,6 +231,8 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     let algumPdfPareceEscaneado = false;
     let paginasPoucoTexto = [];
     let entradasZipPuladas = [];
+    let entradasZipInformativas = [];
+    const documentosInformativos = [];
     const ocrDocumentos = [];
     const avisosOCR = [];
     let ocrDoDocumento = [];
@@ -321,7 +323,13 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
           // o .doc/.rar ou o PDF escaneado sumiam e o anexo aparecia como lido por inteiro (revisão 27/12/2026).
           const arquivos = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/i.test(e.entryName));
           const entradas = arquivos.filter((e) => /\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName));
-          for (const e of arquivos) if (!entradas.includes(e)) entradasZipPuladas.push(`${e.entryName} (formato não lido automaticamente)`);
+          // Planilha, desenho, imagem e texto de apoio só viram aviso informativo (não deixam a leitura "parcial" nem
+          // travam defesa/cache); documento (.doc, .odt, .rar, .7z…) que pode ter exigência continua pendência.
+          for (const e of arquivos) {
+            if (entradas.includes(e)) continue;
+            if (/\.(xlsx?|ods|csv|dwg|dxf|jpe?g|png|xml|txt)$/i.test(e.entryName)) entradasZipInformativas.push(e.entryName);
+            else entradasZipPuladas.push(`${e.entryName} (formato não lido automaticamente)`);
+          }
           const prioritariasZip = entradas.filter((e) => PALAVRAS_DOCUMENTO_PRINCIPAL.test(e.entryName));
           const ordemZip = [...prioritariasZip, ...entradas.filter((e) => !prioritariasZip.includes(e))];
           for (const e of ordemZip.slice(12)) entradasZipPuladas.push(`${e.entryName} (limite de 12 arquivos por zip)`);
@@ -430,6 +438,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         paginasPoucoTexto = [];
         ocrDoDocumento = [];
         entradasZipPuladas = [];
+        entradasZipInformativas = [];
         let textos;
         if (extrairArquivo) {
           try {
@@ -454,6 +463,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         }
         if (!textos.length) throw new Error("Formato ilegível ou documento sem texto");
         documentosLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento})`);
+        if (entradasZipInformativas.length) documentosInformativos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): não lido(s) dentro do zip, só de apoio: ${entradasZipInformativas.join("; ")}`);
         if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): não lido(s) dentro do zip: ${entradasZipPuladas.join("; ")}`);
         if (paginasPoucoTexto.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}), páginas ${paginasPoucoTexto.join(", ")}: pouco texto extraível; conferir imagens e tabelas`);
         for (const texto of textos) {
@@ -473,11 +483,11 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     }
 
     if (pedacos.length === 0) return { texto: null, escaneado: algumPdfPareceEscaneado, indisponivel: downloadsIndisponiveis === candidatos.length,
-      semTempo: documentosNaoLidos.some((item) => item.endsWith(": limite de tempo da leitura")), coberturaLeitura: { documentosLidos, documentosNaoLidos, ocrDocumentos, avisosOCR, parcial: true, prioridadeDocumentoPrincipal: true } };
+      semTempo: documentosNaoLidos.some((item) => item.endsWith(": limite de tempo da leitura")), coberturaLeitura: { documentosLidos, documentosNaoLidos, documentosInformativos, ocrDocumentos, avisosOCR, parcial: true, prioridadeDocumentoPrincipal: true } };
     const textoCompleto = pedacos.join("").trim();
     if (textoCompleto.length > MAX_CARACTERES_TEXTO) documentosNaoLidos.push("Texto excedeu o limite de leitura; conteúdo final não analisado");
     return { texto: textoCompleto.slice(0, MAX_CARACTERES_TEXTO), escaneado: false,
-      coberturaLeitura: { documentosLidos, documentosNaoLidos, ocrDocumentos, avisosOCR, parcial: documentosNaoLidos.length > 0, prioridadeDocumentoPrincipal: true } };
+      coberturaLeitura: { documentosLidos, documentosNaoLidos, documentosInformativos, ocrDocumentos, avisosOCR, parcial: documentosNaoLidos.length > 0, prioridadeDocumentoPrincipal: true } };
   } catch (e) {
     // Timeout ou erro de rede na lista de arquivos: PNCP indisponível, não edital sem documento.
     return { texto: null, escaneado: false, indisponivel: e?.name === "AbortError" || e?.name === "TypeError" };
