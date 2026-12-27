@@ -8,7 +8,7 @@ const PRINTS = 'C:/Users/harre/Desktop/LICITAPLENA/_historico/prints-minhas-prop
 require('node:fs').mkdirSync(PRINTS, { recursive: true });
 const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002', PROC = 'aaaaaaaa-0000-4000-8000-000000000004', EMP2 = 'aaaaaaaa-0000-4000-8000-000000000003';
 const processo = { id: PROC, organizacao_id: ORG, empresa_id: EMP, numero: '90033/2026', objeto: 'Aquisição de material de expediente', orgao: 'Tribunal Regional Eleitoral do Amazonas', url_origem: 'https://pncp.gov.br/app/editais/05958619000129/2026/42', origem_externa_id: '05958619000129-1-000042/2026', modalidade: 'Pregão - Eletrônico', data_sessao: null, chat_vigiar: false, sistema: 'Compras.gov' };
-let emailVigia = null, patchVigia = null;
+let emailVigia = null, patchVigia = null, kit = [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }];
 const itensPncp = [
   { numero: 1, descricao: 'Caneta esferográfica azul, ponta média 1,0 mm, corpo transparente', quantidade: 500, unidade: 'Unidade', valorUnitarioEstimado: 1.2345, codigoCatalogo: '123456' },
   { numero: 2, descricao: 'Papel A4 75 g/m², resma com 500 folhas', quantidade: 200, unidade: 'Resma', valorUnitarioEstimado: 28.9, codigoCatalogo: '654321' },
@@ -35,7 +35,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
     if (u.pathname === '/rest/v1/rpc/bootstrap_operacao') return res(route, 200, ORG);
     if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
     if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA', cnpj: '12345678000195' }, { id: EMP2, razao_social: 'Segunda Empresa LTDA', cnpj: null }]);
-    if (u.pathname === '/rest/v1/operacao_itens_resultado') return res(route, 200, [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }]);
+    if (u.pathname === '/rest/v1/operacao_itens_resultado') return res(route, 200, kit);
     if (u.pathname === '/rest/v1/rpc/definir_email_aviso_chat') { emailVigia = JSON.parse(r.postData()).p_email; return res(route, 200, null); }
     if (u.pathname === '/rest/v1/operacao_processos' && m === 'PATCH') { patchVigia = JSON.parse(r.postData()); Object.assign(processo, patchVigia); return res(route, 204, null); }
     if (u.pathname === '/rest/v1/operacao_processos') return res(route, 200, objeto ? processo : [processo]);
@@ -167,6 +167,22 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       const t = await p.textContent('#lista-corpo');
       exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t) && /🔔 Marcado/.test(t), 'lista: ' + t);
       await print('05-lista.png');
+    });
+    await passo('"Vou participar": só os itens escolhidos aparecem; "Usar todas" não mexe nos escondidos', async () => {
+      salvo = null;
+      kit = [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }, { identificador: '2', participar: false }];
+      await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
+      await p.locator('#ed-itens tr[data-item="3"]').waitFor({ timeout: 20000 });
+      exigir(await p.locator('tr[data-item="2"]').count() === 0 && await p.locator('tr[data-item="1"]').count() === 1, 'item 2 (fora da escolha) apareceu');
+      exigir(/Mostrando só os 2 itens/.test(await p.textContent('#aviso')), 'aviso da escolha: ' + await p.textContent('#aviso'));
+      exigir((await p.textContent('#btn-escolha')).includes('+1'), 'botão mostrar todos');
+      await p.waitForFunction(() => document.querySelectorAll('[data-usar]').length === 1, null, { timeout: 15000 });
+      await p.click('#btn-usar-todos');
+      await p.click('#btn-escolha');
+      await p.locator('tr[data-item="2"]').waitFor();
+      exigir(await p.inputValue('tr[data-item="2"] [data-campo="valorUnitario"]') === '', 'item escondido recebeu a referência');
+      await print('05a-so-escolhidos.png');
+      kit = [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }];
     });
     await passo('empresa ativa trocada em outra tela: avisa de quem é a proposta e oferece as duas saídas', async () => {
       await p.evaluate((e) => localStorage.setItem('licitaplena_empresa_operacional_id', e), EMP2);

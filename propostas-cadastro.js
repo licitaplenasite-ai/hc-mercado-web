@@ -178,7 +178,21 @@
     return { dona, outraAtiva: dona && ativa ? ativa : null };
   }
 
-  const api = { empresaDaProposta, referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
+  // "Vou participar" (Itens do processo, coluna participar): edital de 200 itens em que a empresa marcou 5 não abre aqui
+  // com 200 cartões. Devolve os números dos itens deixados de fora, ou null se não houve escolha (nenhum item marcado:
+  // os importados do PNCP começam desmarcados, então "nada marcado" é "não escolheu", não "não quer nenhum").
+  const chaveItem = (v) => String(v ?? '').trim().replace(/^0+(?=\d)/, '');
+  function foraDaEscolha(kit) {
+    const lista = Array.isArray(kit) ? kit : [];
+    if (!lista.some((k) => k?.participar === true)) return null;
+    return new Set(lista.filter((k) => k?.participar === false).map((k) => chaveItem(k.identificador)));
+  }
+  // Itens da tela com a escolha aplicada. Item com valor nunca some (ele entra na proposta, a pessoa precisa vê-lo).
+  function itensDaEscolha(itens, fora) {
+    return fora ? itens.filter((i) => !fora.has(chaveItem(i.item)) || textoLivre(i.valorUnitario)) : itens;
+  }
+
+  const api = { foraDaEscolha, itensDaEscolha, empresaDaProposta, referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
   global.LicitaPropostas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

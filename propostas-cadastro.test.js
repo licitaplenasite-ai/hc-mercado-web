@@ -163,3 +163,15 @@ test('empresaDaProposta: mostra a dona e avisa só quando a ativa é outra empre
   assert.deepStrictEqual(P.empresaDaProposta('x', empresas, 'rymo'), { dona: null, outraAtiva: null });
   assert.deepStrictEqual(P.empresaDaProposta('hcm', null, 'rymo'), { dona: null, outraAtiva: null });
 });
+
+test('escolha do "Vou participar": esconde só os itens desmarcados e sem valor', () => {
+  assert.strictEqual(P.foraDaEscolha([]), null);
+  assert.strictEqual(P.foraDaEscolha(null), null);
+  // Importados do PNCP começam desmarcados: nada marcado = não escolheu, mostra tudo.
+  assert.strictEqual(P.foraDaEscolha([{ identificador: '1', participar: false }, { identificador: '2', participar: false }]), null);
+  const fora = P.foraDaEscolha([{ identificador: '001', participar: true }, { identificador: '002', participar: false }, { identificador: '3', participar: false }]);
+  assert.deepStrictEqual([...fora].sort(), ['2', '3']);
+  const itens = [{ ...base, item: '1' }, { ...base, item: '2' }, { ...base, item: '3', valorUnitario: '4.5' }, { ...base, item: '4' }];
+  assert.deepStrictEqual(P.itensDaEscolha(itens, fora).map((i) => i.item), ['1', '3', '4']); // 3 tem valor: fica à vista
+  assert.strictEqual(P.itensDaEscolha(itens, null).length, 4);
+});
