@@ -22,7 +22,8 @@
     try {
       const r = await buscar(ver, { method: "HEAD", credentials: "same-origin" });
       if (!r.ok) return { pdf: false, erro: r.status };
-      if (/application\/pdf/i.test(r.headers.get("content-type") || "")) return { pdf: true };
+      // Só "inline" quando a função confirmou a assinatura %PDF- (o PNCP às vezes rotula ZIP como PDF).
+      if (/^inline/i.test(r.headers.get("content-disposition") || "")) return { pdf: true };
       const nome = /filename="?([^";]+)/i.exec(r.headers.get("content-disposition") || "");
       const ext = nome && /\.([a-z0-9]{1,5})$/i.exec(nome[1].trim());
       return { pdf: false, ext: ext ? ext[1].toLowerCase() : null };
@@ -66,6 +67,8 @@
     const minha = ++vez;
     // Janela aberta já no clique: depois do await o bloqueador de pop-up barraria.
     const aba = ehCelular() ? global.open("", "_blank") : null;
+    // Sem isso a aba fica em branco (preta no tema escuro) durante a conferência.
+    try { if (aba) aba.document.write('<meta name="viewport" content="width=device-width"><p style="font:16px sans-serif;padding:24px">Conferindo o arquivo...</p>'); } catch { /* aba de outra origem */ }
     if (!fundo) montar();
     tituloEl.textContent = String(titulo || "Documento").slice(0, 200);
     baixar.href = ver.replace(/&ver=1(?=&|$)/, "");

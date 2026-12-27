@@ -17,7 +17,9 @@ test("arquivo que já diz outro formato não ganha Ler aqui", () => {
 
 test("Ler aqui confere o tipo antes de mostrar: ZIP sem extensão vira aviso para Baixar", async () => {
   const resp = (status, h) => async () => ({ ok: status < 400, status, headers: { get: (k) => h[k.toLowerCase()] || null } });
-  assert.deepEqual(await V.tipoDoArquivo("/x", resp(200, { "content-type": "application/pdf" })), { pdf: true });
+  assert.deepEqual(await V.tipoDoArquivo("/x", resp(200, { "content-type": "application/pdf", "content-disposition": 'inline; filename="e.pdf"' })), { pdf: true });
+  // PNCP rotulou ZIP como PDF: sem "inline" (assinatura %PDF- não confirmada) não abre no quadro.
+  assert.equal((await V.tipoDoArquivo("/x", resp(200, { "content-type": "application/pdf", "content-disposition": 'attachment; filename="Edital.zip"' }))).pdf, false);
   const zip = await V.tipoDoArquivo("/x", resp(200, { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="Edital.zip"' }));
   assert.deepEqual(zip, { pdf: false, ext: "zip" });
   assert.equal(V.avisoNaoPdf(zip), "Este arquivo é .zip, não PDF: use Baixar.");
