@@ -3584,7 +3584,7 @@
     iaRequisicaoAtual = controlador;
     iaCarregando = true;
     if (modo === "resumo") bloquearAcoesResumo(true);
-    const mensagemEspera = modo === "resumo" ? "Carregando..." : "Pensando...";
+    const mensagemEspera = modo === "resumo" ? "Carregando..." : "Lendo o edital…"; // sem leitura pronta, a pergunta baixa e lê o PDF na hora
     const carregando = escreverMensagemIA(mensagemEspera, "msg-carregando");
     if (modo === "pergunta") mostrarPertoDaPergunta(carregando);
     try {

@@ -1312,9 +1312,10 @@ exports.handler = async (event) => {
   if (modo === "pergunta" && (typeof pergunta !== "string" || !pergunta.trim() || pergunta.length > 3000)) {
     return { statusCode: 400, headers, body: JSON.stringify({ erro: "Escreva uma pergunta de até 3000 caracteres." }) };
   }
-  // Fonte extra (portal estadual, municipal, Sistema S): o robô só lê documentos publicados no PNCP.
+  // Fonte extra (portal estadual, municipal, Sistema S): o robô só lê o PNCP, então a pergunta lê o PDF na hora.
   if (modo === "pergunta" && !partesNumeroControle(edital.numeroControlePNCP)) {
-    return { statusCode: 400, headers, body: JSON.stringify({ erro: "O Pergunte ao Edital só lê editais publicados no PNCP, e este veio de outro portal. Abra o edital pelo botão Baixar Edital ou no portal de origem para conferir essa informação." }) };
+    if (!String(edital.numeroControlePNCP || "").startsWith("fonte:") && typeof edital.link !== "string") return { statusCode: 400, headers, body: JSON.stringify({ erro: "Identificador do edital inválido." }) };
+    return perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno });
   }
   if (modo === "consulta_requisitos" && !partesNumeroControle(edital.numeroControlePNCP)) {
     return { statusCode: 400, headers, body: JSON.stringify({ erro: "Identificador PNCP inválido." }) };
@@ -1362,7 +1363,8 @@ exports.handler = async (event) => {
     }
     // Sem a conferência do resumo: ela custa centenas de ms de CPU num edital grande (o Cloudflare grátis dá 10 ms).
     if (!valido(dossie)) dossie = await buscarDossiePersistido(numero, { conferir: false });
-    if (!valido(dossie)) return { statusCode: 409, headers, body: JSON.stringify({ erro: "Ainda não li os documentos deste edital. Clique em Resumir edital: a leitura entra na fila e fica pronta em alguns minutos. Depois disso, faça a pergunta de novo. Enquanto isso, o edital pode ser aberto pelo botão Baixar Edital." }) };
+    // Sem leitura completa: responde na hora lendo o PDF e pede a leitura completa para as próximas perguntas.
+    if (!valido(dossie)) return perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno });
     const hashFonte = require("node:crypto").createHash("sha256").update(dossie.textoEdital).digest("hex");
     if (body.hashFonte && body.hashFonte !== hashFonte) return { statusCode: 409, headers, body: JSON.stringify({ erro: "A fonte documental mudou. Reabra o resumo antes de perguntar sobre este edital." }) };
     textoEdital = dossie.textoEdital.slice(0, MAX_CARACTERES_TEXTO);
@@ -1782,3 +1784,25 @@ exports.handler = async (event) => {
   }
   return { statusCode: 200, headers, body: JSON.stringify({ resposta: r2.texto, estrutura: null, textoEdital: textoEdital || null, fonteLida, motivoFonteNaoLida, erro: null }) };
 };
+
+// Pergunta sem dossiê pronto (ou de fonte fora do PNCP): lê o PDF na hora com o Gemini (_pergunta_pdf.js).
+// Mesma cota diária da pergunta com dossiê; a leitura completa entra na fila para as próximas perguntas.
+const CAMPOS_FICHA_PERGUNTA = ["objeto", "orgao", "numero", "modalidade", "municipio", "uf", "encerramento", "dataAbertura", "valor", "fonte"];
+async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno }) {
+  const limite = ehRoboInterno ? { ok: true } : await verificarLimiteDiario(sessao.userId, "ia-edital", 40);
+  if (!limite.ok) return { statusCode: limite.status, headers, body: JSON.stringify({ erro: limite.erro }) };
+  const numero = edital.numeroControlePNCP;
+  const pncp = Boolean(partesNumeroControle(numero));
+  // Fila sem await bloqueante do resultado: falhar aqui não pode impedir a resposta.
+  const fila = pncp && !ehRoboInterno ? enfileirarDossie(numero, { usuario: sessao.userId }).catch(() => null) : null;
+  // No PNCP a ficha oficial vale mais que o que o navegador mandou.
+  const base = pncp ? { ...edital, ...((await buscarFichaCanonica(numero)) || {}) } : edital;
+  const ficha = Object.fromEntries(CAMPOS_FICHA_PERGUNTA.filter((c) => base[c] !== undefined && base[c] !== null && base[c] !== "")
+    .map((c) => [c, String(base[c]).slice(0, 2000)]));
+  const r = await require("../_pergunta_pdf").responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
+    pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura });
+  await fila;
+  return { statusCode: 200, headers, body: JSON.stringify({ resposta: [r.resposta, ...r.avisos].join("\n\n"), estrutura: null, fonteLida: r.lidoDoPdf, leituraNaHora: true,
+    documento: r.documento, avisos: r.avisos, evidencias: [], dossieEmPreparacao: pncp, erro: null }) };
+}
+exports.__test.perguntarLendoPdf = perguntarLendoPdf;

@@ -153,14 +153,18 @@ test("dossiê de versão anterior ainda responde: o texto oficial não depende d
   assert.equal(r.status, 200);
 });
 
-test("edital sem leitura pronta orienta a pedir o resumo; fonte extra explica que só lê PNCP", async () => {
+test("edital sem leitura pronta responde na hora (nunca o 'volte depois'); fonte extra também", async () => {
+  // Sem chave do Gemini e sem PNCP alcançável: cai nos dados coletados, com o link, em vez do 409 antigo.
   const semDossie = await perguntar({ dossie: null, groq: invalida });
-  assert.equal(semDossie.status, 409);
-  assert.match(semDossie.corpo.erro, /Resumir edital[\s\S]*Baixar Edital/);
+  assert.equal(semDossie.status, 200);
+  assert.doesNotMatch(semDossie.corpo.resposta, /Ainda não li|entra na fila/);
+  assert.match(semDossie.corpo.resposta, /pncp\.gov\.br\/app\/editais\/04285896000153\/2026\/61/);
+  assert.equal(semDossie.corpo.leituraNaHora, true);
+  assert.ok(semDossie.chamadas.some((u) => u.includes("incrementar_uso")), "conta na cota diária");
   const extra = await perguntar({ numero: "fonte:licitacoes-e:123", groq: invalida });
-  assert.equal(extra.status, 400);
-  assert.match(extra.corpo.erro, /PNCP[\s\S]*portal de origem/);
-  assert.equal(extra.chamadas.some((u) => /groq|generativelanguage|incrementar_uso/.test(u)), false);
+  assert.equal(extra.status, 200);
+  assert.match(extra.corpo.resposta, /não estava disponível|não está disponível/);
+  assert.equal(extra.chamadas.some((u) => /groq/.test(u)), false);
 });
 
 // .docx mínimo (o mammoth lê): evita depender de um PDF sintético que varia entre versões do pdf.js.
