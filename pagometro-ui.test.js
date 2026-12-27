@@ -60,3 +60,9 @@ test('link do Tesouro abre a página do ente já filtrada (nunca o JSON da API)'
   assert.equal(linkTesouro({ id: '9912345' }), SICONFI_CONSULTA); // UF inexistente: consulta geral
   assert.doesNotMatch(linkTesouro({ id: '1302603' }), /apidatalake|\/api\//);
 });
+
+test("linkTesouro: zero no meio e DF", () => {
+  const { linkTesouro } = require("./pagometro-ui.js");
+  assert.match(linkTesouro({ id: "1100015" }), /\/uf\/RO\/municipio\/15$/);
+  assert.match(linkTesouro({ id: "5300108" }), /\/uf\/DF$/);
+});

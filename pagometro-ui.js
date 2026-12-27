@@ -52,7 +52,8 @@
     const id = String(ente?.id || "");
     const uf = Object.keys(UF_IBGE).find((k) => UF_IBGE[k] === id.slice(0, 2));
     if (!uf || !/^(\d{2}|\d{7})$/.test(id)) return SICONFI_CONSULTA;
-    return CONTAS_PUBLICAS + uf + (id.length === 7 ? `/municipio/${Number(id.slice(2))}` : "");
+    // DF não tem município no painel (só o ente distrital /uf/DF): Brasília 5300108 cairia em 404.
+    return CONTAS_PUBLICAS + uf + (id.length === 7 && uf !== "DF" ? `/municipio/${Number(id.slice(2))}` : "");
   }
 
   const pct = (v) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "—");
