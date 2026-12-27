@@ -215,6 +215,7 @@
           <div class="itens-campo"><label for="itens-escolha-lote-itens">Itens do lote</label><input id="itens-escolha-lote-itens" name="faixas" autocomplete="off" placeholder="Ex.: 1-8, 12"></div>
           <div class="itens-acoes"><button type="submit">Agrupar em lote</button><button type="button" data-escolha-lote-soltar>Tirar estes itens do lote</button></div>
         </form>
+        <p class="itens-escolha-estado" data-escolha-lote-estado role="status" aria-live="polite"></p>
       </details>
       <div class="itens-escolha-filtros">
         <div class="itens-campo"><label for="itens-escolha-busca">Buscar item (número ou texto)</label><input id="itens-escolha-busca" type="search" data-escolha-busca autocomplete="off" placeholder="Ex.: 12 ou papel A4"></div>
@@ -233,7 +234,10 @@
       <div data-escolha-paginas></div>`;
     const el = (s) => alvo.querySelector(s);
     el('[data-escolha-filtro]').replaceChildren(...FILTROS.map(([v, t]) => h('option', { value: v, texto: t })));
-    const estado = (t, situacao) => { const p = el('[data-escolha-estado]'); p.textContent = t || ''; p.dataset.situacao = situacao || ''; };
+    const escrever = (sel) => (t, situacao) => { const p = el(sel); p.textContent = t || ''; p.dataset.situacao = situacao || ''; };
+    const estado = escrever('[data-escolha-estado]');
+    // Resultado do lote logo abaixo do formulário dele (27/12: a mensagem geral ficava ~500 px abaixo, fora da vista).
+    const estadoLote = escrever('[data-escolha-lote-estado]');
     // Com lotes, a lista vem agrupada por lote (menos na busca, que põe o número digitado primeiro).
     const visiveis = () => { const v = filtrarItens(itens, { busca, filtro }); return itens.some((i) => i.lote) && !busca.trim() ? ordenarPorLote(v) : v; };
     const doLote = (nome) => itens.filter((i) => i.lote === nome);
@@ -432,31 +436,34 @@
       p.hidden = b.hidden = !nomes.length;
       p.textContent = nomes.length ? `A descrição de alguns itens cita lote: ${nomes.slice(0, 8).map((n) => `Lote ${n} (${sug[n].length} ${sug[n].length === 1 ? 'item' : 'itens'})`).join(', ')}${nomes.length > 8 ? '…' : ''}. Confira com o edital antes de agrupar.` : '';
       if (nomes.length && loteDisponivel) caixa.open = true;
+      el('#itens-escolha-lote-itens').placeholder = exemploLote();
     }
-    async function gravarLote(lista, nome) {
+    // Exemplo com os números reais do edital (Tabatinga: 8318991…8319201, não 1..211).
+    const exemploLote = () => (itens.length > 1 ? `Ex.: ${itens[0].identificador}-${itens[itens.length - 1].identificador}` : itens.length ? `Ex.: ${itens[0].identificador}` : 'Ex.: 1-8, 12');
+    async function gravarLote(lista, nome, avisar = estado) {
       await fila.descarregar(); // escolha pendente vai antes: o recarregar abaixo mostra o banco
       const { r, j } = await chamar({ acao: 'salvarLote', itemIds: lista.map((i) => i.id), lote: nome });
       if (!vivo) return false;
-      if (!r || !r.ok) { estado(j?.erro || 'Não foi possível gravar o lote agora. Tente de novo.', 'erro'); return false; }
+      if (!r || !r.ok) { avisar(j?.erro || 'Não foi possível gravar o lote agora. Tente de novo.', 'erro'); return false; }
       return true;
     }
     async function agruparDoFormulario(soltar) {
       const form = el('[data-escolha-lote-form]'), nome = form.elements.nome.value.trim(), f = lerFaixas(form.elements.faixas.value);
-      if (!f.ok) { estado('Digite os números dos itens do lote. Ex.: 1-8, 12', 'erro'); form.elements.faixas.focus?.(); return; }
-      if (!soltar && !nome) { estado('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
+      if (!f.ok) { estadoLote(`Digite os números dos itens do lote. ${exemploLote()}`, 'erro'); form.elements.faixas.focus?.(); return; }
+      if (!soltar && !nome) { estadoLote('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
       const lista = itens.filter((i) => f.numeros.has(chaveNumero(i.identificador)));
-      if (!lista.length) { estado('Nenhum destes números existe no edital.', 'erro'); return; }
+      if (!lista.length) { estadoLote(`Nenhum destes números existe no edital. Os itens deste edital vão do ${itens[0]?.identificador ?? '?'} ao ${itens[itens.length - 1]?.identificador ?? '?'}.`, 'erro'); return; }
       const loteNome = soltar ? null : normalizarLote(nome);
-      if (!soltar && !loteNome) { estado('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
-      if (!await gravarLote(lista, loteNome)) return;
+      if (!soltar && !loteNome) { estadoLote('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
+      if (!await gravarLote(lista, loteNome, estadoLote)) return;
       await recarregar();
-      estado(soltar ? `${lista.length} ${lista.length === 1 ? 'item ficou' : 'itens ficaram'} fora de lote.` : `Lote ${loteNome} com ${lista.length} ${lista.length === 1 ? 'item' : 'itens'}. Confira o total do lote na lista.`, 'ok');
+      estadoLote(soltar ? `${lista.length} ${lista.length === 1 ? 'item ficou' : 'itens ficaram'} fora de lote.` : `Lote ${loteNome} com ${lista.length} ${lista.length === 1 ? 'item' : 'itens'}. Confira o total do lote na lista.`, 'ok');
     }
     async function aplicarSugestao() {
       const sug = sugestoesDeLote(itens);
-      for (const [nome, lista] of Object.entries(sug)) if (!await gravarLote(lista, nome)) return;
+      for (const [nome, lista] of Object.entries(sug)) if (!await gravarLote(lista, nome, estadoLote)) return;
       await recarregar();
-      estado(`Itens agrupados em ${Object.keys(sug).length} ${Object.keys(sug).length === 1 ? 'lote' : 'lotes'} pela descrição. Confira com o edital.`, 'ok');
+      estadoLote(`Itens agrupados em ${Object.keys(sug).length} ${Object.keys(sug).length === 1 ? 'lote' : 'lotes'} pela descrição. Confira com o edital.`, 'ok');
     }
     // ---------- Comparar com o termo de referência (IA do edital) ----------
     if (typeof requisitar === 'function' && idPncp) el('[data-escolha-comparar]').hidden = false;
