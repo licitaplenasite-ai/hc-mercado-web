@@ -216,7 +216,7 @@ async function rodarFontes(pedidas, { anterior, coletar, restanteMs = tempoResta
       console.log(`[${id}] ${JSON.stringify({ ...r, linhas: undefined })}`);
       if (r.linhas) imprimir(r.linhas);
       // Portal que respondeu mas não trouxe nenhuma publicação na janela é sinal de estrutura mudada.
-      if (r.publicadas === 0) {
+      if (r.publicadas === 0 && !adaptador.FONTE?.vazioNormal) {
         const f = contarFalha(anterior?.fontes?.[id]);
         if (f.alerta) falhas += 1;
         console.log(`[${id}] AVISO: nenhuma publicação na janela (${f.seguidas}ª rodada seguida); conferir se o portal mudou.`);

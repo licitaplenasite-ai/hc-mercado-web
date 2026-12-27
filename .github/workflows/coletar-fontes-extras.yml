@@ -1,6 +1,6 @@
 name: Coletar fontes fora do PNCP
 
-# Portais de órgãos que não publicam no PNCP: 29 adaptadores (AADC, FAEPI, BLL, Sistema S, federações de indústria,
+# Portais de órgãos que não publicam no PNCP: 32 adaptadores (AADC, FAEPI, BLL, Sistema S, federações de indústria,
 # Petrobras, Cemig, Itaipu, Banrisul, Correios, TCE-CE/SE/RN, leilões CAIXA, DETRAN-AM, Portal de Compras Públicas,
 # CSC/AM e Contrata+Brasil; lista completa em ADAPTADORES de scripts/coletar_fontes_extras.js e em scripts/fontes/README.md).
 # scripts/coletar_fontes_extras.js roda os adaptadores de scripts/fontes/ e grava em oportunidades_abertas

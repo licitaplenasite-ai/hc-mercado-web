@@ -60,7 +60,7 @@ function itemDoProcesso(p, portal) {
 }
 
 function criarAdaptador(portal) {
-  const FONTE = { id: portal.id, nome: `${portal.sigla} — Portal de Compras (${portal.entidades || "SESI, SENAI, IEL"}/${portal.uf})`, portal: `Portal de Compras ${portal.sigla}`, paginaOficial: `${portal.base}/Portal/Mural.aspx` };
+  const FONTE = { id: portal.id, nome: `${portal.sigla} — Portal de Compras (${portal.entidades || "SESI, SENAI, IEL"}/${portal.uf})`, portal: `Portal de Compras ${portal.sigla}`, paginaOficial: `${portal.base}/Portal/Mural.aspx`, vazioNormal: Boolean(portal.vazioNormal) };
   const ORGAO = { nome: `Sistema ${portal.sigla} (unidade de cada processo)`, uf: portal.uf, municipio: portal.municipio };
   async function listar({ cliente, desdeIso }) {
     const resp = await cliente.json(`${portal.base}/Portal/WebService/Servicos.asmx/PesquisarProcessos`, {
@@ -87,7 +87,9 @@ const PORTAIS = [
   // 27/12/2026: ES (sem robots.txt, /robots.txt cai no Initializer) e SENAI CETIQT, unidade nacional do SENAI no RJ
   // (robots.txt só proíbe /WBCPublic/; o mural fica em /Portal/). Mesmo pedido, mesma resposta.
   { id: "findes", sigla: "FINDES", uf: "ES", municipio: "Vitória", base: "https://portaldecompras.findes.org.br" },
-  { id: "cetiqt", sigla: "SENAI CETIQT", entidades: "SENAI", uf: "RJ", municipio: "Rio de Janeiro", base: "https://compras.cetiqt.senai.br" },
+  { id: "cetiqt", sigla: "SENAI CETIQT", entidades: "SENAI", uf: "RJ", municipio: "Rio de Janeiro", base: "https://compras.cetiqt.senai.br",
+    // Publica pouquíssimo (49 processos desde 2022): janela vazia é o normal, não estrutura mudada; senão o robô fica vermelho.
+    vazioNormal: true },
 ];
 
 module.exports = { PORTAIS, criarAdaptador, itemDoProcesso, unidade, ...Object.fromEntries(PORTAIS.map((p) => [p.id, criarAdaptador(p)])) };
