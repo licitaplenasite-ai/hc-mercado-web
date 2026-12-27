@@ -74,3 +74,54 @@ test('ME/EPP: exclusivo e cota reservada pedem confirmação só para quem não 
   assert.equal(E.textoPorte('demais').situacao, 'atrasado');
   assert.equal(E.textoPorte(null).situacao, 'atencao');
 });
+
+// "Vou participar" instantâneo: a fila junta os cliques e grava em lote em segundo plano.
+function filaDeTeste(responder) {
+  const pedidos = [], gravados = [], falhas = [];
+  let agendado = null;
+  const fila = E.criarFila({
+    chamar: async (corpo) => { pedidos.push(corpo); return responder(corpo, pedidos.length); },
+    aoGravar: (ids, valor) => gravados.push([ids, valor]),
+    aoFalhar: (ids, valor, erro) => falhas.push([ids, valor, erro]),
+    agendar: (f) => { agendado = f; return 1; }, cancelar: () => { agendado = null; },
+  });
+  return { fila, pedidos, gravados, falhas, disparar: () => agendado?.() };
+}
+const ok = (corpo) => ({ r: { ok: true }, j: { gravados: corpo.itemIds.length, participar: corpo.participar } });
+
+test('vários cliques rápidos viram um pedido por valor, sem perder nenhum item; clique novo no mesmo item vence', async () => {
+  const t = filaDeTeste(ok);
+  t.fila.enfileirar(['a'], true); t.fila.enfileirar(['b'], true); t.fila.enfileirar(['c'], false); t.fila.enfileirar(['b'], false);
+  assert.equal(t.pedidos.length, 0, 'nada vai ao servidor antes da espera curta');
+  assert.equal(t.fila.desejado('b'), false);
+  t.disparar(); await t.fila.descarregar();
+  assert.deepEqual(t.pedidos.map((p) => [p.acao, p.itemIds, p.participar]), [['salvarEscolha', ['a'], true], ['salvarEscolha', ['b', 'c'], false]]);
+  assert.deepEqual(t.gravados, [[['a'], true], [['b', 'c'], false]]);
+  assert.equal(t.fila.pendentes(), 0);
+});
+
+test('cliques durante um pedido em voo esperam e saem no lote seguinte (um pedido por vez)', async () => {
+  let soltar; const emVoo = new Promise((r) => { soltar = r; });
+  let simultaneos = 0, maximo = 0;
+  const t = filaDeTeste(async (corpo, n) => { simultaneos++; maximo = Math.max(maximo, simultaneos); if (n === 1) await emVoo; simultaneos--; return ok(corpo); });
+  t.fila.enfileirar(['a'], true); t.disparar();
+  t.fila.enfileirar(['b'], true); t.fila.enfileirar(['c'], true);
+  assert.equal(t.fila.pendentes(), 3);
+  soltar(); await t.fila.descarregar();
+  assert.equal(maximo, 1);
+  assert.deepEqual(t.pedidos.map((p) => p.itemIds), [['a'], ['b', 'c']]);
+  assert.equal(t.fila.pendentes(), 0);
+});
+
+test('falha no salvamento devolve os itens para desfazer a marca, com o erro do servidor; item com clique mais novo fica de fora', async () => {
+  let soltar; const espera = new Promise((r) => { soltar = r; });
+  const t = filaDeTeste(async (corpo, n) => { if (n === 1) { await espera; return { r: { ok: false }, j: { erro: 'Item indisponível.' } }; } return ok(corpo); });
+  t.fila.enfileirar(['a', 'b'], true); t.disparar();
+  t.fila.enfileirar(['b'], false); // clicou de novo enquanto o primeiro pedido ia
+  soltar(); await t.fila.descarregar();
+  assert.deepEqual(t.falhas, [[['a'], true, 'Item indisponível.']]);
+  assert.deepEqual(t.gravados, [[['b'], false]]);
+  const rede = filaDeTeste(async () => ({ r: null, j: null }));
+  rede.fila.enfileirar(['x'], true); await rede.fila.descarregar();
+  assert.deepEqual(rede.falhas, [[['x'], true, null]], 'sem rede: falha sem texto, a tela usa a mensagem própria');
+});
