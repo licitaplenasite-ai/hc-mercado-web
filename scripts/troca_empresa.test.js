@@ -54,7 +54,8 @@ test("lidos e favoritos ficam separados por pessoa e empresa; a lista antiga sem
 
 test("troca de empresa: um evento único reprograma o Boletim e sai da edição aberta da outra empresa", () => {
   assert.match(funcao("selecionarEmpresaAcompanhamentoAgora"), /dispatchEvent\(new CustomEvent\("lp:empresa-ativa"/);
-  assert.match(html, /addEventListener\("lp:empresa-ativa", \(\) => \{ void trocarFiltroBoletimDaEmpresa\(\); \}\)/);
+  // manterTela (troca pelo cartão "Para qual empresa"): o Boletim não redesenha a lista por baixo do cartão aberto.
+  assert.match(html, /addEventListener\("lp:empresa-ativa", \(ev\) => \{ if \(!ev\.detail\?\.manterTela\) void trocarFiltroBoletimDaEmpresa\(\); \}\)/);
   assert.match(funcao("trocarFiltroBoletimDaEmpresa"), /abriuEdicao = [^\n]*__bolEdicoesDaEmpresaAtiva\(\)[\s\S]*if \(!abriuEdicao\) void gerarBoletim\(\)/);
   assert.match(html, /window\.__bolEdicoesDaEmpresaAtiva = \(\) => \{[^}]*window\.__bolEdicaoAberta = false;/);
   // Link do e-mail com boletim ou jornal de outra empresa: só troca para uma empresa que está na lista do usuário.

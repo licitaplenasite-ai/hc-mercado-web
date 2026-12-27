@@ -56,7 +56,7 @@ function criarContexto({ palavras = "expediente", armazenado = {} } = {}) {
     filtroExtraDaTela: () => ({}),
     window: { BuscaExtra: { filtrarExtra: (lista) => lista, dataDoPeriodo: (r) => r.publicacao } },
   });
-  vm.runInContext("let empresaOperacionalId = null;", contexto); // filtro por empresa (27/12): sem empresa, chave antiga
+  vm.runInContext("let empresaOperacionalId = null, opEmpresaDoFormulario = null;", contexto); // filtro por empresa (27/12): sem empresa, chave antiga
   for (const nome of ["empresaDoFiltroOportunidades", "chaveFiltroOportunidades", "salvarFiltroOportunidades", "lerResultadoOportunidades", "salvarResultadoOportunidades", "definirNotaResultadoOportunidades", "avisoPncpGuardado", "buscarOportunidades"]) {
     vm.runInContext(extrairFuncao(nome), contexto);
   }
@@ -145,4 +145,30 @@ test("filtro diferente mostra loading e resposta atrasada da busca anterior é d
   x.consultas[0].resolve({ encontrados: [registro("VELHO")], falhaConexao: false });
   await primeira;
   assert.deepEqual(x.renderizacoes, [["A"], ["L"]]);
+});
+
+test("troca de empresa durante o raio: a busca velha não salva o filtro em nenhuma empresa nem consulta o PNCP", async () => {
+  const x = criarContexto();
+  let soltarRaio;
+  x.contexto.window.__clienteIdAtual = "u1";
+  x.contexto.lerRaio = () => new Promise((resolve) => { soltarRaio = resolve; });
+  x.elemento("op-raio-km").value = "100";
+  vm.runInContext('empresaOperacionalId = "hcm"; opEmpresaDoFormulario = "hcm";', x.contexto);
+  const busca = x.contexto.buscarOportunidades();
+  vm.runInContext('empresaOperacionalId = "haiku"; opEmpresaDoFormulario = "haiku";', x.contexto); // o handler de lp:empresa-ativa
+  soltarRaio(null);
+  await busca;
+  assert.deepEqual([...x.armazenamento.keys()].filter((k) => k.startsWith("hc_oportunidades_filtro")), []);
+  assert.equal(x.consultas.length, 0);
+});
+
+test("busca normal salva o filtro na empresa dona do formulário", async () => {
+  const x = criarContexto();
+  x.contexto.window.__clienteIdAtual = "u1";
+  vm.runInContext('empresaOperacionalId = "hcm"; opEmpresaDoFormulario = "hcm";', x.contexto);
+  const busca = x.contexto.buscarOportunidades();
+  await tique();
+  x.consultas[0].resolve({ encontrados: [registro("A")], falhaConexao: false });
+  await busca;
+  assert.equal(JSON.parse(x.armazenamento.get("hc_oportunidades_filtro:u1:hcm")).palavrasRaw, "expediente");
 });

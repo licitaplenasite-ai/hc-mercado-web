@@ -115,6 +115,21 @@ async function rodar(nav, largura) {
     exigir(!(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), 'rolagem horizontal');
     await p.screenshot({ path: path.join(PRINTS, `haiku-recarregado-${largura}.png`) });
   });
+  await passo(`${largura}px: "Para qual empresa" no cartão troca a empresa sem apagar a lista nem o cartão aberto`, async () => {
+    const card = p.locator('#op-resultado .boletim-card').first();
+    await card.locator('.btn-acompanhar').click();
+    const seletor = card.locator('.seletor-empresa-cartao');
+    await seletor.waitFor({ state: 'visible', timeout: 10000 });
+    await p.waitForFunction(() => !document.querySelector('#op-resultado .seletor-empresa-cartao').disabled, null, { timeout: 20000 });
+    const antes = buscas.length;
+    await seletor.selectOption(HCM);
+    await p.waitForTimeout(1500);
+    exigir(await card.isVisible() && await seletor.isVisible(), 'o cartão ou o seletor sumiu da tela');
+    exigir(await cartoesCom('notebook') > 0, 'a lista foi apagada');
+    exigir((await tela()).palavras === 'notebook', 'o formulário mudou: ' + (await tela()).palavras);
+    exigir(buscas.length === antes, 'buscou de novo: ' + JSON.stringify(buscas.slice(antes)));
+    exigir(await p.evaluate(() => localStorage.getItem('licitaplena_empresa_operacional_id')) === HCM, 'a empresa ativa não mudou');
+  });
   await ctx.close();
 }
 

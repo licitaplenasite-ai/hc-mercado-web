@@ -5408,19 +5408,20 @@
       avisarSincronizacaoOperacional("Não foi possível carregar as empresas e seus acompanhamentos: " + erro.message, true);
     }
   }
-  function selecionarEmpresaAcompanhamento(id) {
+  // manterTela: troca vinda do "Para qual empresa" do cartão; o Boletim e o Encontrar não redesenham a lista por baixo dele.
+  function selecionarEmpresaAcompanhamento(id, { manterTela = false } = {}) {
     if (!id || id === empresaOperacionalId) return;
-    carregamentoAcompanhamento = selecionarEmpresaAcompanhamentoAgora(id);
+    carregamentoAcompanhamento = selecionarEmpresaAcompanhamentoAgora(id, manterTela);
     return carregamentoAcompanhamento;
   }
-  async function selecionarEmpresaAcompanhamentoAgora(id) {
+  async function selecionarEmpresaAcompanhamentoAgora(id, manterTela = false) {
     empresaAcompanhamentoPronta = false;
     empresaOperacionalId = id;
     atualizarCentralDefesa();
     localStorage.setItem("licitaplena_empresa_operacional_id", id);
     // Contrato único da troca de empresa nesta tela: Boletim (filtro, edições, lidos), filtros salvos, Dashboard e Plena
     // ouvem "lp:empresa-ativa". As outras telas abertas na casca recebem o "storage" da chave acima (trava-sessao.js).
-    window.dispatchEvent(new CustomEvent("lp:empresa-ativa", { detail: { empresaId: id } }));
+    window.dispatchEvent(new CustomEvent("lp:empresa-ativa", { detail: { empresaId: id, manterTela } }));
     try {
       const { organizacaoId, empresas } = await contextoOperacionalPromise;
       atualizarSeletoresEmpresa(empresas);
@@ -7620,7 +7621,7 @@
           if (!campoAcompanhar.hidden) campoAcompanhar.querySelector("select").focus();
         });
       }
-      card.querySelector(".seletor-empresa-cartao")?.addEventListener("change", (ev) => { void selecionarEmpresaAcompanhamento(ev.target.value); });
+      card.querySelector(".seletor-empresa-cartao")?.addEventListener("change", (ev) => { void selecionarEmpresaAcompanhamento(ev.target.value, { manterTela: true }); });
       const btnVigiar = card.querySelector(".btn-vigiar-chat");
       if (btnVigiar) {
         btnVigiar.addEventListener("click", (ev) => {
@@ -8780,7 +8781,7 @@
       if (typeof window.__recarregarFiltrosSalvos === "function") void window.__recarregarFiltrosSalvos();
     });
   }
-  window.addEventListener("lp:empresa-ativa", () => { void trocarFiltroBoletimDaEmpresa(); }); // Boletim e jornais são por empresa
+  window.addEventListener("lp:empresa-ativa", (ev) => { if (!ev.detail?.manterTela) void trocarFiltroBoletimDaEmpresa(); }); // Boletim e jornais são por empresa
 
   // Sem filtro, o Boletim é um passo só: o formulário já aberto, sem Atualizar/Imprimir
   // (não há o que atualizar nem imprimir) e com o botão dizendo o que acontece ao salvar.
@@ -9341,6 +9342,9 @@
 
   async function buscarOportunidades({ restauracao = false } = {}) {
     opJaBuscado = true;
+    // O filtro é salvo na empresa dona do formulário; trocou de empresa durante um await abaixo, esta busca morre.
+    const empresaDaBusca = opEmpresaDoFormulario || empresaDoFiltroOportunidades();
+    const outraEmpresa = () => empresaDaBusca !== (opEmpresaDoFormulario || empresaDoFiltroOportunidades());
     let ufs = ufsDoSelect(document.getElementById("op-uf"));
     const excluirFiltro = document.getElementById("op-excluir").value.trim();
     const municipioFiltro = document.getElementById("op-municipio").value.trim().toLowerCase();
@@ -9365,6 +9369,7 @@
     // "UASG 158465 pregão 90012/2026" ou "Tabatinga 026/2026": é um edital específico, vai para a busca pelo número.
     // Sem achado, segue a busca comum. Só espera quando o texto parece número de edital: busca comum não ganha espera.
     if (window.__acharNumeroLivre && window.BuscaExtra?.lerBuscaLivre(palavrasRaw) && await window.__acharNumeroLivre(palavrasRaw)) return;
+    if (outraEmpresa()) return;
     const palavras = palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean);
     let raio = null;
     try {
@@ -9374,6 +9379,7 @@
       alvo.innerHTML = `<div class="aviso">${escapeHtml(erro.message)}</div>`;
       return;
     }
+    if (outraEmpresa()) return;
     // Com raio, os estados consultados são os que têm município dentro dele (o campo Estado é ignorado).
     if (raio) ufs = raio.ufs;
     const chaveFiltro = JSON.stringify(salvarFiltroOportunidades(ufs, document.getElementById("op-municipio").value, dataDe, dataAte, palavrasRaw, uasgFiltro, {
@@ -9386,7 +9392,7 @@
       codigo: document.getElementById("op-codigo").value.trim(),
       orgaoTexto: document.getElementById("op-orgao").value.trim(),
       ...filtroExtraDaTela(),
-    }));
+    }, empresaDaBusca));
     const extra = filtroExtraDaTela();
     // Uma busca mais nova (filtro trocado no meio do caminho) invalida a resposta desta.
     const seq = ++opBuscaSeq;
@@ -9593,7 +9599,9 @@
     opEmpresaDoFormulario = empresaDoFiltroOportunidades();
     const filtro = explicito || lerFiltroOportunidades();
     if (!filtro || !filtro.palavrasRaw) return;
+    const empresaAlvo = opEmpresaDoFormulario;
     await preencherFormularioOportunidades(filtro, !!explicito);
+    if (empresaAlvo !== opEmpresaDoFormulario) return; // a troca de empresa já preencheu e buscou a nova
     await buscarOportunidades({ restauracao: !explicito });
   }
   async function preencherFormularioOportunidades(filtro, explicito) {
@@ -9624,8 +9632,10 @@
     document.getElementById("op-item-min").value = filtro.itemMin || "";
     document.getElementById("op-item-max").value = filtro.itemMax || "";
     if (filtro.municipio) {
+      const empresaAlvo = opEmpresaDoFormulario;
       try {
         const municipios = await carregarTodosMunicipios();
+        if (empresaAlvo !== opEmpresaDoFormulario) return; // trocou de empresa enquanto a lista carregava
         renderOpcoesMunicipio(document.getElementById("op-municipio"), ufsRestauradas, municipios);
         document.getElementById("op-municipio").value = filtro.municipio;
       } catch (e) { /* segue sem restaurar o município se a lista não carregar a tempo */ }    } else if (explicito) {
@@ -9642,7 +9652,8 @@
   // último da nova; sem filtro dela, os campos ficam vazios com a UF do cadastro. A busca da empresa anterior ainda no
   // ar é descartada (opBuscaSeq) e a da nova roda uma vez só: agora, se a tela está aberta, ou ao abrir a tela.
   let opEmpresaDoFormulario = null;
-  window.addEventListener("lp:empresa-ativa", async () => {
+  window.addEventListener("lp:empresa-ativa", async (ev) => {
+    if (ev.detail?.manterTela) return; // a lista e o cartão aberto ficam; o formulário segue sendo da empresa dele
     const nova = empresaDoFiltroOportunidades();
     if (!opEmpresaDoFormulario || opEmpresaDoFormulario === nova) return;
     const palavrasRaw = document.getElementById("op-palavras").value.trim();
