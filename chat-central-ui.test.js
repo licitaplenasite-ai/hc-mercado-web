@@ -127,3 +127,9 @@ test('linkSeguro: recusa esquemas perigosos e disfarçados, aceita http(s) em qu
   assert.equal(C.linkSeguro('HTTPS://Compras.gov.br/sala'), 'https://compras.gov.br/sala');
   assert.equal(C.linkSeguro('  https://x.gov.br  '), 'https://x.gov.br/');
 });
+
+test("rotuloSala: link do PNCP é edital, não sala", () => {
+  const { rotuloSala } = require("./chat-central-ui.js");
+  assert.equal(rotuloSala("https://pncp.gov.br/app/editais/00509968000148/2026/1765"), "Ver edital no PNCP");
+  assert.equal(rotuloSala("https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/seguro/fornecedor/disputa?compra=1"), "Abrir sala no portal");
+});
