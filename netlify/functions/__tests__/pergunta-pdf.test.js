@@ -163,9 +163,14 @@ test("PDF comprimido acima de 512 KB dentro do ZIP não é descompactado na hora
   const zip = new AdmZip();
   zip.addFile("EDITAL.pdf", Buffer.concat([Buffer.from("%PDF-1.7 "), require("node:crypto").randomBytes(600 * 1024)]));
   const { fetchFn, chamadas } = rede({ lista: [{ titulo: "Edital", sequencialDocumento: 1 }], arquivos: { "/arquivos/1": pdf(new Uint8Array(zip.toBuffer())) } });
-  const r = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env, fetchFn });
+  const r = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, leituraPedida: true, env, fetchFn });
   assert.equal(r.lidoDoPdf, false);
   assert.match(r.resposta, /https:\/\/pncp\.gov\.br\/app\/editais\//);
   assert.match(r.avisos.join(" "), /ZIP com PDF grande demais.*EDITAL\.pdf.*leitura completa ao robô/);
   assert.equal(chamadas.some((c) => c.url.includes("generativelanguage")), false);
+  // Sem a leitura na fila (fora do PNCP ou falha ao enfileirar), não promete o robô.
+  const sem = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env,
+    fetchFn: rede({ lista: [{ titulo: "Edital", sequencialDocumento: 1 }], arquivos: { "/arquivos/1": pdf(new Uint8Array(zip.toBuffer())) } }).fetchFn });
+  assert.doesNotMatch(sem.avisos.join(" "), /Já pedi/);
+  assert.match(sem.avisos.join(" "), /Abra o PDF pelo link do edital/);
 });
