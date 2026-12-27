@@ -99,3 +99,30 @@ test('quantidade com ponto de milhar ("1.500", "12.000") é lida como milhar, ig
   assert.equal(I.validarItemCampos({ ...base, quantidade: '2,5', valorUnitario: '2,50' }).dados.quantidade, '2.5');
   assert.equal(I.validarItemCampos({ ...base, quantidade: '1.5', valorUnitario: '2,50' }).dados.quantidade, '1.5');
 });
+
+// 27/12 (dono): tela única de proposta. O que foi salvo na antiga "Minhas propostas" é oferecido para os itens sem valor.
+test('valoresDaPropostaAntiga: só item sem valor; fabricante junto da marca; 4 casas vai para conferir; piso para o mínimo', () => {
+  const { valoresDaPropostaAntiga: f } = require('./itens-processo-ui.js');
+  const atuais = [
+    { id: 'a', identificador: '001', descricao: 'Caneta', quantidade: '10.000', valorUnitario: null, marca: null, modelo: null },
+    { id: 'b', identificador: '2', descricao: 'Lápis', quantidade: '5', valorUnitario: '3.00', marca: 'X', modelo: null },
+    { id: 'c', identificador: '3', descricao: 'Borracha', quantidade: '1', valorUnitario: null, marca: null, modelo: null },
+  ];
+  const antigos = [
+    { item: '1', valorUnitario: '2.5', marca: 'BIC', fabricante: 'bic', modelo: 'Cristal' },
+    { item: '2', valorUnitario: '9' }, // já tem valor aqui: não mexe
+    { item: '3', valorUnitario: '0.0525', marca: 'Faber', fabricante: 'Faber SA' },
+    { item: '4', valorUnitario: '1' }, // não existe no processo
+    { item: '1', valorUnitario: null },
+  ];
+  const r = f(atuais, antigos);
+  assert.match(r.trazer[0]?.dados.valorUnitario, /^2\.50?$/);
+  assert.deepEqual(r.trazer.map((t) => ({ ...t, dados: { ...t.dados, valorUnitario: null } })), [{ id: 'a', dados: { identificador: '001', descricao: 'Caneta', marca: 'BIC', modelo: 'Cristal', quantidade: '10', valorUnitario: null }, piso: null, custo: null }]);
+  assert.deepEqual(r.conferir, ['3']);
+  // Piso: vai para o item sem mínimo (mesmo já com valor), nunca acima do valor nem com 4 casas.
+  const comPiso = f([{ ...atuais[0] }, { ...atuais[1], custoUnitario: '1.00' }, { ...atuais[2], valorUnitario: '1.00' }, { id: 'd', identificador: '4', descricao: 'Clipe', quantidade: '1', valorUnitario: '5.00', valorUnitarioMinimo: '4.00' }], [
+    { item: '1', valorUnitario: '2.5', piso: '2' }, { item: '2', piso: '2.5' }, { item: '3', piso: '1.5' }, { item: '4', piso: '3' }, { item: '2', piso: '0.0525' }]);
+  assert.deepEqual(comPiso.trazer.map((t) => [t.id, t.piso, t.custo, Boolean(t.dados)]), [['a', '2', null, true], ['b', '2.5', '1.00', false]]);
+  assert.deepEqual(comPiso.conferir, ['3', '2']);
+  assert.deepEqual(f(atuais, null), { trazer: [], conferir: [] });
+});

@@ -127,7 +127,6 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   <a href="painel.html#boletim" title="Boletim"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-clipboard-text"></use></svg></span><span class="nav-label">Boletim</span></a>
   <a href="painel.html#oportunidades" title="Encontrar Licitações"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-magnifying-glass"></use></svg></span><span class="nav-label">Encontrar Licitações</span></a>
   <a href="painel.html#chat-pregoeiro" title="Chat do pregoeiro"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-chat-circle"></use></svg></span><span class="nav-label">Chat do pregoeiro</span></a>
-  <a href="propostas.html" title="Minhas propostas"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-file-text"></use></svg></span><span class="nav-label">Minhas propostas</span></a>
   <a href="painel.html#diagnostico" title="Inteligência de Mercado"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-chart-bar"></use></svg></span><span class="nav-label">Inteligência de Mercado</span></a>
   <a href="prospeccao.html" title="Prospecção"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-target"></use></svg></span><span class="nav-label">Prospecção</span></a>
   <a href="painel.html#minha-empresa" title="Minha empresa"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-trophy"></use></svg></span><span class="nav-label">Minha empresa</span></a>
@@ -473,7 +472,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     // D1 (decisão do dono, 18/11/2026): a proposta DOCX é feita só no editor do sistema. O dossiê leva para lá pelo link
     // direto do processo, que o /sistema confere de novo (catálogo + consultar). LicitaKitDocumentos segue em uso no sistema.html.
     const preparar=document.createElement("a");preparar.className="btn primario";preparar.textContent="Preparar proposta";
-    preparar.href=`/sistema?empresa=${encodeURIComponent(estado.empresaId)}&processo=${encodeURIComponent(p.id)}`;
+    preparar.href=`/sistema?empresa=${encodeURIComponent(estado.empresaId)}&processo=${encodeURIComponent(p.id)}#aba=itens`;
     $("d-kit-documentos").replaceChildren(preparar);
     abrir("modal-dossie");
     renderizarItensOficiais(p);

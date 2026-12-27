@@ -19,10 +19,10 @@
 (function (global) {
   'use strict';
   const TELAS = new Set(['painel', 'sistema', 'processos', 'operacao', 'quadros', 'prospeccao', 'orcamento-obra', 'sinapi',
-    'bdi', 'mao-de-obra', 'orgao', 'normas-obra', 'ajuda', 'resumo-processo', 'propostas']);
+    'bdi', 'mao-de-obra', 'orgao', 'normas-obra', 'ajuda', 'resumo-processo']);
   const NOMES = { painel: 'Painel', sistema: 'Hoje', processos: 'Processos', operacao: 'Minhas empresas e documentos', quadros: 'Quadros',
     prospeccao: 'Prospecção', 'orcamento-obra': 'Orçamento de obra', sinapi: 'Preços SINAPI', bdi: 'Calculadora de BDI',
-    'mao-de-obra': 'Mão de obra', orgao: 'Órgãos', 'normas-obra': 'Normas de obra', ajuda: 'Central de Ajuda', 'resumo-processo': 'Resumo do processo', propostas: 'Minhas propostas' };
+    'mao-de-obra': 'Mão de obra', orgao: 'Órgãos', 'normas-obra': 'Normas de obra', ajuda: 'Central de Ajuda', 'resumo-processo': 'Resumo do processo' };
   const MAX_VIVAS = 8;
   // Telas fora do menu marcam o item de onde se chega a elas; seções-atalho do painel marcam a seção que as contém.
   const ITEM_DE = { sinapi: 'orcamento-obra', bdi: 'orcamento-obra', 'mao-de-obra': 'orcamento-obra', 'normas-obra': 'orcamento-obra', 'resumo-processo': 'processos' };
@@ -31,7 +31,7 @@
   // Pré-carga (26/12, dono: "clicou no menu, abriu; sem lag"): medido com CPU 4x mais lenta, o 1º clique em Hoje levava
   // ~1,3 s e o painel ~2,2 s (baixar e montar a página, trava, consultas). Depois que a 1ª tela aparece, estas abrem uma
   // por vez, escondidas, quando o navegador está ocioso; o 1º clique só mostra. No celular só as duas primeiras (memória).
-  const PRE_CARREGAR = ['sistema', 'painel', 'propostas', 'prospeccao', 'processos'];
+  const PRE_CARREGAR = ['sistema', 'painel', 'prospeccao', 'processos'];
 
   // "/painel.html" e "/painel" -> "painel"; "/" -> "index"; caminho com pasta -> "" (não é tela).
   function telaDe(caminho) {

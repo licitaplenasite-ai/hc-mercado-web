@@ -146,6 +146,37 @@
   const canonico = (n, casas) => P().formatarDecimal(n, casas).replace(',', '.');
   const pct = (t) => (t === null || t === undefined || t === '' ? 0n : P().lerPercentual(String(t)) ?? 0n);
   const virgula = (t) => (t === null || t === undefined ? '' : String(t).replace('.', ','));
+  // Quantidade do servidor para o campo: "10.500" → "10,5".
+  const quantidadeCampo = (t) => String(t ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
+  // Proposta salva na antiga tela "Minhas propostas" (operacao_propostas.itens, jsonb): traz valor, marca e modelo para o
+  // item do processo que ainda está sem valor, e o piso para o "Valor mínimo (lance)" (valor_unitario_minimo, que a
+  // extensão usa no valor final mínimo) de item ainda sem mínimo. Fabricante vai junto da marca, como a extensão monta.
+  // Valor ou piso com mais de 2 casas, ou piso acima do valor, não cabe no item: volta em "conferir" para ajustar à mão.
+  // Nada é apagado da proposta antiga.
+  function valoresDaPropostaAntiga(itensAtuais, antigos) {
+    const chave = (t) => String(t ?? '').trim().replace(/^0+(?=\d)/, '');
+    const porItem = new Map((Array.isArray(itensAtuais) ? itensAtuais : []).map((i) => [chave(i.identificador), i]));
+    const trazer = [], conferir = [];
+    for (const a of Array.isArray(antigos) ? antigos : []) {
+      const atual = porItem.get(chave(a?.item)), valor = String(a?.valorUnitario ?? '').trim(), pisoTexto = String(a?.piso ?? '').trim();
+      if (!atual) continue;
+      let dados = null, piso = null, problema = false;
+      if (valor && !atual.valorUnitario) {
+        const marca = [a.marca, a.fabricante].map((t) => String(t ?? '').trim())
+          .filter((t, k, l) => t && l.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === k).join(' / ');
+        const v = validarItemCampos({ identificador: atual.identificador, descricao: atual.descricao, marca: atual.marca || marca,
+          modelo: atual.modelo || String(a.modelo ?? '').trim(), quantidade: quantidadeCampo(atual.quantidade), valorUnitario: virgula(valor) });
+        if (v.ok) dados = v.dados; else problema = true;
+      }
+      if (pisoTexto && !atual.valorUnitarioMinimo) {
+        const n = decimalPositivo(pisoTexto, 2), vu = decimalPositivo(String(dados?.valorUnitario ?? atual.valorUnitario ?? ''), 2);
+        if (n !== null && (vu === null || n <= vu)) piso = pisoTexto; else problema = true;
+      }
+      if (dados || piso) trazer.push({ id: atual.id, dados, piso, custo: atual.custoUnitario ?? null });
+      if (problema) conferir.push(atual.identificador);
+    }
+    return { trazer, conferir };
+  }
   // Premissa do servidor para exibir no campo: "8.500" → "8,5"; frete "150.00" → "150,00".
   function premissaParaCampo(chave, valor) {
     if (valor === null || valor === undefined || valor === '') return '';
@@ -332,7 +363,9 @@
 
   // carregarCatalogo(empresaId) -> produtos ativos do catálogo (CatalogoUsar.listarAtivos), chamado uma vez por processo.
   // buscarMercado: fetch da busca pública "Buscar no mercado" (sem sessão; padrão fetch global).
-  function montar({ alvo, contexto, requisitar = global.fetch.bind(global), aoSalvar = null, carregarCatalogo = null, buscarMercado = null }) {
+  // importarSeVazio: processo sem item e com edital no PNCP importa todos os itens sozinho ao abrir.
+  // propostaAntiga(processoId) -> itens salvos em operacao_propostas (ou []), oferecidos com "Trazer".
+  function montar({ alvo, contexto, requisitar = global.fetch.bind(global), aoSalvar = null, carregarCatalogo = null, buscarMercado = null, importarSeVazio = false, propostaAntiga = null }) {
     if (!alvo || !contexto || !UUID.test(contexto.empresaId || '') || !UUID.test(contexto.processoId || '')) throw new Error('Contexto de itens inválido');
     let vivo = true, ocupado = false, edicao = null, tentativa = null, itens = [], cursor = null, maisItens = false, geracao = 0, pagina = 1, tamanho = 10;
     const PG = global.LicitaPaginacao;
@@ -387,6 +420,11 @@
         <p data-item-importar-estado role="status" aria-live="polite"></p>
         <div class="itens-acoes"><button type="submit" class="app-primario" data-item-importar-enviar>Importar este item</button><button type="button" data-item-importar-todos>Importar todos os itens do edital</button></div>
       </form>
+      <section data-proposta-antiga class="itens-importar" hidden>
+        <p data-proposta-antiga-texto></p>
+        <div class="itens-acoes"><button type="button" class="app-primario" data-proposta-antiga-trazer>Trazer os valores salvos</button></div>
+        <p data-proposta-antiga-estado role="status" aria-live="polite"></p>
+      </section>
       <section data-item-escolha></section>
       <div data-item-lista></div>
       <div data-item-paginas></div>
@@ -534,7 +572,10 @@
       const n = {
         custo: h('input', { id: id('custo'), 'data-custo': i.id, inputmode: 'decimal', autocomplete: 'off', placeholder: 'Ex.: 51,20', 'aria-describedby': id('custo-estado') }),
         custoEstado: h('span', { id: id('custo-estado'), classe: 'itens-campo-estado', 'aria-live': 'polite' }),
-        alvo: h('dd'), limite: h('dd'), minimo: h('dd'), aviso: h('p', { classe: 'itens-apoio' }), reforma: h('p', { classe: 'itens-apoio', 'data-reforma-item': i.id }),
+        // Piso do lance (valor_unitario_minimo): a extensão escreve no "valor final mínimo" do portal. Opcional.
+        minimo: h('input', { id: id('minimo'), 'data-minimo': i.id, inputmode: 'decimal', autocomplete: 'off', placeholder: 'Opcional. Ex.: 48,00', 'aria-describedby': id('minimo-estado') }),
+        minimoEstado: h('span', { id: id('minimo-estado'), classe: 'itens-campo-estado', 'aria-live': 'polite' }),
+        alvo: h('dd'), limite: h('dd'), aviso: h('p', { classe: 'itens-apoio' }), reforma: h('p', { classe: 'itens-apoio', 'data-reforma-item': i.id }),
         referencia: h('div', { classe: 'itens-referencia' }),
         lance: h('input', { id: id('lance'), 'data-lance': i.id, inputmode: 'decimal', autocomplete: 'off', placeholder: 'Ex.: 70,50', 'aria-describedby': id('simulacao') }),
         simulacao: h('div', { id: id('simulacao'), classe: 'itens-simulacao', 'aria-live': 'polite' }),
@@ -548,6 +589,7 @@
       };
       n.margemPropria.value = margensProprias.get(i.id) || '';
       n.custo.value = virgula(i.custoUnitario);
+      n.minimo.value = virgula(i.valorUnitarioMinimo);
       n.lance.value = lances.get(i.id) || '';
       nos.set(i.id, n);
       // O essencial fica à vista (custo e preços); o resto abre por item, para a página não virar um rolo de 200 cartões.
@@ -561,10 +603,10 @@
       mais.addEventListener('toggle', () => { if (mais.open) maisAbertos.add(i.id); else maisAbertos.delete(i.id); });
       return h('div', { classe: 'itens-preco' },
         h('div', { classe: 'itens-campo' }, h('label', { for: id('custo'), texto: 'Custo unitário (R$)' }), n.custo, n.custoEstado),
+        h('div', { classe: 'itens-campo' }, h('label', { for: id('minimo'), texto: 'Valor mínimo (lance) (R$)' }), n.minimo, n.minimoEstado),
         h('dl', { classe: 'itens-precos' },
           h('div', {}, h('dt', { texto: 'Preço-alvo' }), n.alvo),
-          h('div', {}, h('dt', { texto: 'Preço-limite' }), n.limite),
-          h('div', {}, h('dt', { texto: 'Preço mínimo gravado' }), n.minimo)),
+          h('div', {}, h('dt', { texto: 'Preço-limite' }), n.limite)),
         n.aviso, n.reforma, mais);
     }
     // Agente Contador (contador-ui.js): quadro por item, aberto pelo botão. data-recurso: o plano-trava.js mostra o aviso
@@ -723,7 +765,7 @@
         const c = calc.get(i.id);
         n.alvo.textContent = c?.alvo !== undefined ? P().formatarReais(c.alvo) : '—';
         n.limite.textContent = c?.limite !== undefined ? P().formatarReais(c.limite) : '—';
-        n.minimo.textContent = i.valorUnitarioMinimo ? reaisTexto(i.valorUnitarioMinimo) : 'Não gravado';
+        if (doc.activeElement !== n.minimo) n.minimo.value = virgula(i.valorUnitarioMinimo);
         const avisos = c?.semCusto ? [c.aviso] : [c?.erroAlvo, c?.erroLimite, c?.aviso, c?.freteUnidade > 0n ? `Inclui frete rateado de ${P().formatarReais(c.freteUnidade)} por unidade.` : ''];
         n.aviso.textContent = avisos.filter(Boolean).join(' ');
         n.usar.disabled = c?.limite === undefined;
@@ -802,6 +844,24 @@
       marcar(nos.get(i.id)?.custoEstado, erro, 'erro');
       return { ok: false, erro };
     }
+    // "Valor mínimo (lance)" digitado: salva ao sair do campo; vazio apaga o mínimo. O servidor recusa mínimo acima do valor.
+    async function salvarMinimo(i) {
+      const n = nos.get(i.id); if (!n) return;
+      const t = n.minimo.value.trim(), m = t ? P().lerDinheiro(normalizar(t, 2)) : null;
+      const erroCampo = (texto) => { marcar(n.minimoEstado, texto, 'erro'); n.minimo.setAttribute('aria-invalid', 'true'); };
+      if (t && (m === null || m === 0n)) { erroCampo('Use reais com vírgula, maior que zero. Ex.: 48,00'); return; }
+      const vu = i.valorUnitario ? decimalPositivo(String(i.valorUnitario), 2) : null;
+      if (m !== null && vu !== null && m > vu) { erroCampo(`O mínimo passa do seu valor unitário (${P().formatarReais(vu)}). Diminua o mínimo ou aumente o valor.`); return; }
+      n.minimo.removeAttribute('aria-invalid');
+      const valor = m === null ? null : canonico(m, 2);
+      if (valor === (i.valorUnitarioMinimo ? canonico(P().lerDinheiro(String(i.valorUnitarioMinimo)), 2) : null)) { marcar(n.minimoEstado, '', ''); return; }
+      marcar(n.minimoEstado, 'Salvando…', 'carregando');
+      const { r, j } = await chamar({ acao: 'salvarPrecoItem', itemId: i.id, custoUnitario: i.custoUnitario ?? null, valorUnitarioMinimo: valor });
+      if (!vivo) return;
+      const atual = nos.get(i.id);
+      if (r && r.ok && j?.item) { i.valorUnitarioMinimo = j.item.valorUnitarioMinimo; i.custoUnitario = j.item.custoUnitario; atualizarPrecos(); marcar(atual?.minimoEstado, valor ? 'Salvo' : 'Mínimo apagado', 'ok'); return; }
+      marcar(atual?.minimoEstado, j?.erro || 'Não foi possível salvar agora. Saia do campo de novo para tentar.', 'erro');
+    }
     async function usarLimite(i) {
       const n = nos.get(i.id);
       const v = corpoUsarLimite(i, calcularPrecos(itens, premissas).get(i.id));
@@ -839,7 +899,7 @@
         precoDisponivel = j.precoDisponivel === true;
         if (reiniciar && escolha) await escolha.recarregar();
         if (!vivo || g !== geracao) return;
-        renderLista(); estado(mensagemFinal, mensagemFinal ? 'ok' : '');
+        renderLista(); renderAntiga(); estado(mensagemFinal, mensagemFinal ? 'ok' : '');
         if (primeiraVez && precoDisponivel) void carregarPremissas();
       } catch (e) {
         if (vivo && g === geracao) estado(e.message || MSG.erroCarregar, 'erro');
@@ -965,7 +1025,7 @@
       if (!i || ocupado) return;
       edicao = id; tentativa = null;
       for (const n of ['identificador', 'descricao', 'marca', 'modelo']) form.elements[n].value = i[n] ?? '';
-      form.elements.quantidade.value = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
+      form.elements.quantidade.value = quantidadeCampo(i.quantidade);
       form.elements.valorUnitario.value = escolhaMod() ? escolhaMod().campoReais(i.valorUnitario) : virgula(i.valorUnitario);
       el('[data-item-cancelar]').hidden = false; mostrarSinapi(); atualizarTotal(); estado(MSG.editando, 'vazio');
       abrirDialogo();
@@ -1018,6 +1078,44 @@
         if (vivo && resultado.soma.importados && escolha) avisoImportar(`${resultado.texto} Os itens novos chegam desmarcados: escolha abaixo em quais você vai participar.`, 'ok');
       }
     }
+    // ---------- proposta da tela antiga (operacao_propostas) ----------
+    let antigos = [];
+    function renderAntiga() {
+      const caixa = el('[data-proposta-antiga]'), { trazer, conferir } = valoresDaPropostaAntiga(itens, antigos);
+      caixa.hidden = !trazer.length && !conferir.length;
+      if (caixa.hidden) return;
+      el('[data-proposta-antiga-texto]').textContent = [trazer.length ? `Você já tinha preenchido valor, marca, modelo ou piso de ${trazer.length} ${trazer.length === 1 ? 'item' : 'itens'} na proposta salva antes. Traga para os itens abaixo e confira.` : '',
+        conferir.length ? `${conferir.length === 1 ? "Item" : "Itens"} ${conferir.join(', ')}: o valor ou o piso salvo tem mais de 2 casas, o piso passa do valor ou falta dado; edite o item e digite em reais com 2 casas.` : ''].filter(Boolean).join(' ');
+      el('[data-proposta-antiga-trazer]').hidden = !trazer.length;
+    }
+    async function trazerAntiga() {
+      if (ocupado || !vivo) return;
+      const { trazer } = valoresDaPropostaAntiga(itens, antigos), aviso = el('[data-proposta-antiga-estado]');
+      const g = geracao; bloquear(true); el('[data-proposta-antiga-trazer]').disabled = true; marcar(aviso, 'Trazendo os valores…', 'carregando');
+      let ok = 0;
+      for (const t of trazer) {
+        let certo = true;
+        if (t.dados) {
+          const { r, j } = await chamar({ acao: 'salvarItem', modo: 'editar', item: { id: t.id, ...t.dados } });
+          if (!vivo || g !== geracao) return;
+          certo = Boolean(r && (r.status === 200 || r.status === 201) && j?.item);
+        }
+        // Piso depois do valor: o servidor recusa mínimo acima do valor gravado.
+        if (certo && t.piso) {
+          const { r, j } = await chamar({ acao: 'salvarPrecoItem', itemId: t.id, custoUnitario: t.custo, valorUnitarioMinimo: t.piso });
+          if (!vivo || g !== geracao) return;
+          certo = Boolean(r && r.ok && j?.item);
+        }
+        if (certo) ok++;
+      }
+      bloquear(false); el('[data-proposta-antiga-trazer]').disabled = false;
+      if (ok && typeof aoSalvar === 'function') { try { aoSalvar(); } catch { /* sem efeito nos itens */ } }
+      const falhou = trazer.length - ok;
+      await carregar({ reiniciar: true, mensagemFinal: `${ok} ${ok === 1 ? 'item recebeu' : 'itens receberam'} os valores salvos.${falhou ? ` ${falhou} não ${falhou === 1 ? 'foi gravado' : 'foram gravados'}: tente de novo.` : ''}` });
+      marcar(aviso, falhou ? 'Alguns valores não foram gravados. Tente de novo.' : '', falhou ? 'erro' : '');
+    }
+    el('[data-proposta-antiga-trazer]').addEventListener('click', () => { void trazerAntiga(); });
+
     function cancelarEdicao() { edicao = null; tentativa = null; form.reset(); el('[data-item-cancelar]').hidden = true; atualizarTotal(); estado('', ''); fecharDialogo(); }
     // Formulário do item numa janela: abre em "Adicionar item", "Editar" e nos "Usar …" que preenchem o valor; fechar não apaga o que foi digitado.
     function abrirDialogo() {
@@ -1066,6 +1164,7 @@
       const d = ev.target?.dataset || {};
       if (d.premissa) salvarPremissa(d.premissa);
       else if (d.custo && itemDe(d.custo)) void salvarCusto(itemDe(d.custo));
+      else if (d.minimo && itemDe(d.minimo)) void salvarMinimo(itemDe(d.minimo));
     });
     alvo.addEventListener('input', (ev) => {
       const d = ev.target?.dataset || {};
@@ -1076,7 +1175,15 @@
     mostrarSinapi();
     montarReforma();
     atualizarTotal();
-    void carregar({ reiniciar: true });
+    void carregar({ reiniciar: true }).then(async () => {
+      if (!vivo || precoDisponivel === null) return; // primeira leitura falhou: a pessoa usa Atualizar itens
+      const temEdital = contexto.numeroControlePncp || escolhaMod()?.idPncpDaUrl?.(contexto.urlOrigem);
+      if (importarSeVazio && !itens.length && temEdital) {
+        formImportar.hidden = false; el('[data-item-importar-abrir]').setAttribute('aria-expanded', 'true');
+        await importarTodos();
+      }
+      if (vivo && propostaAntiga) { try { antigos = (await propostaAntiga(contexto.processoId)) || []; } catch { antigos = []; } if (vivo) renderAntiga(); }
+    });
     // Catálogo da empresa: uma leitura por processo; falha só deixa a lista de sugestões vazia.
     if (carregarCatalogo) Promise.resolve().then(() => carregarCatalogo(contexto.empresaId)).then((l) => { if (vivo) catalogoProdutos = Array.isArray(l) ? l : []; }, () => { catalogoProdutos = []; });
 
@@ -1086,7 +1193,7 @@
     };
   }
 
-  const api = { montar, validarItemCampos, abaixoDoMinimo, totalCentavos, reais, linhaQuantidade, decimalPositivo, numeroItemImportacao, respostaImportacao, importarTodosItens, resumoImportacaoLote, MSG,
+  const api = { montar, valoresDaPropostaAntiga, validarItemCampos, abaixoDoMinimo, totalCentavos, reais, linhaQuantidade, decimalPositivo, numeroItemImportacao, respostaImportacao, importarTodosItens, resumoImportacaoLote, MSG,
     premissaDoCampo, premissaParaCampo, precoSinapi, calcularPrecos, simularLance, cenariosMargem, linhaReforma, corpoUsarLimite, unidadeCompras, referenciaDeResposta, decodificarPlanilha, previaPlanilha, recursosPreco };
   global.LicitaItensProcesso = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

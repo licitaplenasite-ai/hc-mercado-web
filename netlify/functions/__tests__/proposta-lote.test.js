@@ -82,25 +82,41 @@ test("anticonluio: conta quantas empresas (CNPJ) da conta têm processo nesta co
   assert.equal(JSON.parse((await handler(ev())).body).empresasNaCompra, 1);
 }));
 
-test("Minhas propostas é a fonte: 4 casas, só item sem problema, sem ler os itens do kit", () => comFetch(async () => {
+test("itens do processo sem valor: a proposta antiga (Minhas propostas) vale, com 4 casas e só item sem problema", () => comFetch(async () => {
   const itensProposta = [
     { item: "1", quantidade: "10", estimado: "2.5", valorUnitario: "2.4567", marca: "BIC", modelo: "Cristal", fabricante: null, piso: "2" },
     { item: "2", quantidade: "5", estimado: "2.5", valorUnitario: "3" }, // acima do estimado: fica de fora
     { item: "3", quantidade: "1", valorUnitario: null },
   ];
-  const c = instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P1, organizacao_id: ORG, status: "rascunho", itens: itensProposta }] });
+  const c = instalar({ processos: [proc(P1, "33/2026")], itens: [item(I1, "1", null)], propostas: [{ processo_id: P1, organizacao_id: ORG, status: "rascunho", itens: itensProposta }] });
   const corpo = JSON.parse((await handler(ev())).body);
   assert.equal(corpo.origem, "minhas-propostas");
   assert.equal(corpo.pendentes, 1);
   assert.deepEqual(corpo.itens, [{ item: "1", quantidade: "10", valorUnitario: "2.4567", marca: "BIC", modelo: "Cristal", fabricante: null, valorMinimo: "2" }]);
-  assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_itens_resultado"));
   assert.match(c.find((x) => x.caminho === "/rest/v1/operacao_propostas").busca, new RegExp(`processo_id=eq\\.${P1}&organizacao_id=eq\\.${ORG}`));
 }));
 
-test("Minhas propostas: linha de outro processo é ignorada; erro do banco (não 404) não cai nos itens antigos", () => comFetch(async () => {
-  instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P2, organizacao_id: ORG, status: "pronta", itens: [{ item: "9", valorUnitario: "1" }] }] });
-  assert.equal(JSON.parse((await handler(ev())).body).itens[0].item, "1");
-  instalar({ processos: [proc(P1, "33/2026")], propostas: 500 });
+test("itens do processo com valor ganham da proposta antiga, sem ler operacao_propostas (tela única, 27/12)", () => comFetch(async () => {
+  const c = instalar({ processos: [proc(P1, "33/2026")], propostas: [{ processo_id: P1, organizacao_id: ORG, status: "pronta", itens: [{ item: "1", valorUnitario: "1" }] }] });
+  const corpo = JSON.parse((await handler(ev())).body);
+  assert.equal(corpo.origem, undefined);
+  assert.equal(corpo.itens[0].valorUnitario, "10.00");
+  assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_propostas"));
+}));
+
+test("piso: valorMinimo vem do valor mínimo do item do processo; sem mínimo vai null; proposta antiga não entra", () => comFetch(async () => {
+  const c = instalar({ processos: [proc(P1, "33/2026")], itens: [item(I1, "1", "10.00"), { ...item(I2, "2", "8.00"), valor_unitario_minimo: null }],
+    propostas: [{ processo_id: P1, organizacao_id: ORG, status: "pronta", itens: [{ item: "1", valorUnitario: "9", piso: "1" }] }] });
+  const corpo = JSON.parse((await handler(ev())).body);
+  assert.deepEqual(corpo.itens.map((i) => [i.item, i.valorMinimo]), [["1", "9.00"], ["2", null]]);
+  assert.ok(!c.some((x) => x.caminho === "/rest/v1/operacao_propostas"));
+}));
+
+test("Minhas propostas: linha de outro processo é ignorada; erro do banco (não 404) não manda lote vazio", () => comFetch(async () => {
+  const semValor = [item(I1, "1", null)];
+  instalar({ processos: [proc(P1, "33/2026")], itens: semValor, propostas: [{ processo_id: P2, organizacao_id: ORG, status: "pronta", itens: [{ item: "9", valorUnitario: "1" }] }] });
+  assert.deepEqual(JSON.parse((await handler(ev())).body).itens, []);
+  instalar({ processos: [proc(P1, "33/2026")], itens: semValor, propostas: 500 });
   assert.equal((await handler(ev())).statusCode, 503);
 }));
 

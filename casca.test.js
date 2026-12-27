@@ -90,7 +90,6 @@ test('item do menu da casca: tela, seção do painel, atalhos e telas fora do me
   assert.equal(C.itemDoMenu('painel', '#%E0'), 'painel#dashboard');
   for (const t of ['sinapi', 'bdi', 'mao-de-obra', 'normas-obra']) assert.equal(C.itemDoMenu(t), 'orcamento-obra');
   assert.equal(C.itemDoMenu('resumo-processo'), 'processos');
-  assert.equal(C.itemDoMenu('propostas'), 'propostas');
 });
 
 test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e cada rota é tela da casca', () => {
@@ -99,7 +98,7 @@ test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e ca
   const tela = fs.readFileSync('sistema.html', 'utf8').match(/<nav id="menu-principal"[\s\S]*?<\/nav>/)[0];
   assert.deepEqual(rotulos(casca), rotulos(tela));
   const rotas = [...casca.matchAll(/data-rota="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(new Set(rotas).size, 19); // 19 itens internos (o logo repete o Dashboard; Minha empresa entrou em 26/12)
+  assert.equal(new Set(rotas).size, 18); // 18 itens internos (o logo repete o Dashboard; Minha empresa entrou em 26/12; Minhas propostas saiu em 27/12: tela única no /sistema)
   for (const r of rotas) assert.ok(C.urlDaRota(r, O), r);
   assert.ok(casca.includes('<a href="hc.html" target="_blank" rel="noopener" data-hc-site title="Consultoria">'), 'Consultoria');
   assert.match(fs.readFileSync('app.html', 'utf8'), /<script src="voltar-fecha-modal\.js"><\/script>/);
@@ -109,7 +108,7 @@ test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e ca
 test('pré-carga: próxima tela fora das vivas, só 2 no celular, e para antes de encher o limite', () => {
   const vivas = (...t) => new Map(t.map((x) => [x, {}]));
   assert.equal(C.proximaPreCarga(vivas('painel'), false), 'sistema');
-  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), false), 'propostas');
+  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), false), 'prospeccao');
   assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), true), null);
   assert.equal(C.proximaPreCarga(vivas(...C.PRE_CARREGAR), false), null);
   assert.equal(C.proximaPreCarga(vivas('a', 'b', 'c', 'd', 'e', 'f', 'g'), false), null);
