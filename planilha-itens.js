@@ -40,12 +40,16 @@
   // gen\u00E9rico, com as colunas que os dois pedem: a pessoa copia as colunas para o modelo do portal.
   // shortcut: CSV gen\u00E9rico; quando um layout oficial for publicado, gerar no formato exato dele.
   const COLUNAS_PORTAL = ['item', 'descricao', 'marca', 'modelo', 'unidade', 'quantidade', 'valor_unitario', 'valor_total'];
+  // Licitação por lote: com algum item em lote, a 1ª coluna é "lote" e as linhas vêm agrupadas pelo lote.
   function gerarCsvPortal(itens) {
-    const linhas = [COLUNAS_PORTAL.join(';')];
-    for (const i of itens || []) {
+    const comLote = (itens || []).some((i) => i.lote);
+    const col = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+    const lista = comLote ? [...itens].sort((a, b) => (a.lote ? 0 : 1) - (b.lote ? 0 : 1) || col.compare(a.lote || '', b.lote || '')) : itens || [];
+    const linhas = [(comLote ? ['lote', ...COLUNAS_PORTAL] : COLUNAS_PORTAL).join(';')];
+    for (const i of lista) {
       const t = itensUi.totalCentavos(String(i.quantidade ?? ''), String(i.valorUnitario ?? ''));
       const total = t === null ? '' : `${t / 100n},${String(t % 100n).padStart(2, '0')}`;
-      linhas.push([i.identificador, i.descricao, i.marca, i.modelo, i.unidade, virgula(String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')), virgula(i.valorUnitario), total].map(celula).join(';'));
+      linhas.push([...(comLote ? [i.lote || ''] : []), i.identificador, i.descricao, i.marca, i.modelo, i.unidade, virgula(String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')), virgula(i.valorUnitario), total].map(celula).join(';'));
     }
     return `\uFEFF${linhas.join('\r\n')}\r\n`;
   }

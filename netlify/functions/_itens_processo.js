@@ -287,10 +287,13 @@ const INDISPONIVEL_ESCOLHA='Não foi possível concluir agora. Tente de novo em 
 const MAX_ESCOLHA=1000;
 const SELECT_ESCOLHA=selectLista+',participar,tipo_beneficio';
 async function exigirOkEscolha(r){if(!r.ok&&await colunaInexistente(r))falhar(INDISPONIVEL_ESCOLHA,503);return exigirOk(r);}
-function publicoEscolha(l){return {...publicoPreco(l),participar:l.participar!==false,tipoBeneficio:Number.isInteger(l.tipo_beneficio)?l.tipo_beneficio:null};}
+function publicoEscolha(l){return {...publicoPreco(l),participar:l.participar!==false,tipoBeneficio:Number.isInteger(l.tipo_beneficio)?l.tipo_beneficio:null,lote:typeof l.lote==='string'&&l.lote?l.lote:null};}
 async function lerEscolha({token,organizacaoId,processoId,empresaId}){
  escopo(organizacaoId,processoId);if(!uuid(empresaId))falhar('Escopo inválido.',400);
- const r=await rest(token,`/rest/v1/operacao_itens_resultado?processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}&tipo=eq.item&select=${SELECT_ESCOLHA}&order=id.asc&limit=${MAX_ESCOLHA}`,{headers:{Prefer:'count=exact'}});
+ // Lote (operacao_itens_lote.sql): banco sem a coluna lê sem ela e a tela não oferece agrupar (loteDisponivel false).
+ const ler=campos=>rest(token,`/rest/v1/operacao_itens_resultado?processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}&tipo=eq.item&select=${campos}&order=id.asc&limit=${MAX_ESCOLHA}`,{headers:{Prefer:'count=exact'}});
+ let r=await ler(SELECT_ESCOLHA+',lote'),loteDisponivel=true;
+ if(!r.ok&&await colunaInexistente(r)){r=await ler(SELECT_ESCOLHA);loteDisponivel=false;}
  const rows=await exigirOkEscolha(r);
  const total=/\/(\d+)$/.exec(r.headers.get('content-range')||'');
  if(!Array.isArray(rows)||!total||Number(total[1])!==rows.length)falhar(`O processo tem mais de ${MAX_ESCOLHA} itens. A escolha de itens não cobre todos.`,503);
@@ -298,7 +301,7 @@ async function lerEscolha({token,organizacaoId,processoId,empresaId}){
  // Porte do Perfil da empresa: sem tabela, sem linha ou sem permissão = não informado (a tela pede para preencher).
  let porte=null;
  try{const p=await rest(token,`/rest/v1/operacao_perfil_empresa?empresa_id=eq.${empresaId}&organizacao_id=eq.${organizacaoId}&select=porte`);if(p.ok){const [l]=await p.json();porte=['mei','me','epp','demais'].includes(l?.porte)?l.porte:null;}}catch{porte=null;}
- return {status:200,body:{itens:rows.sort(ordemItem).map(publicoEscolha),porte}};
+ return {status:200,body:{itens:rows.sort(ordemItem).map(publicoEscolha),porte,loteDisponivel}};
 }
 async function salvarEscolha({token,organizacaoId,processoId,body}){
  escopo(organizacaoId,processoId);exigirChaves(body,['itemIds','participar']);
@@ -315,6 +318,23 @@ async function salvarEscolha({token,organizacaoId,processoId,body}){
   if(linhas.length!==lote.length)falhar(`Item indisponível. ${gravados} de ${ids.length} foram gravados; atualize a lista.`,404);
  }
  return {status:200,body:{gravados,participar:body.participar}};
+}
+// Licitação por lote: grava o nome do lote ("1", "Grupo A") nos itens; lote null tira do lote (item solto).
+// Não toca atualizado_em, como a escolha. Banco sem operacao_itens_lote.sql: 503 com a mensagem padrão.
+async function salvarLote({token,organizacaoId,processoId,body}){
+ escopo(organizacaoId,processoId);exigirChaves(body,['itemIds','lote']);
+ const ids=body.itemIds,lote=texto(body.lote,'o nome do lote (até 40 letras)',40,false);
+ if(!Array.isArray(ids)||!ids.length||ids.length>MAX_ESCOLHA||ids.some(id=>!uuid(id))||new Set(ids.map(id=>id.toLowerCase())).size!==ids.length)falhar('Itens inválidos para o lote.',400);
+ let gravados=0;
+ for(let n=0;n<ids.length;n+=100){
+  const parte=ids.slice(n,n+100).map(id=>id.toLowerCase());
+  const linhas=await exigirOkEscolha(await rest(token,`/rest/v1/operacao_itens_resultado?id=in.(${parte.join(',')})&processo_id=eq.${processoId}&organizacao_id=eq.${organizacaoId}&tipo=eq.item&select=id,organizacao_id,processo_id,lote`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({lote})}));
+  if(!Array.isArray(linhas))falhar(INDISPONIVEL_ESCOLHA,503);
+  for(const l of linhas)conferirLinha(l,organizacaoId,processoId);
+  gravados+=linhas.length;
+  if(linhas.length!==parte.length)falhar(`Item indisponível. ${gravados} de ${ids.length} foram gravados; atualize a lista.`,404);
+ }
+ return {status:200,body:{gravados,lote}};
 }
 // Oferta direto da lista (preço, marca, modelo): valor null limpa. Mesmas regras de salvarItem (limite do total e preço mínimo).
 async function salvarOferta({token,organizacaoId,processoId,body}){
@@ -334,4 +354,4 @@ async function salvarOferta({token,organizacaoId,processoId,body}){
  if(!l)falhar('O item mudou enquanto você editava. Atualize e tente de novo.',409);
  return {status:200,body:{item:publicoPreco(l)}};
 }
-module.exports={rest,salvarItemProcesso,validarItem,chaveDeLinha,publico,publicoPreco,salvarPrecoItem,salvarReferencia,salvarPremissas,lerPremissas,importarPlanilha,salvarContador,lerContador,lerEscolha,salvarEscolha,salvarOferta};
+module.exports={rest,salvarItemProcesso,validarItem,chaveDeLinha,publico,publicoPreco,salvarPrecoItem,salvarReferencia,salvarPremissas,lerPremissas,importarPlanilha,salvarContador,lerContador,lerEscolha,salvarEscolha,salvarLote,salvarOferta};

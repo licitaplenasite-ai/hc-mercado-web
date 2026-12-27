@@ -434,6 +434,7 @@
     }
     // Escolha dos itens (itens-escolha-ui.js): sem o módulo na página, o quadro não aparece e o resto segue igual.
     const escolha = escolhaMod()?.montar ? escolhaMod().montar({ alvo: el('[data-item-escolha]'), doc, chamar: (corpo) => chamar(corpo), total: totalCentavos, reais,
+      requisitar, idPncp: escolhaMod().idPncpDaUrl?.(contexto.urlOrigem) || null,
       aoSalvar: () => { if (typeof aoSalvar === 'function') aoSalvar(); },
       aoMudar: (novo) => { const i = itens.find((x) => x.id === novo.id); if (i) { Object.assign(i, { valorUnitario: novo.valorUnitario, marca: novo.marca, modelo: novo.modelo }); renderLista(); } } }) : null;
     const form = el('[data-item-form]');
@@ -861,7 +862,7 @@
       try {
         const lidos = await todosItens();
         // Arquivo do portal: só os itens marcados em "Vou participar" (sem a escolha disponível, todos, como antes).
-        const todos = paraPortal ? lidos.filter((i) => escolha?.participa(i.id) !== false) : lidos;
+        const todos = paraPortal ? lidos.filter((i) => escolha?.participa(i.id) !== false).map((i) => ({ ...i, lote: escolha?.lote?.(i.id) || null })) : lidos;
         const csv = paraPortal ? planilha().gerarCsvPortal(todos) : planilha().gerarCsv(todos);
         if (!vivo) return;
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

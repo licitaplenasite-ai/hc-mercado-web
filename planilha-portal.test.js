@@ -14,3 +14,13 @@ test('arquivo para o portal: colunas genéricas, total em centavos, antifórmula
     + '3;Sem oferta;;;;3;;\r\n');
   assert.equal(P.gerarCsvPortal([]), '﻿item;descricao;marca;modelo;unidade;quantidade;valor_unitario;valor_total\r\n');
 });
+
+test('arquivo do portal com lote: coluna lote na frente e linhas agrupadas pelo lote', () => {
+  const P = require('./planilha-itens.js');
+  const csv = P.gerarCsvPortal([
+    { identificador: '3', descricao: 'Solto', quantidade: '1', valorUnitario: '1.00', lote: null },
+    { identificador: '2', descricao: 'B', quantidade: '1', valorUnitario: '1.00', lote: '10' },
+    { identificador: '1', descricao: 'A', quantidade: '1', valorUnitario: '1.00', lote: '2' },
+  ]);
+  assert.deepEqual(csv.split('\r\n').slice(0, 4).map((l) => l.split(';').slice(0, 2).join(';')), ['\uFEFFlote;item', '2;1', '10;2', ';3']);
+});

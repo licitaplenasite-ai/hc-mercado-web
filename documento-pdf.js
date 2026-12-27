@@ -130,8 +130,14 @@
         case 'tabela': tabela(b.larguras, b.cabecalho, b.linhas); break;
         case 'lista': for (const i of b.itens) { cabe(14); pagina.drawText('•', { x: MARGEM.esq + 4, y: y - 10.5, size: 10.5, font: normal, color: COR }); escrever(i, { recuo: 16, justificar: true, depois: 4 }); } break;
         case 'itens': {
-          const linhas = [...b.linhas, ['', '', '', '', '', 'Valor global', b.total]];
-          tabela(COLUNAS_ITENS, ['Item', 'Descrição', 'Qtd.', 'Unid.', 'Marca / modelo', 'Unitário (R$)', 'Total (R$)'], linhas, { direita: DIREITA_ITENS, destaqueFinal: true, notas: b.extensos || [] });
+          const linhas = [...b.linhas], notas = [...(b.extensos || [])];
+          // Licitação por lote: linha "Lote X" antes do primeiro item e "Total do Lote X" depois do último (de trás para a frente: índices não mudam).
+          for (const l of [...(b.lotes || [])].reverse()) {
+            linhas.splice(l.ultima + 1, 0, ['', `Total do Lote ${l.nome}`, '', '', '', '', l.total]); notas.splice(l.ultima + 1, 0, `Total do Lote ${l.nome} por extenso: ${l.extenso}`);
+            linhas.splice(l.primeira, 0, [`Lote ${l.nome}`, '', '', '', '', '', '']); notas.splice(l.primeira, 0, '');
+          }
+          linhas.push(['', '', '', '', '', 'Valor global', b.total]);
+          tabela(COLUNAS_ITENS, ['Item', 'Descrição', 'Qtd.', 'Unid.', 'Marca / modelo', 'Unitário (R$)', 'Total (R$)'], linhas, { direita: DIREITA_ITENS, destaqueFinal: true, notas });
           escrever(`Valor global da proposta por extenso: ${b.extenso}.`, { fonte: italico, depois: 10 });
           break;
         }

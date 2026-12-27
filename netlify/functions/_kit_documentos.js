@@ -106,6 +106,12 @@ function proposta(ctx,body,fontes){
  const extensoDaLinha=new Map(); // a tabela é reordenada abaixo; o extenso acompanha a própria linha
  const porExtenso=(unit,sub)=>`Valor unitário: ${valorPorExtenso(unit)} (R$ ${dinheiro(unit)}) · Valor total do item: ${valorPorExtenso(sub)} (R$ ${dinheiro(sub)})`;
  const fabricantes=ctx.extra?.fabricantes||{};
+ // Licitação por lote (operacao_itens_lote.sql): o lote vai inteiro ou não vai; em lote não se cota item solto.
+ const lotes=ctx.extra?.lotes||{},loteDaLinha=new Map(),subtotalDaLinha=new Map(),escolhidos=new Set(ids);
+ for(const nome of new Set(ids.map(id=>lotes[id]).filter(Boolean))){
+  const faltam=Object.keys(lotes).filter(id=>lotes[id]===nome&&!escolhidos.has(id)).length;
+  if(faltam)pendente(`Lote ${nome} incompleto: em lote a proposta leva todos os itens do lote (faltam ${faltam}). Marque o lote inteiro em "Vou participar" e preencha o preço de cada item.`);
+ }
  for(const id of [...ids].sort()){
  const i=indice.get(id);if(!i)falhar('Item indisponível.',404);if(i.tipo!=='item')pendente('Lote agregado requer detalhamento em itens individuais.');
  const unidade=texto(p.unidades?.[id],'unidade informada por item',40);campos.unidades[id]=unidade;
@@ -115,12 +121,27 @@ function proposta(ctx,body,fontes){
  const fabricante=typeof fabricantes[id]==='string'?fabricantes[id].slice(0,200):'';
  const linha=[i.identificador,i.descricao,quantidade(i.quantidade),unidade,`${i.marca||'não informada'} / ${i.modelo||'não informado'}${fabricante?` / Fabricante: ${fabricante}`:''}`,dinheiro(decimal(i.valor_unitario_proposta,2)),dinheiro(subtotal)];
  const extenso=porExtenso(decimal(i.valor_unitario_proposta,2),subtotal);tabela.push(linha);extensoDaLinha.set(linha,extenso);
- textos.push(`Item ${i.identificador}: ${i.descricao}\nQuantidade: ${quantidade(i.quantidade)} | Unidade informada pelo usuário: ${unidade}\nMarca: ${i.marca||'não informada'} | Modelo: ${i.modelo||'não informado'}${fabricante?` | Fabricante: ${fabricante}`:''}\nUnitário ofertado: R$ ${dinheiro(decimal(i.valor_unitario_proposta,2))} | Total: R$ ${dinheiro(subtotal)}\n${extenso}`);
- estrutura.push({id,identificador:i.identificador,descricaoEdital:i.descricao,quantidade:i.quantidade,unidade,marca:i.marca||null,modelo:i.modelo||null,fabricante:fabricante||null,unitario:i.valor_unitario_proposta,total:dinheiro(subtotal)});
+ const lote=typeof lotes[id]==='string'?lotes[id]:null;loteDaLinha.set(linha,lote);subtotalDaLinha.set(linha,subtotal);
+ textos.push(`${lote?`Lote ${lote} · `:''}Item ${i.identificador}: ${i.descricao}\nQuantidade: ${quantidade(i.quantidade)} | Unidade informada pelo usuário: ${unidade}\nMarca: ${i.marca||'não informada'} | Modelo: ${i.modelo||'não informado'}${fabricante?` | Fabricante: ${fabricante}`:''}\nUnitário ofertado: R$ ${dinheiro(decimal(i.valor_unitario_proposta,2))} | Total: R$ ${dinheiro(subtotal)}\n${extenso}`);
+ estrutura.push({id,identificador:i.identificador,descricaoEdital:i.descricao,quantidade:i.quantidade,unidade,marca:i.marca||null,modelo:i.modelo||null,fabricante:fabricante||null,unitario:i.valor_unitario_proposta,total:dinheiro(subtotal),...(lote?{lote}:{})});
  }
  fontes.push('Descrição, quantidade e preço ofertado: itens persistidos do processo. Unidade e condições informadas pelo usuário (sugeridas pelo edital ou pela Proposta padrão).');
  tabela.sort((a,b)=>ordemItem({identificador:a[0],id:''},{identificador:b[0],id:''}));
- return {titulo,campos,itens,tabela,extensos:tabela.map(l=>extensoDaLinha.get(l)),textos,total:dinheiro(total),extenso:valorPorExtenso(total),estrutura};
+ const porLote=agruparPorLote(tabela,loteDaLinha,subtotalDaLinha);
+ if(porLote)fontes.push('Lotes: agrupamento informado pelo usuário na escolha dos itens (o PNCP não informa o lote). Confira com o edital.');
+ return {titulo,campos,itens,tabela:porLote?porLote.tabela:tabela,extensos:(porLote?porLote.tabela:tabela).map(l=>extensoDaLinha.get(l)),textos,total:dinheiro(total),extenso:valorPorExtenso(total),estrutura,...(porLote?{lotes:porLote.lotes}:{})};
+}
+// Linhas já em ordem de item → ordem por lote (lote em ordem natural, itens sem lote no fim) e, por lote,
+// {nome, primeira, ultima (índices da tabela), total, extenso}. Sem nenhum lote: null (proposta igual a antes).
+const COLLATOR_LOTE=new Intl.Collator('pt-BR',{numeric:true,sensitivity:'base'});
+function agruparPorLote(tabela,loteDaLinha,subtotalDaLinha){
+ if(!tabela.some(l=>loteDaLinha.get(l)))return null;
+ const nome=l=>loteDaLinha.get(l);
+ const ordenada=[...tabela].sort((a,b)=>(nome(a)?0:1)-(nome(b)?0:1)||COLLATOR_LOTE.compare(nome(a)||'',nome(b)||''));
+ const lotes=[];
+ ordenada.forEach((l,k)=>{const n=nome(l);if(!n)return;const u=lotes[lotes.length-1];
+  if(u&&u.nome===n){u.ultima=k;u.soma+=subtotalDaLinha.get(l);}else lotes.push({nome:n,primeira:k,ultima:k,soma:subtotalDaLinha.get(l)});});
+ return {tabela:ordenada,lotes:lotes.map(({soma,...x})=>({...x,total:dinheiro(soma),extenso:valorPorExtenso(soma)}))};
 }
 function blocosProposta({empresa,dados,processo,c,extra,r},sens){
  const pe=extra.perfilEmpresa||{},ed=extra.edital||{},modelo=ed.modelo||null;
@@ -138,7 +159,7 @@ function blocosProposta({empresa,dados,processo,c,extra,r},sens){
  return [destinatario(c),{t:'titulo',texto:'PROPOSTA DE PREÇOS'},
   secao('Dados da proponente'),{t:'campos',linhas:proponente},
   ...(processo.objeto?[secao('Objeto'),{t:'texto',texto:processo.objeto}]:[]),
-  secao('Itens e preços'),{t:'itens',linhas:r.tabela,extensos:r.extensos,textos:r.textos,total:r.total,extenso:r.extenso},
+  secao('Itens e preços'),{t:'itens',linhas:r.tabela,extensos:r.extensos,textos:r.textos,total:r.total,extenso:r.extenso,...(r.lotes?{lotes:r.lotes}:{})},
   secao('Condições da proposta'),{t:'campos',linhas:ordem.map(k=>cond[k])},
   secao('Dados bancários'),sens?(linhasBanco.length?{t:'campos',linhas:linhasBanco}:{t:'campos',linhas:[['Banco','____________'],['Agência','________'],['Conta','____________']]}):{t:'texto',texto:BANCO_PREVIA},
   secao('Declarações'),{t:'texto',texto:`${razao} declara, sob as penas da lei, que:`},{t:'lista',itens:declaracoes},

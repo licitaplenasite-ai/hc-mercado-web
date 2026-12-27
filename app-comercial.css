@@ -220,6 +220,18 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .itens-escolha td input:not([type="checkbox"]){width:100%;min-width:110px;min-height:44px}
 .itens-escolha td input[type="checkbox"]{width:24px;height:24px;min-height:0;margin:10px;accent-color:var(--action-strong)}
 .itens-escolha tr[data-participa="sim"] td{background:var(--success-bg)}
+/* Aviso fixo: descrição do sistema (catálogo) x Termo de Referência. Paleta da marca (marinho, royal, ciano) por token: segue o tema escuro. */
+.itens-aviso-tr{display:grid;gap:var(--space-8);padding:var(--space-12);border:1px solid var(--brand-blue);border-left:4px solid var(--destaque);border-radius:var(--radius-control);background:var(--info-bg);color:var(--text-primary)}
+.itens-aviso-tr p{margin:0;font:var(--text-body);overflow-wrap:anywhere}
+.itens-comparacao:empty{display:none}
+.itens-comparacao{display:grid;gap:var(--space-8);font:var(--text-body)}
+.itens-comparacao ul{margin:0;padding-left:var(--space-16);display:grid;gap:var(--space-8)}
+.itens-comparacao-texto{white-space:pre-wrap}
+.itens-comparacao[data-situacao="erro"] p:first-child{color:var(--error-text)}
+.itens-lote{padding:var(--space-8) var(--space-12);border:1px solid var(--border-default);border-radius:var(--radius-control)}
+.itens-lote[hidden]{display:none}
+.itens-lote summary{cursor:pointer;font:var(--text-label);color:var(--text-primary);min-height:44px;display:flex;align-items:center}
+.itens-lote-cabecalho td{background:var(--info-bg);border-top:2px solid var(--brand-blue);color:var(--text-primary)}
 .selo-beneficio,.selo-porte,.selo-fora{display:inline-block;padding:2px var(--space-8);border-radius:999px;border:1px solid var(--border-strong);background:var(--surface-sunken);color:var(--text-primary);font:var(--text-label);white-space:nowrap}
 .selo-beneficio[data-beneficio="exclusivo"],.selo-beneficio[data-beneficio="cota"]{border-color:var(--attention-border);background:var(--attention-bg);color:var(--attention-text)}
 .selo-porte{white-space:normal;margin:0;justify-self:start}

@@ -66,7 +66,7 @@ function textoDosBlocos(blocos){
    case 'lista':return b.itens.map(i=>`- ${i}`).join('\n');
    case 'tabela':return [b.cabecalho,...b.linhas].map(l=>l.join(' | ')).join('\n');
    // Mesmo texto por item da proposta em texto corrido (formato 1), para a prévia ler igual nos dois formatos.
-   case 'itens':return [...b.textos,`Valor global da proposta: R$ ${b.total} (${b.extenso})`].join('\n\n');
+   case 'itens':return [...b.textos,...(b.lotes||[]).map(l=>`Total do Lote ${l.nome}: R$ ${l.total} (${l.extenso})`),`Valor global da proposta: R$ ${b.total} (${b.extenso})`].join('\n\n');
    case 'assinatura':return `${b.local}\n\n\n______________________________\n${b.nome}\n${b.cargo}${b.cpf?`\nCPF: ${b.cpf}`:''}`;
    case 'quebra':return '';
    default:throw new Error('Bloco desconhecido.');
@@ -95,9 +95,14 @@ function tabelaItens(b){
  // Logo abaixo de cada item, linha da largura da tabela com unitário e total por extenso (keepNext: não separa do item).
  const linhas=b.linhas.map((l,k)=>{const fundo=k%2?'F4F7FA':null,ext=b.extensos?.[k];
   return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${l.map((v,i)=>celula(par(v,{alinhar:COLUNAS[i][2],depois:0,tamanho:17,keep:Boolean(ext)}),COLUNAS[i][1],{fundo})).join('')}</w:tr>`
-   +(ext?`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(ext,{depois:0,tamanho:15,italico:true,cor:COR_SUAVE}),LARGURA,{span:7,fundo})}</w:tr>`:'');}).join('');
+   +(ext?`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(ext,{depois:0,tamanho:15,italico:true,cor:COR_SUAVE}),LARGURA,{span:7,fundo})}</w:tr>`:'');});
+ // Licitação por lote: faixa "Lote X" antes do primeiro item e "Total do Lote X" depois do último.
+ for(const l of [...(b.lotes||[])].reverse()){
+  linhas.splice(l.ultima+1,0,`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(`Total do Lote ${l.nome} (${l.extenso})`,{alinhar:'right',depois:0,negrito:true,tamanho:17}),LARGURA-1110,{span:6,fundo:'EEF3F8'})}${celula(par(l.total,{alinhar:'right',depois:0,negrito:true,tamanho:17}),1110,{fundo:'EEF3F8'})}</w:tr>`);
+  linhas.splice(l.primeira,0,`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(`Lote ${l.nome}`,{depois:0,negrito:true,tamanho:18,keep:true}),LARGURA,{span:7,fundo:'EEF3F8'})}</w:tr>`);
+ }
  const total=`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par('Valor global da proposta',{alinhar:'right',depois:0,negrito:true,tamanho:18}),LARGURA-1110,{span:6,fundo:'EEF3F8'})}${celula(par(b.total,{alinhar:'right',depois:0,negrito:true,tamanho:18}),1110,{fundo:'EEF3F8'})}</w:tr>`;
- return tabela(COLUNAS.map(c=>c[1]),cab+linhas+total,bordas(COR_LINHA))+par(`Valor global da proposta por extenso: ${b.extenso}.`,{antes:120,depois:200,italico:true});
+ return tabela(COLUNAS.map(c=>c[1]),cab+linhas.join('')+total,bordas(COR_LINHA))+par(`Valor global da proposta por extenso: ${b.extenso}.`,{antes:120,depois:200,italico:true});
 }
 function tabelaCampos(linhas){
  const w=[2900,LARGURA-2900];

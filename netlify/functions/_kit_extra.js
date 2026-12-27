@@ -20,12 +20,17 @@ async function carregarExtra(c,empresa,processo,comFabricantes=false){
   ||(await opcional(c.rest(`operacao_perfil_empresa?${filtro}&select=nome_fantasia,telefone,email,inscricao_estadual,inscricao_municipal,porte,regime_tributario`)))?.[0]||{};
  const id=processo.origem_externa_id;
  const dossie=typeof id==='string'&&id?(await opcional(c.rest(`dossies_editais?numero_controle_pncp=eq.${encodeURIComponent(id)}&select=estrutura:dossie->estrutura,texto:dossie->>textoEdital`)))?.[0]:null;
- const fabricantes={};
+ const fabricantes={},lotes={};
  if(comFabricantes){
-  const linhas=await opcional(c.rest(`operacao_itens_resultado?processo_id=eq.${processo.id}&organizacao_id=eq.${empresa.organizacao_id}&select=id,fabricante&limit=1000`));
-  for(const l of Array.isArray(linhas)?linhas:[])if(typeof l?.fabricante==='string'&&l.fabricante.trim())fabricantes[l.id]=l.fabricante.trim();
+  // lote (operacao_itens_lote.sql) veio depois: banco sem a coluna lê só o fabricante e a proposta sai sem lotes, como antes.
+  const ler=campos=>opcional(c.rest(`operacao_itens_resultado?processo_id=eq.${processo.id}&organizacao_id=eq.${empresa.organizacao_id}&select=${campos}&limit=1000`));
+  const linhas=(await ler('id,fabricante,lote'))||await ler('id,fabricante');
+  for(const l of Array.isArray(linhas)?linhas:[]){
+   if(typeof l?.fabricante==='string'&&l.fabricante.trim())fabricantes[l.id]=l.fabricante.trim();
+   if(typeof l?.lote==='string'&&l.lote.trim())lotes[l.id]=l.lote.trim().slice(0,40);
+  }
  }
- return {perfilEmpresa,edital:editalDoDossie(dossie?.estrutura,dossie?.texto,processo),fabricantes};
+ return {perfilEmpresa,edital:editalDoDossie(dossie?.estrutura,dossie?.texto,processo),fabricantes,lotes};
 }
 // Banco só para o arquivo exportado (o papel leitura não vê banco; a prévia gravada leva só um rótulo).
 async function lerBanco(c,empresa){

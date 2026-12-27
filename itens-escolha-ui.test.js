@@ -125,3 +125,47 @@ test('falha no salvamento devolve os itens para desfazer a marca, com o erro do 
   rede.fila.enfileirar(['x'], true); await rede.fila.descarregar();
   assert.deepEqual(rede.falhas, [[['x'], true, null]], 'sem rede: falha sem texto, a tela usa a mensagem própria');
 });
+
+// ---------- Licitação por lote e divergência com o Termo de Referência ----------
+test('lote na descrição vira sugestão: "LOTE 01 -" e "Grupo 2:" contam; lote no meio do texto ou "lotação" não', () => {
+  assert.equal(E.detectarLote('LOTE 01 - Arroz tipo 1'), '1');
+  assert.equal(E.detectarLote('Grupo 2: feijão'), '2');
+  assert.equal(E.detectarLote('lote nº 3 caneta'), '3');
+  assert.equal(E.detectarLote('GRUPO A - material de limpeza'), 'A');
+  assert.equal(E.detectarLote('Arroz do lote 4'), null);
+  assert.equal(E.detectarLote('Lotação de servidores'), null);
+  assert.equal(E.detectarLote(null), null);
+});
+
+test('em lote não se cota item solto: marcar 1 item traz o lote inteiro; item solto fica sozinho', () => {
+  const itens = [{ id: 'a', lote: '1' }, { id: 'b', lote: '1' }, { id: 'c', lote: '2' }, { id: 'd', lote: null }];
+  assert.deepEqual(E.completarLotes([itens[0]], itens).map((i) => i.id), ['a', 'b']);
+  assert.deepEqual(E.completarLotes([itens[3]], itens).map((i) => i.id), ['d']);
+  assert.deepEqual(E.completarLotes([itens[0], itens[1]], itens).map((i) => i.id), ['a', 'b']);
+});
+
+test('lista agrupada: lote 2 antes do 10, itens sem lote no fim, ordem dos itens mantida dentro do lote', () => {
+  const v = [{ id: 's', lote: null }, { id: 'x', lote: '10' }, { id: 'y', lote: '2' }, { id: 'z', lote: '10' }];
+  assert.deepEqual(E.ordenarPorLote(v).map((i) => i.id), ['y', 'x', 'z', 's']);
+});
+
+test('sugestão de lote só para itens ainda sem lote', () => {
+  const s = E.sugestoesDeLote([{ id: 'a', descricao: 'LOTE 1 - X' }, { id: 'b', descricao: 'LOTE 1 - Y', lote: '1' }, { id: 'c', descricao: 'Caneta' }]);
+  assert.deepEqual(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.map((i) => i.id)])), { 1: ['a'] });
+});
+
+test('número de controle do PNCP sai do link do edital; outro site não', () => {
+  assert.equal(E.idPncpDaUrl('https://pncp.gov.br/app/editais/12345678000190/2026/45'), '12345678000190-1-45/2026');
+  assert.equal(E.idPncpDaUrl('https://exemplo.gov.br/app/editais/12345678000190/2026/45'), null);
+  assert.equal(E.idPncpDaUrl(''), null);
+});
+
+test('pergunta de comparação com o TR: cabe em 3000 letras, pede "não encontrado no TR" e conta os itens que ficaram fora', () => {
+  const itens = Array.from({ length: 40 }, (_, k) => ({ identificador: String(k + 1), descricao: 'Papel A4 75g branco '.repeat(15), quantidade: '10.000', unidade: 'RESMA', lote: k < 5 ? '1' : null }));
+  const p = E.perguntaComparacao(itens);
+  assert.ok(p.texto.length <= 3000);
+  assert.match(p.texto, /não encontrado no TR/);
+  assert.match(p.texto, /Lote 1, item 1: .* \| quantidade 10 RESMA/);
+  assert.equal(p.usados + p.fora, 40);
+  assert.ok(p.fora > 0 && p.usados > 0);
+});
