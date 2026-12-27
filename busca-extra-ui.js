@@ -109,41 +109,69 @@
     return saida;
   }
 
-  // --- "Já tenho o número" (UASG + pregão) ---
-  $("op-numero-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const uasg = $("op-numero-uasg").value.trim(), numero = $("op-numero-num").value.trim(), status = $("op-numero-status");
-    const id = BX.idCompraGov(uasg, $("op-numero-mod").value, numero);
-    if (!id) { status.textContent = "Confira: UASG só com números (até 6) e número no formato 90012/2026."; return; }
-    const link = BX.linkComprasGov(id);
+  // --- "Já tenho o número" (UASG ou cidade/órgão + número do pregão) ---
+  // Procura na base do robô (só UASG) e, sem achado, na busca ao vivo do PNCP (BX.consultasNumero, da mais precisa
+  // à mais larga). O cartão é o mesmo do Encontrar: dali o "Acompanhar" põe o edital no Hoje da empresa escolhida.
+  // silencioso: veio da busca livre sem "UASG"/"pregão"; sem achado, volta a dica e a busca comum assume. Devolve se achou.
+  async function acharPorNumero(chave, numero, silencioso = false) {
+    const status = $("op-numero-status");
+    const dica = status.innerHTML;
+    const uasg = /^\d{1,6}$/.test(chave) ? chave : "";
+    if (!chave || !BX.lerNumero(numero)) { status.textContent = "Confira: informe a UASG (ou a cidade/órgão) e o número no formato 90012/2026."; return false; }
+    const id = uasg ? BX.idCompraGov(uasg, $("op-numero-mod").value, numero) : null;
+    const link = id ? BX.linkComprasGov(id) : null;
+    const linkHtml = (texto) => (link ? ` <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${texto}</a>.` : "");
     const botao = $("op-numero-buscar");
     botao.disabled = true;
     status.textContent = "Procurando...";
     try {
-      const n = BX.lerNumero(numero);
-      const cliente = await sb();
-      const { data } = await cliente.from("oportunidades_abertas").select("dado").eq("dado->>codigoUnidade", uasg.replace(/^0+/, "")).limit(200);
-      let achados = (data || []).map((l) => l.dado).filter((r) => BX.mesmoNumero(r, uasg, numero));
-      if (!achados.length) {
-        const q = new URLSearchParams({ tipos_documento: "edital", q: `${Number(n.numero)}/${n.ano}`, status: "todos", ordenacao: "-data", tam_pagina: "50", pagina: "1" });
+      let achados = [];
+      if (uasg) {
+        const cliente = await sb();
+        const { data } = await cliente.from("oportunidades_abertas").select("dado").eq("dado->>codigoUnidade", uasg.replace(/^0+/, "")).limit(200);
+        achados = (data || []).map((l) => l.dado).filter((r) => BX.mesmoNumero(r, uasg, numero));
+      }
+      for (const texto of achados.length ? [] : BX.consultasNumero(chave, numero)) {
+        const q = new URLSearchParams({ tipos_documento: "edital", q: texto, status: "todos", ordenacao: "-data", tam_pagina: "50", pagina: "1" });
         const resp = await (window.fetchComSessao || fetch)(`/api/pncp-proxy?url=${encodeURIComponent(`https://pncp.gov.br/api/search?${q}`)}`);
         const dados = resp.ok ? await resp.json().catch(() => null) : null;
-        achados = ((dados && dados.items) || []).map(BX.editalDaBusca).filter((r) => BX.mesmoNumero(r, uasg, numero))
+        achados = ((dados && dados.items) || []).map(BX.editalDaBusca).filter((r) => BX.mesmoNumero(r, chave, numero))
           .map((r) => ({ ...r, link: r.numeroControlePNCP ? `https://pncp.gov.br/app/editais/${r.numeroControlePNCP.replace(/^(\d{14})-\d+-0*(\d+)\/(\d{4})$/, "$1/$3/$2")}` : null }));
+        if (achados.length) break;
       }
-      const aviso = `<div class="aviso">Compra ${esc(id)}: <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">abrir "Acompanhar contratação" no Compras.gov.br</a>.</div>`;
+      const aviso = link ? `<div class="aviso">Compra ${esc(id)}: <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">abrir "Acompanhar contratação" no Compras.gov.br</a>.</div>` : "";
       if (achados.length && window.__buscaPainel) {
         window.__buscaPainel.renderizar($("op-resultado"), achados, aviso);
-        status.textContent = `Achamos ${achados.length === 1 ? "a licitação" : `${achados.length} registros`} desse número. Veja abaixo.`;
-      } else {
-        status.innerHTML = `Não achamos esse número nas licitações publicadas. <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Abrir direto no Compras.gov.br</a>.`;
+        status.textContent = `Achamos ${achados.length === 1 ? "a licitação" : `${achados.length} registros`} desse número. Veja abaixo e clique em "Acompanhar" para levar ao Hoje da empresa.`;
+        return true;
+      }
+      if (silencioso) status.innerHTML = dica;
+      else {
+        status.innerHTML = "Não achamos esse número nas licitações publicadas no PNCP. Confira a UASG (ou o nome da cidade/órgão) e o número." + linkHtml("Abrir direto no Compras.gov.br");
       }
     } catch {
-      status.innerHTML = `Não deu para procurar agora. <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Abrir direto no Compras.gov.br</a>.`;
+      status.innerHTML = silencioso ? dica : "Não deu para procurar agora. Tente de novo em instantes." + linkHtml("Abrir direto no Compras.gov.br");
     } finally {
       botao.disabled = false;
     }
+    return false;
+  }
+  $("op-numero-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void acharPorNumero($("op-numero-uasg").value.trim(), $("op-numero-num").value.trim());
   });
+  // Busca livre no campo de palavras-chave ("UASG 257025 pregão 90005/2026", "Tabatinga 026/2026"): painel.html chama
+  // antes da busca comum; resolve true só quando achou o edital (sem achado, a busca comum roda normalmente).
+  window.__acharNumeroLivre = async (texto) => {
+    const livre = BX.lerBuscaLivre(texto);
+    if (!livre) return false;
+    $("op-numero-uasg").value = livre.chave;
+    $("op-numero-num").value = livre.numero;
+    if (livre.explicito) $("op-numero").open = true;
+    const achou = await acharPorNumero(livre.chave, livre.numero, !livre.explicito);
+    if (achou) $("op-numero").open = true;
+    return achou;
+  };
 
   // --- Órgãos compradores por UF/portal, com CAPAG (só prefeituras) ---
   let capagBase = null;

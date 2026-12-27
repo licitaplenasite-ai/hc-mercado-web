@@ -270,6 +270,6 @@ test("escolher o status durante a recarga das empresas espera a recarga e grava"
   await new Promise(ok => setImmediate(ok));
   assert.equal(gravados.length, 0);
   contexto.terminar();
-  assert.deepEqual(JSON.parse(JSON.stringify(await salvando)), { empresaNome: "HCM", pendencia: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(await salvando)), { empresaNome: "HCM", pendencia: null, jaExistia: false });
   assert.deepEqual(gravados[0], ["status-licitacao", "edital-1", "participando", "empresa"]);
 });

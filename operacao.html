@@ -234,6 +234,8 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
     const umaEmpresa = estado.limiteCnpjs === 1 && usadas === 1;
     document.querySelector(".empresa-select").style.display = umaEmpresa ? "none" : "";
     if (!estado.acessoEmpresaId) $("btn-nova-empresa").style.display = umaEmpresa ? "none" : "";
+    // "+ Cadastrar empresa" do cartão do Encontrar (painel.html): ?nova=empresa já abre o cadastro, uma vez.
+    if (!estado.abriuNovaEmpresa && !estado.acessoEmpresaId && !umaEmpresa && /[?&]nova=empresa(&|$)/.test(globalThis.location?.search || "")) { estado.abriuNovaEmpresa = true; abrirModal("modal-empresa"); }
     // Sem empresa, documento não tem onde ficar: botões de documento desligados e convite em Dados da empresa.
     const semEmpresa = usadas === 0;
     for (const id of ["btn-novo-documento", "btn-novo-documento-2"]) { $(id).disabled = semEmpresa; $(id).title = semEmpresa ? "Cadastre sua empresa primeiro (aba Dados da empresa)" : ""; }

@@ -7,6 +7,7 @@
 //   POST https://<portal>/Portal/WebService/Servicos.asmx/PesquisarProcessos  (mesmo corpo do SEST SENAT:
 //        mural, visão 999 "em andamento", todos os módulos) -> { d: [processo] }
 //   O processo abre no mural pelo endereço ?nCdModulo=X&nCdProcesso=Y (sest_senat.js#linkDoProcesso).
+// FINDES (ES) e SENAI CETIQT (RJ) conferidos em 27/12/2026, mesmo pedido.
 // Fora (robots.txt "Disallow: /"): os portais na nuvem da Paradigma (egov.paradigmabs.com.br/senacsp,
 // scr360.paradigmabs.com.br/sescsp — SENAC-SP e SESC-SP).
 const { textoDoHtml } = require("./html_texto");
@@ -59,7 +60,7 @@ function itemDoProcesso(p, portal) {
 }
 
 function criarAdaptador(portal) {
-  const FONTE = { id: portal.id, nome: `${portal.sigla} — Portal de Compras (SESI, SENAI, IEL/${portal.uf})`, portal: `Portal de Compras ${portal.sigla}`, paginaOficial: `${portal.base}/Portal/Mural.aspx` };
+  const FONTE = { id: portal.id, nome: `${portal.sigla} — Portal de Compras (${portal.entidades || "SESI, SENAI, IEL"}/${portal.uf})`, portal: `Portal de Compras ${portal.sigla}`, paginaOficial: `${portal.base}/Portal/Mural.aspx`, vazioNormal: Boolean(portal.vazioNormal) };
   const ORGAO = { nome: `Sistema ${portal.sigla} (unidade de cada processo)`, uf: portal.uf, municipio: portal.municipio };
   async function listar({ cliente, desdeIso }) {
     const resp = await cliente.json(`${portal.base}/Portal/WebService/Servicos.asmx/PesquisarProcessos`, {
@@ -83,6 +84,12 @@ const PORTAIS = [
   { id: "fieb", sigla: "FIEB", uf: "BA", municipio: "Salvador", base: "https://compras.fieb.org.br" },
   { id: "sfiec", sigla: "FIEC", uf: "CE", municipio: "Fortaleza", base: "https://portaldecompras.sfiec.org.br" },
   { id: "fiems", sigla: "FIEMS", uf: "MS", municipio: "Campo Grande", base: "https://compras.fiems.com.br" },
+  // 27/12/2026: ES (sem robots.txt, /robots.txt cai no Initializer) e SENAI CETIQT, unidade nacional do SENAI no RJ
+  // (robots.txt só proíbe /WBCPublic/; o mural fica em /Portal/). Mesmo pedido, mesma resposta.
+  { id: "findes", sigla: "FINDES", uf: "ES", municipio: "Vitória", base: "https://portaldecompras.findes.org.br" },
+  { id: "cetiqt", sigla: "SENAI CETIQT", entidades: "SENAI", uf: "RJ", municipio: "Rio de Janeiro", base: "https://compras.cetiqt.senai.br",
+    // Publica pouquíssimo (49 processos desde 2022): janela vazia é o normal, não estrutura mudada; senão o robô fica vermelho.
+    vazioNormal: true },
 ];
 
 module.exports = { PORTAIS, criarAdaptador, itemDoProcesso, unidade, ...Object.fromEntries(PORTAIS.map((p) => [p.id, criarAdaptador(p)])) };

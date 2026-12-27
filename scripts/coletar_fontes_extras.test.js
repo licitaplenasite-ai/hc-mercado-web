@@ -148,3 +148,9 @@ test("sem tempo: fonte não é chamada, fica 'pulada' com as falhas de antes e v
   const r2 = await rodarFontes(["faepi", "aadc"], { anterior: r, coletar: async () => ({ publicadas: 1, abertas: 0 }), restanteMs: () => 600000 });
   assert.equal(r2.fontes.aadc.pulada, undefined);
 });
+
+test("fonte com vazioNormal (SENAI CETIQT) sem publicação na janela não reprova o robô", async () => {
+  const r = await rodarFontes(["cetiqt"], { anterior: { fontes: { cetiqt: { falhasSeguidas: 5 } } }, coletar: async () => ({ publicadas: 0, abertas: 0 }), restanteMs: () => 600000 });
+  assert.equal(r.falhas, 0);
+  assert.equal(r.fontes.cetiqt.ok, true);
+});

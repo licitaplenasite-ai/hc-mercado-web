@@ -33,6 +33,7 @@ const ADAPTADORES = {
   senar_am: require("./fontes/senar_am"),
   sest_senat: require("./fontes/sest_senat"),
   fieam: require("./fontes/fieam"),
+  fiepi: require("./fontes/fieam").fiepi,
   senar: require("./fontes/senar"),
   fiemg: require("./fontes/paradigma_wbc").fiemg,
   firjan: require("./fontes/paradigma_wbc").firjan,
@@ -40,6 +41,8 @@ const ADAPTADORES = {
   fieb: require("./fontes/paradigma_wbc").fieb,
   sfiec: require("./fontes/paradigma_wbc").sfiec,
   fiems: require("./fontes/paradigma_wbc").fiems,
+  findes: require("./fontes/paradigma_wbc").findes,
+  cetiqt: require("./fontes/paradigma_wbc").cetiqt,
   petrobras: require("./fontes/petrobras"),
   cemig: require("./fontes/cemig"),
   itaipu: require("./fontes/itaipu"),
@@ -213,7 +216,7 @@ async function rodarFontes(pedidas, { anterior, coletar, restanteMs = tempoResta
       console.log(`[${id}] ${JSON.stringify({ ...r, linhas: undefined })}`);
       if (r.linhas) imprimir(r.linhas);
       // Portal que respondeu mas não trouxe nenhuma publicação na janela é sinal de estrutura mudada.
-      if (r.publicadas === 0) {
+      if (r.publicadas === 0 && !adaptador.FONTE?.vazioNormal) {
         const f = contarFalha(anterior?.fontes?.[id]);
         if (f.alerta) falhas += 1;
         console.log(`[${id}] AVISO: nenhuma publicação na janela (${f.seguidas}ª rodada seguida); conferir se o portal mudou.`);
