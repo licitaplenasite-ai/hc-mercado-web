@@ -20,6 +20,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <script src="supabase-config.js"></script>
 <script src="senha-captcha-ui.js"></script>
+<script src="operacao-identificacao.js"></script>
+<script src="cadastro-regras.js"></script>
 <style>
   /* Design System "Direção A, azul original": cores, raios e tipografia vêm de ds-tokens.css. */
   * { box-sizing: border-box; }
@@ -573,7 +575,7 @@
     const nome = document.getElementById("nome").value.trim();
     const cargo = document.getElementById("cargo").value.trim();
     const empresa = document.getElementById("empresa").value.trim();
-    const cnpj = document.getElementById("cnpj").value.trim();
+    const cnpj = CadastroRegras.formatarCnpj(document.getElementById("cnpj").value);
     const porte_empresa = document.getElementById("porte_empresa").value;
     const segmento = JSON.parse(displaySegmento.dataset.segmento || "[]");
     const atividades = displaySegmento.dataset.atividades || "";
@@ -584,7 +586,7 @@
     const faturamento_anual = document.getElementById("faturamento_anual").value;
     const como_pretende_usar = document.getElementById("como_pretende_usar").value;
     const plano_desejado = document.querySelector('input[name="plano_desejado"]:checked')?.value || "empresa";
-    const telefone = document.getElementById("telefone").value.trim();
+    const telefone = CadastroRegras.formatarTelefone(document.getElementById("telefone").value);
     const email = document.getElementById("email").value.trim();
     const email_confirmar = document.getElementById("email_confirmar").value.trim();
     const senha = document.getElementById("senha").value;
@@ -600,6 +602,20 @@
 
     if (senha !== senha_confirmar) {
       mostrarAviso("As senhas não coincidem. Confira e tente de novo.", "erro");
+      btn.disabled = false;
+      btn.textContent = "Criar cadastro";
+      return;
+    }
+
+    if (cnpj === null) {
+      mostrarAviso("O CNPJ não confere. Digite os 14 números, com ou sem pontos (ex.: 11.222.333/0001-81), ou deixe em branco.", "erro");
+      btn.disabled = false;
+      btn.textContent = "Criar cadastro";
+      return;
+    }
+
+    if (telefone === null) {
+      mostrarAviso("O telefone não confere. Digite o DDD e o número, ex.: (92) 98193-7781, ou deixe em branco.", "erro");
       btn.disabled = false;
       btn.textContent = "Criar cadastro";
       return;
@@ -629,7 +645,7 @@
 
     // Token do hCaptcha (vazio se desligado); quem exige é o Supabase. Uso único: reseta após a tentativa.
     const captchaToken = await captcha.obterToken();
-    const { error } = await sb.auth.signUp({
+    const { data: resposta, error } = await sb.auth.signUp({
       email,
       password: senha,
       options: {
@@ -656,7 +672,15 @@
       return;
     }
 
-    mostrarAviso("Cadastro criado! Assim que for aprovado, você já pode entrar com seu e-mail e senha.", "ok");
+    if (CadastroRegras.emailJaCadastrado(resposta)) {
+      mostrarAviso("Esse e-mail já tem cadastro. Tente entrar na sua conta ou use \"Esqueci minha senha\" na tela de entrada.", "erro");
+      btn.disabled = false;
+      btn.textContent = "Criar cadastro";
+      return;
+    }
+
+    // Cadastro já nasce aprovado (aprovação automática); falta só o cliente confirmar o e-mail no link do Supabase.
+    mostrarAviso("Cadastro criado! Enviamos um link para " + email + ". Clique nele para confirmar o e-mail e depois entre com seu e-mail e senha. Não chegou? Olhe a caixa de spam.", "ok");
     document.getElementById("form-cadastro").reset();
     btn.textContent = "Cadastro enviado";
   });
