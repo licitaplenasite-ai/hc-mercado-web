@@ -234,7 +234,7 @@
     const sugestoesEl = h('div', { classe: 'mercado-sugestoes', role: 'group', 'aria-label': 'Você quis dizer', hidden: true });
     const status = h('p', { classe: 'nota', role: 'status', 'aria-live': 'polite' });
     // Logo animada enquanto a 1ª consulta não volta; o texto (visível e lido) já sai no status acima.
-    const espera = h('div', { classe: 'carregando-logo', 'aria-hidden': 'true', hidden: true }, h('span', { classe: 'carregando-logo-marca' }));
+    const espera = h('div', { classe: 'carregando-logo compacto', 'aria-hidden': 'true', hidden: true }, h('span', { classe: 'carregando-logo-marca' }));
     const chipsEl = h('div', { classe: 'mercado-chips', role: 'group', 'aria-label': 'Produto do catálogo', hidden: true });
     const filtros = h('div', { classe: 'mercado-filtros', hidden: true });
     const resumoEl = h('div', { classe: 'mercado-resumo', 'aria-live': 'polite' });

@@ -50,10 +50,25 @@ html,body{margin:0;height:100%;overflow:hidden;background:#f4f7fb;font:14px Inte
   #casca-recolher{display:none!important}
   :root.menu-recolhido #casca-menu a{justify-content:flex-start;padding:8px 10px}
   :root.menu-recolhido #casca-menu .nav-label{display:inline}
+  /* O botão "Menu" do celular fica no topo de cada tela: o véu começa abaixo dele, para o menu seguir usável. */
+  :root #casca-carregando{top:60px}
 }
-#casca-carregando{position:fixed;top:0;left:var(--casca-menu);height:3px;width:40%;background:#22d3ee;z-index:3;animation:casca-ir 1s ease-in-out infinite}
+/* Véu de carregamento (26/12, dono: "se é o carregamento, a logo fica no meio da página, tomando uma proporção da tela,
+   igual ao ConLicitação; nunca no cantinho"). Cobre só a área da tela (o menu segue usável), com a logo no centro.
+   Invisível nos primeiros 150 ms: troca rápida não pisca. Some no load do iframe ou, no pior caso, em ESPERA_MAX_MS. */
+#casca-carregando{position:fixed;top:0;bottom:0;left:var(--casca-menu);right:0;z-index:3;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 45%,#ffffff 0%,#f4f7fb 62%,#eaf0fb 100%);opacity:0;animation:casca-veu-surgir .2s ease-out .15s forwards}
+[data-theme="dark"] #casca-carregando{background:radial-gradient(ellipse at 50% 45%,#10203a 0%,#0a121c 70%)}
+.casca-veu-logo{container-type:inline-size;width:clamp(150px,26%,280px);display:flex;flex-direction:column;align-items:center;gap:6cqi}
+.casca-veu-marca{width:52cqi;aspect-ratio:1;background:url("logo-icone.svg") center/contain no-repeat;animation:casca-veu-pulso 1.6s ease-in-out infinite}
+[data-theme="dark"] .casca-veu-marca{background-image:url("logo-icone-branco.svg")}
+.casca-veu-nome{font:700 14cqi/1 Inter,Arial,sans-serif;letter-spacing:-.02em;color:#071B70}
+[data-theme="dark"] .casca-veu-nome{color:#fff}
+.casca-veu-barra{position:relative;width:100%;height:3px;border-radius:3px;overflow:hidden;background:rgba(55,114,248,.14)}
+.casca-veu-barra::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:linear-gradient(90deg,#3772F8,#22D3EE);animation:casca-ir 1.1s ease-in-out infinite}
+@keyframes casca-veu-surgir{to{opacity:1}}
+@keyframes casca-veu-pulso{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.94);opacity:.82}}
 @keyframes casca-ir{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-@media (prefers-reduced-motion:reduce){#casca-carregando{animation:none;width:100%;opacity:.6}}
+@media (prefers-reduced-motion:reduce){.casca-veu-marca,.casca-veu-barra::after{animation:none}.casca-veu-barra::after{width:100%;opacity:.6}}
 #casca-aviso{position:fixed;left:calc(50% + var(--casca-menu) / 2);bottom:16px;transform:translateX(-50%);z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:calc(100% - 32px);box-sizing:border-box;padding:10px 12px;border-radius:10px;background:#15253a;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 #casca-aviso[hidden],#casca-carregando[hidden]{display:none}
 #casca-aviso button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #fff;background:transparent;color:#fff;font:600 14px Inter,Arial,sans-serif;cursor:pointer}
@@ -91,7 +106,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#f4f7fb;font:14px Inte
 </nav>
 <div id="casca-gaveta-fundo" hidden></div>
 <div id="casca-telas"></div>
-<div id="casca-carregando" hidden></div>
+<div id="casca-carregando" role="status" hidden><div class="casca-veu-logo"><span class="casca-veu-marca" aria-hidden="true"></span><span class="casca-veu-nome" aria-hidden="true">LicitaPlena</span><span class="casca-veu-barra" aria-hidden="true"></span><span class="sr">Carregando a tela…</span></div></div>
 <div id="casca-aviso" role="status" hidden><span id="casca-aviso-texto"></span><button type="button" id="casca-aviso-atualizar">Atualizar esta tela</button><button type="button" id="casca-aviso-fechar">Agora não</button></div>
 <p id="casca-anuncio" class="sr" aria-live="polite"></p>
 <script src="ajuda-ui.js"></script>
