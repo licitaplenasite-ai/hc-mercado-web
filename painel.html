@@ -124,8 +124,8 @@
     --fundo-elevado-hover: #1b2c3f;
     --fundo-hover: #10202f;
     --input-borda: #2a3c50;
-    --aviso-fundo: #3a2b0f;
-    --aviso-texto: #ffd9a0;
+    --aviso-fundo: #0f2a3a;
+    --aviso-texto: #d6f6fd;
     --chip-fundo: #0f2a4a;
     --chip-texto: #cfe0fb;
     --chip-texto-medio: #6fa8f5;
@@ -182,8 +182,8 @@
     --fundo-elevado-hover: #e2e8f0;
     --fundo-hover: #e8eef5;
     --input-borda: #cbd5e1;
-    --aviso-fundo: #fff4e0;
-    --aviso-texto: #8a5a00;
+    --aviso-fundo: #e6f9fd;
+    --aviso-texto: #071b70;
     --chip-fundo: #e3edfc;
     --chip-texto: #0d47a1;
     --chip-texto-medio: #1c63c7;
@@ -545,7 +545,7 @@
 
   .aviso {
     background: var(--aviso-fundo);
-    border: 1px solid var(--laranja);
+    border: 1px solid rgba(34,211,238,0.6); /* aviso informativo em ciano, sem âmbar */
     color: var(--aviso-texto);
     padding: 10px 14px;
     border-radius: 6px;
@@ -1500,7 +1500,7 @@
 
 </style>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="painel-design.css?v=11">
+<link rel="stylesheet" href="painel-design.css?v=12">
 <link rel="stylesheet" href="busca-extra.css">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
 <script src="contatos-resumo.js?v=1" defer></script>
@@ -2297,6 +2297,17 @@
     });
   })();
 </script>
+
+  <section id="minha-empresa" data-recurso="analise_cnpj">
+    <div class="boletim-cabecalho">
+      <div>
+        <h2 style="margin:0;"><svg class='icone-ph'><use href='#ph-trophy'></use></svg> Minha empresa</h2>
+        <p class="dica-clique" style="margin:4px 0 0;">O histórico de licitações da sua empresa: onde disputou, o que venceu, por quanto, para quais órgãos e em quais segmentos. Usamos o CNPJ da empresa ativa.</p>
+      </div>
+    </div>
+    <div id="me-topo" class="me-topo" hidden></div>
+    <div id="me-resultado"></div>
+  </section>
 
   <section id="empresa" data-recurso="analise_cnpj">
     <div class="secao-conteudo-principal">
@@ -10114,9 +10125,14 @@
   // ---------- Minha empresa (26/12, dono: "Meu histórico" como o ConLicitação) ----------
   // A mesma análise do concorrente, com o CNPJ da empresa ativa. O CNPJ vem de operacao_empresas (RLS da organização):
   // o cliente nunca digita um CNPJ aqui, então só vê o da própria empresa.
-  let meCnpjNaTela = null, meCarregando = null;
+  let meCnpjNaTela = null, meCarregando = null, mePendente = false;
   function abrirMinhaEmpresa(forcar = false) {
-    if (!meCarregando) meCarregando = montarMinhaEmpresa(forcar).finally(() => { meCarregando = null; });
+    if (meCarregando) { mePendente = true; return meCarregando; }
+    meCarregando = montarMinhaEmpresa(forcar).finally(() => {
+      meCarregando = null;
+      // Pedido no meio da carga (ex.: trocou a empresa ativa): roda de novo. Com o mesmo CNPJ, montarMinhaEmpresa sai na hora.
+      if (mePendente) { mePendente = false; void abrirMinhaEmpresa(); }
+    });
     return meCarregando;
   }
   async function montarMinhaEmpresa(forcar) {

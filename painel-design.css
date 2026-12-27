@@ -29,8 +29,9 @@
     --fundo-elevado-hover: var(--surface-sunken);
     --fundo-hover: var(--surface-sunken);
     --input-borda: var(--border-strong);
-    --aviso-fundo: var(--attention-bg);
-    --aviso-texto: var(--attention-text);
+    /* Aviso informativo (26/12): azul claro com texto marinho, sem âmbar (paleta do dono). Erro segue em vermelho. */
+    --aviso-fundo: var(--info-bg);
+    --aviso-texto: var(--brand-navy);
     --chip-fundo: var(--info-bg);
     --chip-texto: var(--info-text);
     --chip-texto-medio: var(--action-text);
@@ -357,7 +358,8 @@
   .marca-kpi strong, .marca-numero, .marca-abrir, .boletim-identificacao { color: var(--action-text); }
 
   /* ---- 10. Avisos (StateFeedback) ---- */
-  .aviso { background: var(--attention-bg); border: 1px solid var(--attention-border); color: var(--attention-text); border-radius: var(--radius-card); padding: 12px 16px; font-size: 14px; }
+  .aviso { background: var(--aviso-fundo); border: 1px solid var(--info-border); border-left: 3px solid var(--destaque); color: var(--aviso-texto); border-radius: var(--radius-card); padding: 12px 16px; font-size: 14px; }
+  [data-theme="dark"] .aviso { --aviso-texto: var(--text-primary); }
   .status-compra-alerta { background: var(--error-bg); border: 1px solid var(--error-border); color: var(--error-text); border-radius: var(--radius-card); }
   .status-compra-ok { background: var(--info-bg); border: 1px solid var(--info-border); color: var(--info-text); border-radius: var(--radius-card); }
   .aviso-sincronizacao-operacional:not(:empty) {

@@ -1,4 +1,4 @@
-/* global document, localStorage, sessionStorage, window */
+/* global CustomEvent, document, localStorage, sessionStorage, window */
 // Smoke da tela "Minha empresa" (26/12) com Supabase e /api simulados por rota do Playwright (sem banco local).
 // Sirva a raiz do site em 127.0.0.1:8897 (ex.: python -m http.server 8897 --bind 127.0.0.1) e rode:
 //   SITE=http://127.0.0.1:8897 PRINTS=<pasta> node ambiente-teste/e2e-minha-empresa-simulado.cjs
@@ -12,7 +12,10 @@ fs.mkdirSync(PRINTS, { recursive: true });
 const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002';
 const CNPJ = '11222333000181';
 let empresa = { id: EMP, razao_social: 'Papelaria Exemplo LTDA', cnpj: '11.222.333/0001-81' };
+const EMP2 = 'aaaaaaaa-0000-4000-8000-000000000003';
+const outraEmpresa = { id: EMP2, razao_social: 'Mercearia Exemplo Nova LTDA', cnpj: '33.000.167/0001-01' };
 const cnpjsPedidos = new Set();
+let segurarParticipacoes = null; // promessa que atrasa a resposta, para trocar a empresa no meio da carga
 const base = { uf: 'AM', modalidade: 'Pregão - Eletrônico' };
 const linhas = [
   { ...base, id_compra: 'EX1', numero_item: 1, orgao_nome: 'EXEMPLO — Prefeitura de Manaus', descricao: 'PAPEL A4, 75 g/m²', ordem_classificacao: 1, valor_homologado: 24.9, quantidade_homologada: 400, valor_estimado: 28, data_resultado: '2026-03-10' },
@@ -47,8 +50,8 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
     if (u.pathname === '/auth/v1/user') return res(route, 200, { id: U, email: 'teste@exemplo.test' });
     if (u.pathname === '/rest/v1/rpc/bootstrap_operacao') return res(route, 200, ORG);
     if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado', plano: 'empresa' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
-    if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, empresa ? [empresa] : []);
-    if (u.pathname === '/rest/v1/rpc/analise_cnpj_participacoes') { cnpjsPedidos.add(JSON.parse(r.postData() || '{}').p_cnpj); return res(route, 200, linhas); }
+    if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, empresa ? [empresa, ...(empresa.cnpj ? [outraEmpresa] : [])] : []);
+    if (u.pathname === '/rest/v1/rpc/analise_cnpj_participacoes') { cnpjsPedidos.add(JSON.parse(r.postData() || '{}').p_cnpj); if (segurarParticipacoes) await segurarParticipacoes; return res(route, 200, linhas); }
     if (u.pathname === '/rest/v1/historico_contratos_fornecedor') { cnpjsPedidos.add(String(u.searchParams.get('fornecedor_ni')).replace(/^eq\./, '')); return res(route, 200, contratos); }
     return res(route, 200, objeto ? {} : []);
   });
@@ -93,6 +96,20 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
   await passo('Atualizar histórico monta de novo sem erro', async () => {
     await p.click('#me-atualizar');
     await p.locator('#me-resultado .acn-onde-atua').waitFor({ timeout: 30000 });
+  });
+  await passo('trocar a empresa no meio da carga: fica o histórico da empresa nova', async () => {
+    let soltar;
+    segurarParticipacoes = new Promise((r) => { soltar = r; });
+    await p.click('#me-atualizar');
+    await p.locator('#me-resultado .carregando').waitFor({ timeout: 15000 });
+    // Mesma troca que o seletor do topo faz: grava a empresa ativa e avisa as telas.
+    await p.evaluate((id) => { localStorage.setItem('licitaplena_empresa_operacional_id', id); window.dispatchEvent(new CustomEvent('lp:empresa-ativa', { detail: { empresaId: id } })); }, EMP2);
+    segurarParticipacoes = null;
+    soltar();
+    await p.waitForFunction(() => /Mercearia Exemplo Nova LTDA/.test(document.getElementById('me-topo').textContent), null, { timeout: 30000 });
+    await p.locator('#me-resultado .acn-onde-atua').waitFor({ timeout: 30000 });
+    exigir(cnpjsPedidos.has('33000167000101'), 'não consultou o CNPJ novo: ' + [...cnpjsPedidos]);
+    exigir(/33\.000\.167\/0001-01/.test(await p.textContent('#me-topo')), 'faixa ainda com o CNPJ antigo');
   });
   await passo('sem CNPJ: estado vazio com link para cadastrar', async () => {
     empresa = { id: EMP, razao_social: 'Papelaria Exemplo LTDA', cnpj: null };
