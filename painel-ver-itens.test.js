@@ -127,4 +127,7 @@ test("o clique abre o painel antes de esperar a rede e mostra o motivo do 429", 
 test("lista nova desliga o observador anterior do mesmo alvo", () => {
   const corpo = html.slice(html.indexOf("function habilitarPreCargaItens("), html.indexOf("// Busca e alterna (mostra/esconde)"));
   assert.match(corpo, /observadoresItens\.get\(alvo\)\?\.disconnect\(\);/);
+  // Regressão (revisor 27/12): a chave tem de ser o alvo estável passado pelo render, não o pai da lista (recriado a cada innerHTML).
+  assert.doesNotMatch(corpo, /lista\.parentElement/);
+  assert.match(html, /habilitarPreCargaItens\(listaEl, resultados, alvo\);/);
 });

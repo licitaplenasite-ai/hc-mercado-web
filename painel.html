@@ -6719,6 +6719,7 @@
     const guardado = jsonPncpGuardado.get(url);
     if (guardado && (!guardado.em || Date.now() - guardado.em < PNCP_JSON_VALIDADE_MS)) return guardado.promessa;
     const entrada = { em: 0, promessa: null };
+    erroPncpPorUrl.delete(url); // não reaproveita motivo de 429 antigo
     entrada.promessa = naFilaPncp(async () => {
       const resp = await fetchComSessao(url);
       if (resp.ok) return resp.json();
@@ -7356,6 +7357,7 @@
     return null;
   }
   // Apaga as listas vencidas ou corrompidas antes de gravar outra.
+  let itensVencidosLimpos = false;
   function limparItensPncpVencidos() {
     try {
       for (let i = localStorage.length - 1; i >= 0; i -= 1) {
@@ -7384,7 +7386,7 @@
     const itens = dados.itens;
     itensMemoria.set(idOportunidade(edital), { em: Date.now(), itens });
     if (itens.length && !(preCarga && itens.length > ITENS_PRE_CARGA_MAX_LOCAL)) {
-      limparItensPncpVencidos();
+      if (!itensVencidosLimpos) { itensVencidosLimpos = true; limparItensPncpVencidos(); } // 1x por página: parse de tudo pesa no celular
       try {
         localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens }));
       } catch (e) { /* QuotaExceeded: fica só na memória */ }
@@ -7405,8 +7407,8 @@
     void buscarItensPncp(edital, true);
   }
   // Só os cards que estão de fato na tela (sem margem): nada de varrer a lista inteira.
-  function habilitarPreCargaItens(lista, resultados) {
-    const alvo = lista.parentElement || lista;
+  // alvo = container estável entre renders (o pai da lista é recriado pelo innerHTML); senão o Map nunca acha o observer antigo.
+  function habilitarPreCargaItens(lista, resultados, alvo = lista) {
     observadoresItens.get(alvo)?.disconnect();
     observadoresItens.delete(alvo);
     const cards = Array.from(lista.querySelectorAll(".boletim-card")).filter((card) => card.querySelector(".btn-ver-itens"));
@@ -7703,7 +7705,7 @@
       // Selos PRORROGADA/SUSPENSA/REABERTA/ATUALIZADA EM (selos-mudanca.js): uma leitura em lote do monitor por lista.
       window.LicitaSelosMudanca?.aplicarNaLista(listaEl, resultados, window.__sbClient)?.catch(() => {});
       habilitarEnriquecimentoDetalhesPncp(listaEl, resultados);
-      habilitarPreCargaItens(listaEl, resultados);
+      habilitarPreCargaItens(listaEl, resultados, alvo);
       listaEl.querySelectorAll(".btn-sem-interesse").forEach((btn) => btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         void descartarEdital(resultados[Number(btn.closest(".boletim-card").dataset.idx)]);
