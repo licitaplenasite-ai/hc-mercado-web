@@ -158,3 +158,13 @@ test("itens: produto ou serviço e faixa de valor unitário estimado", () => {
   assert.deepEqual(B.partesControle("12345678000190-1-000123/2026"), { cnpj: "12345678000190", sequencial: 123, ano: 2026 });
   assert.equal(B.partesControle("lixo"), null);
 });
+
+test("noPeriodo: data só com dia não some no 1º dia do filtro (compara o dia, sem fuso)", () => {
+  const r = { publicacao: "2026-12-20", encerramento: "2026-12-30T09:00:00" };
+  assert.equal(B.noPeriodo(r, "", "2026-12-20", "2026-12-20"), true);
+  assert.equal(B.noPeriodo(r, "", "2026-12-21", ""), false);
+  assert.equal(B.noPeriodo(r, "", "", "2026-12-19"), false);
+  assert.equal(B.noPeriodo(r, "abertura", "2026-12-30", "2026-12-30"), true);
+  assert.equal(B.noPeriodo({ publicacao: "2026-12-20T23:30:00" }, "", "2026-12-20", "2026-12-20"), true);
+  assert.equal(B.noPeriodo({ publicacao: null }, "", "2026-12-01", ""), false);
+});

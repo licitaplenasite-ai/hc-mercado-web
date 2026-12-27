@@ -6616,9 +6616,11 @@
           if (estados.length > 0) {
             query = query.in("uf", estados);
             if (recenciaBoletim) {
-              const cortePublicacaoIso = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-              const agoraIso = new Date().toISOString().slice(0, 10);
-              const corteFontesIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              // Dias de Brasília, não UTC: depois das 20h em Manaus o UTC já é amanhã e o que encerra hoje sumia.
+              const hojeBrasiliaMs = Date.now() - 3 * 36e5;
+              const cortePublicacaoIso = new Date(hojeBrasiliaMs - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              const agoraIso = new Date(hojeBrasiliaMs).toISOString().slice(0, 10);
+              const corteFontesIso = new Date(hojeBrasiliaMs - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
               // Fonte fora do PNCP (numero_controle_pncp nulo) quase nunca traz prazo: fica a semana inteira, igual ao e-mail.
               query = query.or(`publicacao.gte.${cortePublicacaoIso},publicacao.is.null,encerramento.gte.${agoraIso},and(numero_controle_pncp.is.null,encerramento.is.null,publicacao.gte.${corteFontesIso})`);
             }
@@ -9487,17 +9489,7 @@
         // pra permitir busca retroativa: "o que foi publicado nos últimos 30/60 dias",
         // incluindo oportunidades que já encerraram nesse meio tempo — não só as que
         // ainda estão com proposta aberta agora.
-        const limiteDe = dataDe ? new Date(dataDe + "T00:00:00") : null;
-        const limiteAte = dataAte ? new Date(dataAte + "T23:59:59") : null;
-        resultados = resultados.filter((r) => {
-          const refBruta = window.BuscaExtra.dataDoPeriodo(r, extra.periodoPor);
-          if (!refBruta) return false; // sem publicação verificável, não pertence a um período de publicação
-          const d = new Date(refBruta);
-          if (isNaN(d)) return false;
-          if (limiteDe && d < limiteDe) return false;
-          if (limiteAte && d > limiteAte) return false;
-          return true;
-        });
+        resultados = resultados.filter((r) => window.BuscaExtra.noPeriodo(r, extra.periodoPor, dataDe, dataAte));
       }
 
       resultados = window.BuscaExtra.filtrarExtra(resultados, extra);
