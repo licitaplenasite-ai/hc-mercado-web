@@ -36,8 +36,9 @@ test("item nas duas fontes vira 'ambas' sem duplicar; item só da IA localizado 
   assert.equal(fgts.length, 1, "FGTS da IA deve fundir com a regra");
   assert.equal(fgts[0].origem, "ambas");
   assert.equal(fgts[0].aviso, undefined);
-  const visita = exigencias.find((e) => e.categoriaFonte === "exigeVisitaTecnica");
-  assert.equal(visita.origem, "ia");
+  // Desde 27/12 a regra também cataloga a vistoria fora da seção de habilitação: funde com a IA.
+  const visita = exigencias.find((e) => /vistoria técnica/i.test(e.texto));
+  assert.equal(visita.origem, "ambas");
   assert.equal(visita.pagina, "14");
   assert.match(visita.trecho, /^A vistoria técnica ao local/);
   const amostra = exigencias.filter((e) => /amostra/i.test(e.texto));
@@ -163,9 +164,10 @@ test("marcação de incomuns: pegadinhas sobem, padrão da 14.133 não", () => {
   const primeiraComum = limpeza.findIndex((e) => !e.incomum);
   assert.ok(limpeza.slice(primeiraComum).every((e) => !e.incomum), "incomuns devem vir no topo");
   const por = (re) => achar(limpeza, re);
-  assert.match(por(/sede ou filial/).motivoIncomum, /fora da lista padrão.*só aparece em Termo de Referencia/);
+  assert.match(por(/sede ou filial/).motivoIncomum, /fora da lista padrão/);
+  assert.doesNotMatch(por(/sede ou filial/).motivoIncomum, /só aparece em/, "TR não é minuta");
   assert.match(por(/amostra/).motivoIncomum, /exige amostra.*só aparece em Minuta/);
-  assert.match(limpeza.find((e) => e.categoriaFonte === "exigeVisitaTecnica").motivoIncomum, /visita técnica obrigatória/);
+  assert.match(por(/vistoria técnica/).motivoIncomum, /visita técnica obrigatória/);
   assert.match(por(/Entrega dos materiais/).motivoIncomum, /prazo de entrega curto \(2 dias\)/);
   for (const re of [/FGTS/, /balanço patrimonial/, /atestado de capacidade/, /contrato social/, /não emprega menor/]) assert.equal(por(re).incomum, false, String(re));
 
@@ -258,6 +260,8 @@ test("tipoDocumentoDaExigencia: na dúvida devolve null (falsos positivos)", () 
     // "Federal/estadual" no nome do órgão ou da lei não indica a certidão.
     ["Nos termos da Lei Federal nº 14.133/2021, a proposta deverá ser assinada", "proposta"],
     ["Inscrição no cadastro de contribuintes estadual ou municipal", "fiscal"],
+    // Regra de desempate ME/EPP que cita a Receita Federal não pede certidão (auditoria 27/12/2026).
+    ["O enquadramento como ME/EPP será verificado no Portal da Receita Federal para o critério de desempate", "fiscal"],
     ["Atestado de visita técnica emitido pelo órgão", "tecnica"],
     ["Garantia de proposta de 1% do valor estimado", "garantia"],
     ["Fica dispensada a apresentação do balanço patrimonial para ME/EPP", "economica"],
@@ -300,4 +304,35 @@ test("ZIP lido: o cabeçalho do ZIP vem vazio e o texto está nos arquivos de de
   const parcial = coberturaPorDocumento({ textoPorDocumento: separarPorDocumento(textoFonte),
     documentos: { documentosLidos: ["211311_editais.zip (#1)"], documentosNaoLidos: ["211311_editais.zip (#1): anexo.zip/planilha.xlsx não lido"] } });
   assert.equal(parcial.documentos.find((d) => d.documento === "211311_editais.zip (#1)").estado, "parcial");
+});
+
+// Auditoria Plena 27/12/2026 com editais reais (CIM Norte/ES 032/2026 e outros).
+const fonteAuditoria = (corpo) => `--- Edital.pdf (#1) ---\n[Página 6]\n${corpo}`;
+test("ME/EPP exclusiva por item e cota reservada viram exigência incomum e gatilho forte", () => {
+  const texto = fonteAuditoria("1. DO OBJETO\n1.1. Aquisição de gêneros alimentícios.\n2. Para os itens 2, 5, 13 e 19 a participação é exclusiva a microempresas, empresas de pequeno porte e equiparadas.\n3. Para os itens 1, 3 e 4 a participação é ampla.");
+  const marcadas = marcarIncomuns(juntarExigencias({ textoFonte: texto }).exigencias);
+  const item = achar(marcadas, /itens 2, 5, 13 e 19/);
+  assert.ok(item, "a exclusividade por item sumiu");
+  assert.equal(item.categoria, "proposta");
+  assert.match(item.motivoIncomum, /exclusiva de ME\/EPP ou cota reservada/);
+  // Texto padrão "não for exclusiva" não é incomum.
+  assert.equal(marcarIncomuns([{ texto: "Nos itens em que a participação não for exclusiva para microempresas, itens 1 e 2, a disputa é ampla." }])[0].incomum, false);
+  const { alertas } = coberturaPorDocumento({ documentos: { documentosLidos: ["Edital.pdf (#1)"], documentosNaoLidos: [] }, exigencias: [],
+    textoPorDocumento: separarPorDocumento(fonteAuditoria("Fica reservada cota de até 25% do quantitativo dos itens 4 e 7 para ME/EPP.")) });
+  assert.match(alertas[0].gatilho, /cota/i);
+});
+
+test("negação, sanção e disputa não viram exigência; vistoria fora da habilitação vira", () => {
+  const texto = fonteAuditoria([
+    "8. DA AMOSTRA", "8.1. Não será exigida a apresentação de amostras, considerando a análise das especificações.",
+    "9. DA DISPUTA E DOS LANCES", "9.1. Os licitantes deverão apresentar lances públicos e sucessivos, sendo exigido intervalo mínimo.",
+    "15. DAS SANÇÕES ADMINISTRATIVAS", "15.1. Comete infração o licitante que deixar de apresentar amostra ou a documentação exigida.",
+    "16. DAS CONDIÇÕES GERAIS", "16.1. O licitante deverá realizar vistoria técnica obrigatória no local até 2 dias antes da sessão.",
+  ].join("\n"));
+  const exigencias = juntarExigencias({ textoFonte: texto }).exigencias;
+  assert.equal(achar(exigencias, /Não será exigida/), undefined, "negação virou exigência");
+  assert.equal(achar(exigencias, /lances públicos/), undefined, "regra de disputa virou exigência");
+  assert.equal(achar(exigencias, /deixar de apresentar amostra/), undefined, "sanção virou exigência");
+  assert.equal(achar(exigencias, /vistoria técnica obrigatória/)?.categoria, "visita");
+  assert.doesNotMatch(marcarIncomuns([{ texto: "Não será exigida a apresentação de amostras." }])[0].motivoIncomum || "", /exige amostra/);
 });
