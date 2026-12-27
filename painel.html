@@ -6714,13 +6714,17 @@
   // Falha não fica guardada: a próxima tentativa pede de novo.
   const PNCP_JSON_VALIDADE_MS = 10 * 60 * 1000;
   const jsonPncpGuardado = new Map();
+  const erroPncpPorUrl = new Map();
   function jsonPncpCompartilhado(url) {
     const guardado = jsonPncpGuardado.get(url);
     if (guardado && (!guardado.em || Date.now() - guardado.em < PNCP_JSON_VALIDADE_MS)) return guardado.promessa;
     const entrada = { em: 0, promessa: null };
     entrada.promessa = naFilaPncp(async () => {
       const resp = await fetchComSessao(url);
-      return resp.ok ? resp.json() : null;
+      if (resp.ok) return resp.json();
+      // Guarda o motivo (ex.: 429 "limite por minuto") para a tela explicar em vez de "tente de novo".
+      if (resp.status === 429) erroPncpPorUrl.set(url, ((await resp.json().catch(() => null)) || {}).erro || "");
+      return null;
     }).catch(() => null).then((dados) => {
       if (dados) entrada.em = Date.now(); else if (jsonPncpGuardado.get(url) === entrada) jsonPncpGuardado.delete(url);
       return dados;
@@ -7327,57 +7331,94 @@
   }
 
   // "Ver itens" abrindo na hora (dono, 27/12: o ConLicitação abre instantâneo, aqui levava 1-2 s). A lista vem da
-  // memória (jsonPncpCompartilhado: 10 min, fila de 6 pedidos) ou do localStorage itens-pncp-v2 (6 h, o mesmo do resumo
-  // da IA), e é pré-carregada quando o card aparece na tela ou o mouse/dedo chega no botão.
+  // memória desta página ou do localStorage itens-pncp-v2 (6 h, o mesmo do resumo da IA), e é pré-carregada quando o
+  // card aparece na tela ou o mouse/dedo chega no botão.
   const ITENS_PNCP_VALIDADE_MS = 6 * 60 * 60 * 1000;
-  // shortcut: teto fixo de pré-cargas por página aberta (o proxy aceita 300/min por conta e 3000/dia por IP); se um
-  // escritório com várias contas no mesmo IP bater o teto diário, trocar por pré-carga só no hover.
+  const ITENS_VAZIOS_VALIDADE_MS = 30 * 60 * 1000; // edital sem itens: não pergunta de novo a cada render
+  // Pré-carga não grava lista grande no localStorage: encher a cota derruba a sessão do Supabase, que mora lá também.
+  const ITENS_PRE_CARGA_MAX_LOCAL = 150;
+  // shortcut: tetos fixos por página aberta (o proxy aceita 300/min por conta e 3000/dia por IP); se um escritório com
+  // várias contas no mesmo IP bater o teto diário, desligar a pré-carga da tela e deixar só a do hover.
   const PRE_CARGA_ITENS_MAX = 40;
+  const PRE_CARGA_TELA_MAX = 12;
   const itensPreCarregados = new Set();
+  let preCargasTela = 0;
+  const itensMemoria = new Map(); // id -> { em, itens }
+  const observadoresItens = new Map(); // alvo da lista -> IntersectionObserver
   function itensPncpGuardados(edital) {
+    const id = idOportunidade(edital);
+    const mem = itensMemoria.get(id);
+    if (mem && Date.now() - mem.em < (mem.itens.length ? ITENS_PNCP_VALIDADE_MS : ITENS_VAZIOS_VALIDADE_MS)) return mem.itens;
     try {
-      const salvo = JSON.parse(localStorage.getItem(`itens-pncp-v2:${idOportunidade(edital)}`) || "null");
+      const salvo = JSON.parse(localStorage.getItem(`itens-pncp-v2:${id}`) || "null");
       if (salvo && Array.isArray(salvo.itens) && salvo.itens.length && Date.now() - Number(salvo.em || 0) < ITENS_PNCP_VALIDADE_MS) return salvo.itens;
     } catch (e) { /* cache local é apenas otimização */ }
     return null;
   }
-  // Lista de itens do edital, ou null se o PNCP/proxy falhou (falha não fica guardada: o próximo clique tenta de novo).
-  async function buscarItensPncp(edital) {
+  // Apaga as listas vencidas ou corrompidas antes de gravar outra.
+  function limparItensPncpVencidos() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const chave = localStorage.key(i);
+        if (!chave || !chave.startsWith("itens-pncp-v2:")) continue;
+        let em = 0;
+        try { em = Number(JSON.parse(localStorage.getItem(chave)).em) || 0; } catch (e) { em = 0; }
+        if (Date.now() - em >= ITENS_PNCP_VALIDADE_MS) localStorage.removeItem(chave);
+      }
+    } catch (e) { /* cache local é apenas otimização */ }
+  }
+  // { itens } ou { itens: null, erro } se o PNCP/proxy falhou (falha não fica guardada: o próximo clique tenta de novo).
+  async function buscarItensPncp(edital, preCarga = false) {
     const guardados = itensPncpGuardados(edital);
-    if (guardados) return guardados;
+    if (guardados) return { itens: guardados };
     const partes = partesNumeroControleCliente(controlePncpDe(edital));
-    if (!partes) return null;
+    if (!partes) return { itens: null };
     const url = `/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`;
     const dados = await jsonPncpCompartilhado(url);
     if (!dados || !Array.isArray(dados.itens) || dados.erro) {
       jsonPncpGuardado.delete(url);
-      return null;
+      const erro429 = erroPncpPorUrl.get(url);
+      erroPncpPorUrl.delete(url);
+      return { itens: null, erro: (dados && dados.erro) || erro429 || "" };
     }
-    if (dados.itens.length) {
+    const itens = dados.itens;
+    itensMemoria.set(idOportunidade(edital), { em: Date.now(), itens });
+    if (itens.length && !(preCarga && itens.length > ITENS_PRE_CARGA_MAX_LOCAL)) {
+      limparItensPncpVencidos();
       try {
-        localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens: dados.itens }));
-      } catch (e) { /* cache local é apenas otimização */ }
+        localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens }));
+      } catch (e) { /* QuotaExceeded: fica só na memória */ }
     }
-    return dados.itens;
+    return { itens };
   }
-  function preCarregarItensPncp(edital) {
+  // origem "tela" (card apareceu) tem teto próprio; hover/foco/toque só o total.
+  function preCarregarItensPncp(edital, origem = "botao") {
     if (!edital || !controlePncpDe(edital)) return;
+    // Fila ocupada: a pré-carga não pode atrasar o clique nem a busca principal; o próximo hover tenta de novo.
+    if (filaPncp.espera.length || filaPncp.ativos >= 2) return;
     const id = idOportunidade(edital);
     if (itensPreCarregados.has(id) || itensPreCarregados.size >= PRE_CARGA_ITENS_MAX) return;
+    if (origem === "tela" && preCargasTela >= PRE_CARGA_TELA_MAX) return;
     itensPreCarregados.add(id);
-    if (!itensPncpGuardados(edital)) void buscarItensPncp(edital);
+    if (itensPncpGuardados(edital)) return;
+    if (origem === "tela") preCargasTela += 1;
+    void buscarItensPncp(edital, true);
   }
   // Só os cards que estão de fato na tela (sem margem): nada de varrer a lista inteira.
   function habilitarPreCargaItens(lista, resultados) {
+    const alvo = lista.parentElement || lista;
+    observadoresItens.get(alvo)?.disconnect();
+    observadoresItens.delete(alvo);
     const cards = Array.from(lista.querySelectorAll(".boletim-card")).filter((card) => card.querySelector(".btn-ver-itens"));
     if (!cards.length || !("IntersectionObserver" in window)) return;
     const observador = new IntersectionObserver((entradas, obs) => {
       entradas.forEach((entrada) => {
         if (!entrada.isIntersecting) return;
         obs.unobserve(entrada.target);
-        preCarregarItensPncp(resultados[Number(entrada.target.dataset.idx)]);
+        preCarregarItensPncp(resultados[Number(entrada.target.dataset.idx)], "tela");
       });
     });
+    observadoresItens.set(alvo, observador);
     cards.forEach((card) => observador.observe(card));
   }
 
@@ -7409,14 +7450,15 @@
     botao.innerHTML = '<svg class="icone-ph"><use href="#ph-clipboard-text"></use></svg> Ocultar Itens';
     const guardados = itensPncpGuardados(edital);
     if (!guardados) painel.innerHTML = `<p class="itens-vazio" aria-live="polite">Carregando os itens…</p>`;
-    const itens = guardados || await buscarItensPncp(edital);
+    const { itens, erro } = guardados ? { itens: guardados } : await buscarItensPncp(edital);
     if (itens) {
       painel.innerHTML = montarHtmlItens(itens);
       window.LicitaItemMercado?.ligarItens(painel, itens);
       sincronizarItensPncpNoResumo(edital, itens);
       painel.dataset.carregado = "1";
     } else {
-      painel.innerHTML = `<p class="itens-vazio">Não foi possível mostrar os itens agora. Tente de novo em alguns segundos.</p>`;
+      // 429 do proxy (teto da conta/IP) traz o motivo em dados.erro: mostra ele em vez da mensagem genérica.
+      painel.innerHTML = `<p class="itens-vazio">${escapeHtml(erro || "Não foi possível mostrar os itens agora. Tente de novo em alguns segundos.")}</p>`;
     }
   }
 
