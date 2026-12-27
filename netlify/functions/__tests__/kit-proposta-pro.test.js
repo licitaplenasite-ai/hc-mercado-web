@@ -73,7 +73,7 @@ test('PDF: quebra de linha respeita a largura e caractere fora da fonte padrão 
  const linhas=PDF.quebrar('Proposta de preços para a Assembleia Legislativa',fonte,10,100);
  assert.ok(linhas.every(l=>l.length*5<=100));assert.equal(linhas.join(' '),'Proposta de preços para a Assembleia Legislativa');
  assert.deepEqual(PDF.quebrar('x'.repeat(45),fonte,10,100),['x'.repeat(20),'x'.repeat(20),'x'.repeat(5)]);
- assert.equal(PDF.seguro('Até ≤ 35 – “ok” 😀'),'Até ? 35 – “ok” ?');
+ assert.equal(PDF.seguro('Até ≤ 35 – “ok” 😀'),'Até <= 35 – “ok” ?');
  // Regressão: a quebra de linha do texto não pode virar "?" (destinatário e assinatura em várias linhas).
  assert.deepEqual(PDF.quebrar('À ÓRGÃO\nPregão nº 1',fonte,10,500),['À ÓRGÃO','Pregão nº 1']);
  assert.match(PDF.PDF_LIB.integrity,/^sha512-/);

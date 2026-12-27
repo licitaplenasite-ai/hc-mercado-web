@@ -95,3 +95,20 @@ test("rotuloFonte: selo curto da fonte fora do PNCP pelo fonteId ou pela chave",
   assert.equal(rotuloFonte({ numeroControlePNCP: "04312401000110-1-000123/2026" }), null);
   assert.equal(rotuloFonte(null), null);
 });
+
+test("linkDisputa: guarda para id de compra do Compras.gov fora dos 17 dígitos", () => {
+  const base = "https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=";
+  for (const id of ["16000803", "25702905", "", "1930280590008202x"]) assert.equal(linkDisputa(base + id), null, id);
+  assert.equal(linkDisputa(base + "19302805900082025"), base + "19302805900082025");
+  // Edital do Compras.gov com id inválido cai na pesquisa montada dos dados (UASG + modalidade + número + ano).
+  const html = htmlPortal({ usuarioNome: "Compras.gov.br", linkSistemaOrigem: base + "16000803", codigoUnidade: "160008", modalidadeNome: "Pregão - Eletrônico", numeroCompra: "90003/2026", anoCompra: 2026 });
+  assert.match(html, /landing\?destino=acompanhamento-compra&amp;compra=16000805900032026/);
+  assert.doesNotMatch(html, /compra=16000803"/);
+});
+
+test("htmlPortal: link do PNCP vira 'Ver edital no PNCP', nunca 'Acessar local da disputa'", () => {
+  const html = htmlPortal({ fonte: "Diário", vinculoRegra: 2, numeroControlePncpVinculado: "00509968000148-1-001765/2026" });
+  assert.match(html, />Ver edital no PNCP</);
+  assert.doesNotMatch(html, /Acessar local da disputa/);
+  assert.match(htmlPortal({ usuarioNome: "Licitanet", linkSistemaOrigem: "https://licitanet.com.br/processo/1" }), />Acessar local da disputa</);
+});

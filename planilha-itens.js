@@ -101,17 +101,24 @@
 
   // ---------- conferência ----------
   // Número pt-BR → texto canônico do servidor ("2,500" → "2.5"); zeros além das casas permitidas são aceitos.
+  // Padrão BR: ponto seguido de exatamente 3 dígitos é milhar ("1.500" = mil e quinhentos; "1.500,50" também);
+  // sem vírgula, o milhar vira aviso na prévia para a pessoa conferir. "1.5" e "1.10" seguem decimais.
   function numero(texto, coluna) {
     const casas = CASAS[coluna];
+    let aviso = null;
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(texto)) {
+      if (!texto.includes(',')) aviso = `${ROTULO[coluna]} "${texto}" foi lido como ${texto.replace(/\./g, '')} (ponto como separador de milhar). Se queria decimal, use vírgula: ${texto.replace('.', ',')}.`;
+      texto = texto.replace(/\./g, '');
+    }
     if (!/^\d+([.,]\d{1,4})?$/.test(texto)) {
-      if (/^\d{1,3}([.,]\d{3})+([.,]\d+)?$/.test(texto)) return { erro: `${ROTULO[coluna]} "${texto}": não use separador de milhar. Escreva só os dígitos e a vírgula dos decimais. Ex.: 1234,56` };
+      if (/^\d{1,3}([.,]\d{3})+([.,]\d+)?$/.test(texto)) return { erro: `${ROTULO[coluna]} "${texto}": separador de milhar fora do padrão. Use ponto para milhar e vírgula para decimais. Ex.: 1.234,56` };
       return { erro: `${ROTULO[coluna]} "${texto}": use só números, com vírgula para decimais. Ex.: 2,5` };
     }
     let [int, frac = ''] = texto.split(/[.,]/);
     if (/[1-9]/.test(frac.slice(casas))) return { erro: `${ROTULO[coluna]} "${texto}": no máximo ${casas} casas decimais.` };
     frac = frac.slice(0, casas).replace(/0+$/, '');
     int = int.replace(/^0+(?=\d)/, '');
-    return { valor: frac ? `${int}.${frac}` : int };
+    return { valor: frac ? `${int}.${frac}` : int, aviso };
   }
   const escalado = (t, casas) => { const [i, f = ''] = String(t).split('.'); return BigInt(i + f.padEnd(casas, '0')); };
   const igualNumero = (a, b, casas) => a !== null && a !== undefined && a !== '' && escalado(a, casas) === escalado(b, casas);
@@ -120,12 +127,12 @@
   }
 
   function conferirLinha({ linha, valores }, atual) {
-    const msgs = []; const mudancas = {};
+    const msgs = []; const mudancas = {}; const avisos = [];
     for (const col of COLUNAS.slice(1)) {
       const v = valores[col];
       if (v === '') continue;
       let novo = v;
-      if (CASAS[col]) { const n = numero(v, col); if (n.erro) { msgs.push(n.erro); continue; } novo = n.valor; }
+      if (CASAS[col]) { const n = numero(v, col); if (n.erro) { msgs.push(n.erro); continue; } novo = n.valor; if (n.aviso) avisos.push(n.aviso); }
       const chave = CHAVE[col], antigo = atual ? atual[chave] : null;
       const igual = CASAS[col] ? igualNumero(antigo, novo, CASAS[col]) : (antigo ?? '') === novo;
       if (!igual) mudancas[chave] = novo;
@@ -140,7 +147,7 @@
     }
     const final = { ...(atual || {}), identificador: valores.item, ...mudancas };
     if (!msgs.length && Object.keys(mudancas).length) {
-      const v = itensUi.validarItemCampos({ identificador: final.identificador, descricao: final.descricao, marca: final.marca || '', modelo: final.modelo || '', quantidade: final.quantidade, valorUnitario: final.valorUnitario });
+      const v = itensUi.validarItemCampos({ identificador: final.identificador, descricao: final.descricao, marca: final.marca || '', modelo: final.modelo || '', quantidade: virgula(final.quantidade), valorUnitario: virgula(final.valorUnitario) });
       msgs.push(...Object.values(v.erros));
       if ('unidade' in mudancas) { const e = textoLivre(final.unidade, 100, 'a unidade'); if (e) msgs.push(e); }
       if ('fabricante' in mudancas) { const e = textoLivre(final.fabricante, 500, 'o fabricante'); if (e) msgs.push(e); }
@@ -152,7 +159,7 @@
     }
     const item = valores.item;
     const estado = msgs.length ? 'erro' : !atual ? 'novo' : Object.keys(mudancas).length ? 'alterado' : 'sem_mudanca';
-    return { linha, item, estado, mensagens: msgs.map((m) => `Linha ${linha} (item ${item}): ${m}`), mudancas, dados: estado === 'erro' ? null : final };
+    return { linha, item, estado, mensagens: msgs.map((m) => `Linha ${linha} (item ${item}): ${m}`), avisos: avisos.map((m) => `Linha ${linha} (item ${item}): ${m}`), mudancas, dados: estado === 'erro' ? null : final };
   }
 
   // Prévia linha a linha. ok só se nenhuma linha tiver erro (a importação é tudo ou nada).

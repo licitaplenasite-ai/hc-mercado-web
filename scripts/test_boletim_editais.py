@@ -298,7 +298,7 @@ def test_email_e_so_aviso_sem_lista_de_editais():
     assert "pncp" not in (html + texto).lower()
     # logo em PNG por URL absoluta, rodape com motivo, nao responder e CNPJ da HCM
     assert 'src="https://licitaplena.com.br/logo.png"' in html and 'alt="LicitaPlena"' in html
-    assert "cadastrou o filtro" in html and "Ajustar meus filtros" in html and "não responda" in html
+    assert "cadastrou o filtro" in html and "Ajustar meus filtros" in html and "responda este e-mail pedindo o cancelamento" in html and "Parar ou gerenciar" not in html
     assert "28.786.260/0001-53" in html and "cadastrou o filtro" in texto
     assert "@" not in "".join(h for h in hrefs if not h.startswith("mailto:"))
 

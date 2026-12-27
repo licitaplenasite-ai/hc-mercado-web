@@ -88,3 +88,14 @@ test('simulador de lance: margem arredonda como o lucro (caso do e2e: custo 30, 
   assert.equal(r.lucroTotal, 'R$ 13,10');
   assert.equal(r.margem, '1,45%');
 });
+
+test('quantidade com ponto de milhar ("1.500", "12.000") é lida como milhar, igual ao valor', () => {
+  const base = { identificador: '1', descricao: 'Papel A4', marca: '', modelo: '' };
+  const a = I.validarItemCampos({ ...base, quantidade: '1.500', valorUnitario: '1.500' });
+  assert.equal(a.ok, true);
+  assert.equal(a.dados.quantidade, '1500');
+  assert.equal(a.dados.valorUnitario, '1500');
+  assert.equal(I.validarItemCampos({ ...base, quantidade: '12.000', valorUnitario: '2,50' }).dados.quantidade, '12000');
+  assert.equal(I.validarItemCampos({ ...base, quantidade: '2,5', valorUnitario: '2,50' }).dados.quantidade, '2.5');
+  assert.equal(I.validarItemCampos({ ...base, quantidade: '1.5', valorUnitario: '2,50' }).dados.quantidade, '1.5');
+});
