@@ -303,14 +303,14 @@
   .empresa-acompanhamento label { max-width: min(100%, 420px); }
   .empresa-acompanhamento select { max-width: 100%; }
   .campo .dica-multiplos, .empresa-acompanhamento .empresa-ajuda { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
-  .campo input, .campo select, .seletor-ufs-controle, .select-status-licitacao, .anotacao-licitacao,
+  .campo input, .campo select, .seletor-ufs-controle, .select-status-licitacao, .seletor-empresa-cartao, .anotacao-licitacao,
   .kanban-card-mover, .kanban-card-anotacao, .empresa-acompanhamento select, .dash-filtro-campo input,
   .modal-ia-consideracoes, .contatos-resumo input {
     min-height: 40px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control);
     background: var(--surface-default); color: var(--text-primary); font: var(--text-body); box-shadow: none;
   }
   .seletor-ufs-controle { padding-right: 40px; }
-  .campo input:focus, .campo select:focus, .anotacao-licitacao:focus, .select-status-licitacao:focus,
+  .campo input:focus, .campo select:focus, .anotacao-licitacao:focus, .select-status-licitacao:focus, .seletor-empresa-cartao:focus,
   .kanban-card-mover:focus, .kanban-card-anotacao:focus, .empresa-acompanhamento select:focus, .modal-ia-consideracoes:focus {
     outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--border-strong); box-shadow: none;
   }
