@@ -250,6 +250,26 @@ function citacoesDocumentais(texto, fontes, numeroControlePNCP) {
     .map((c) => ({ ...c, url: urlDocumentoPncp(numeroControlePNCP, c.documento) }));
 }
 
+// Saída sem IA da comparação com o TR. A IA não consegue copiar literal de tabela (o extrator quebra as colunas)
+// e a conferência recusava toda citação: Tabatinga 026/2026, 27/12/2026, virava erro. Aqui o trecho é o texto da
+// própria fonte, na página onde o nome de cada item da linha "Itens:" aparece (no máximo 1 trecho por item).
+function trechosDosItens(pergunta, fontes, numeroControlePNCP) {
+  const nomes = String(pergunta.match(NOMES_DE_ITENS)?.[1] || '').split(';').map((n) => semAcento(n).trim().split(/\s+/)[0]).filter((n) => n && n.length >= 3);
+  const saida = [];
+  for (const nome of [...new Set(nomes)].slice(0, 5)) {
+    const re = new RegExp(`(?<!\\p{L})${escaparRegex(nome)}(?!\\p{L})`, 'u');
+    for (const f of fontes) {
+      // semAcento preserva o comprimento (letra acentuada composta vira letra + marca, e a marca sai).
+      const i = semAcento(f.texto).search(re);
+      if (i < 0) continue;
+      const trecho = f.texto.slice(Math.max(0, i - 120), i + 900).trim();
+      saida.push({ trecho: `${i > 120 ? '[…] ' : ''}${trecho}${i + 900 < f.texto.length ? ' […]' : ''}`, documento: f.documento, pagina: f.pagina || '', clausula: f.numero || '', url: urlDocumentoPncp(numeroControlePNCP, f.documento) });
+      break;
+    }
+  }
+  return saida;
+}
+
 function avisosDeCobertura(leituraParcial, selecaoParcial, naoLidos = [], informativos = []) {
   const avisos = [];
   if (leituraParcial) avisos.push('Atenção: a leitura dos documentos é parcial. Confira também o material não lido.');
@@ -266,4 +286,4 @@ function avisarCobertura(resposta, leituraParcial, selecaoParcial) {
   return [...avisosDeCobertura(leituraParcial, selecaoParcial), resposta].join('\n\n');
 }
 
-module.exports = { prepararFontesPergunta, responderPagamento, citacoesPagamento, formatarRespostaDocumental, citacoesDocumentais, urlDocumentoPncp, avisosDeCobertura, avisarCobertura };
+module.exports = { trechosDosItens, prepararFontesPergunta, responderPagamento, citacoesPagamento, formatarRespostaDocumental, citacoesDocumentais, urlDocumentoPncp, avisosDeCobertura, avisarCobertura };

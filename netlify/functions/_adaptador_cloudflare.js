@@ -54,7 +54,9 @@ function bytesDeBase64(texto) {
 
 function resultadoParaResponse(resultado, opcoes = {}) {
   const r = resultado || {};
-  const status = Number.isInteger(r.statusCode) ? r.statusCode : 200;
+  // A Cloudflare troca o corpo de todo 502/504 vindo do Worker pela página HTML "Host Error" (medido 27/12 em
+  // /api/pncp-baixar e /api/ia-edital): a mensagem JSON do handler nunca chegava à tela. 503 passa intacto.
+  const status = Number.isInteger(r.statusCode) ? (r.statusCode === 502 || r.statusCode === 504 ? 503 : r.statusCode) : 200;
   const headers = new Headers();
   for (const [nome, valor] of Object.entries(r.headers || {})) {
     if (valor !== undefined && valor !== null) headers.set(nome, String(valor));

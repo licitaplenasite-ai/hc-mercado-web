@@ -89,3 +89,19 @@ test('avisos de cobertura nomeiam o anexo não lido (até 5)', () => {
   assert.equal(avisosDeCobertura(false, false).length, 0);
   assert.match(avisosDeCobertura(false, false, [], ['anexos.zip (#1): só de apoio: planilha.xlsx']).join(' '), /Também havia \(planilha\/desenho, não lido\): anexos\.zip \(#1\): só de apoio: planilha\.xlsx\./);
 });
+
+test("trechosDosItens: sem citação da IA, mostra a página do TR onde cada item aparece (Tabatinga 27/12)", () => {
+  const { trechosDosItens } = require('../_pergunta_documental');
+  const fontes = [
+    { id: 'F1', documento: 'anexo.zip/edital.pdf', pagina: '3', texto: 'Cláusula geral sem itens. Chave de acesso do sistema.' },
+    { id: 'F2', documento: 'anexo.zip/tr.pdf', pagina: '8', texto: 'Produto Nacional. CEBOLA BRANCA In natura, fresca 290 Kg. CHÁ nos sabores camomila 90 Cx.' },
+  ];
+  const r = trechosDosItens('Itens: CEBOLA BRANCA; CHÁ nos; PEPINO\nCompare…', fontes, '04011805000191-1-000067/2026');
+  assert.equal(r.length, 2);
+  assert.match(r[0].trecho, /CEBOLA BRANCA In natura/);
+  assert.deepEqual([r[0].documento, r[0].pagina], ['anexo.zip/tr.pdf', '8']);
+  // "cha" é palavra inteira: não casa com "Chave" da F1.
+  assert.match(r[1].trecho, /CHÁ nos sabores/);
+  assert.equal(r[1].pagina, '8');
+  assert.deepEqual(trechosDosItens('Qual o prazo de entrega?', fontes, null), []);
+});
