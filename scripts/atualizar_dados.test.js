@@ -322,7 +322,7 @@ test("persistência poda pela data de encerramento e preserva encerramento desco
 test("contratos parciais preservam cursor e contratos anteriores", async () => {
   const ambiente = vm.createContext({
     lerJsonExistente: async () => ({ registros: [{ numeroControlePNCP: "antigo" }], dataFinal: "20261001" }),
-    DIAS_HISTORICO_INICIAL: 30, FOLGA_DIAS: 2, RETENCAO_DIAS: 730, TAMANHO_PAGINA: 100, CONCORRENCIA_PAGINAS: 1,
+    DIAS_HISTORICO_INICIAL: 30, FOLGA_DIAS: 2, JANELA_MAX_DIAS_CONTRATOS: 4, RETENCAO_DIAS: 730, TAMANHO_PAGINA: 100, CONCORRENCIA_PAGINAS: 1,
     fmtData: (d) => d.toISOString().slice(0, 10).replace(/-/g, ""),
     buscarPaginasEmLote: async () => ({ parcial: true, paginasVarridas: 1, totalPaginas: 2 }),
     UFS: ["AM"], coletarContratosComplementarPorUf: async () => ({ registros: [], ufsComFalha: [] }), chaveRegistro: (r) => r.numeroControlePNCP,
@@ -332,6 +332,72 @@ test("contratos parciais preservam cursor e contratos anteriores", async () => {
   const resultado = await ambiente.coletarContratos("ignorado");
   assert.equal(resultado.dataFinal, "20261001");
   assert.equal(resultado.registros[0].numeroControlePNCP, "antigo");
+});
+
+// Regressão 30/11-26/12: a janela de 18 dias (213 páginas) nunca fechava numa rodada e recomeçava sempre.
+class DataContratosFixa extends Date {
+  constructor(valor) { super(arguments.length ? valor : "2026-12-27T12:00:00Z"); }
+  static now() { return Date.parse("2026-12-27T12:00:00Z"); }
+}
+function ambienteBlocos(existentes, buscar, tempo = () => 600000) {
+  const ambiente = vm.createContext({
+    Date: DataContratosFixa, lerJsonExistente: async () => existentes,
+    DIAS_HISTORICO_INICIAL: 30, FOLGA_DIAS: 2, JANELA_MAX_DIAS_CONTRATOS: 4, RETENCAO_DIAS: 730, TAMANHO_PAGINA: 500, CONCORRENCIA_PAGINAS: 1,
+    fmtData: (d) => d.toISOString().slice(0, 10).replace(/-/g, ""), tempoRestanteMs: tempo, buscarPaginasEmLote: buscar,
+    UFS: ["AM"], coletarContratosComplementarPorUf: async () => ({ registros: [], ufsComFalha: [] }), chaveRegistro: (r) => r.numeroControlePNCP,
+    console: { log() {} },
+  });
+  vm.runInContext(codigo.slice(codigo.indexOf("async function coletarContratos("), codigo.indexOf("// ---------- Oportunidades")), ambiente);
+  return ambiente;
+}
+const janelaDaUrl = (montarUrl) => { const u = new URL(montarUrl(1)); return `${u.searchParams.get("dataInicial")}-${u.searchParams.get("dataFinal")}`; };
+
+test("contratos: janela pendente grande recomeça em blocos de 4 dias e avança até hoje na mesma rodada", async () => {
+  const janelas = [];
+  const ambiente = ambienteBlocos({ registros: [], dataFinal: "20261130",
+    consultaPendente: { dataInicial: "20261128", dataFinal: "20261215", paginacao: { proximaPagina: 149 } } },
+  async (montarUrl, _p, _t, _c, _aoReceber, anterior) => {
+    janelas.push(janelaDaUrl(montarUrl));
+    assert.equal(anterior, undefined, "cursor da janela antiga não é reaproveitado");
+    return { paginasVarridas: 50, totalPaginas: 50, parcial: false, progresso: null };
+  });
+  const resultado = await ambiente.coletarContratos("ignorado");
+  assert.deepEqual(janelas, ["20261128-20261202", "20261202-20261206", "20261206-20261210", "20261210-20261214",
+    "20261214-20261218", "20261218-20261222", "20261222-20261226", "20261226-20261227"]);
+  assert.equal(resultado.dataFinal, "20261227");
+  assert.equal(resultado.consultaPendente, null);
+  assert.equal(resultado.paginasVarridas, 400);
+});
+
+test("contratos: bloco parcial guarda cursor do bloco e a última janela concluída", async () => {
+  let chamada = 0;
+  const ambiente = ambienteBlocos({ registros: [], dataFinal: "20261210" }, async () => (++chamada === 1
+    ? { paginasVarridas: 50, totalPaginas: 50, parcial: false, progresso: null }
+    : { paginasVarridas: 10, totalPaginas: 50, parcial: true, progresso: { proximaPagina: 11 } }));
+  const resultado = await ambiente.coletarContratos("ignorado");
+  assert.equal(resultado.dataFinal, "20261212");
+  assert.equal(resultado.consultaPendente.dataInicial, "20261212");
+  assert.equal(resultado.consultaPendente.dataFinal, "20261216");
+  assert.equal(resultado.consultaPendente.paginacao.proximaPagina, 11);
+  // Próxima rodada retoma o mesmo bloco com o cursor.
+  let retomado;
+  await ambienteBlocos({ registros: [], dataFinal: "20261212", consultaPendente: resultado.consultaPendente }, async (montarUrl, _p, _t, _c, _a, anterior) => {
+    retomado ??= { janela: janelaDaUrl(montarUrl), anterior };
+    return { paginasVarridas: 1, totalPaginas: 1, parcial: true, progresso: anterior };
+  }).coletarContratos("ignorado");
+  assert.equal(retomado.janela, "20261212-20261216");
+  assert.equal(retomado.anterior.proximaPagina, 11);
+});
+
+test("contratos: sem tempo depois de um bloco, para e começa o seguinte na próxima rodada", async () => {
+  let chamadas = 0;
+  const resultado = await ambienteBlocos({ registros: [], dataFinal: "20261210" }, async () => {
+    chamadas++;
+    return { paginasVarridas: 50, totalPaginas: 50, parcial: false, progresso: null };
+  }, () => 30000).coletarContratos("ignorado");
+  assert.equal(chamadas, 1);
+  assert.equal(resultado.dataFinal, "20261212");
+  assert.equal(resultado.consultaPendente, null);
 });
 
 // Regressão 18-23/11: o throw por cobertura atrasada derrubava o job em toda rodada e o gerar-dossies
@@ -1014,7 +1080,7 @@ test("contratos: upsert envia só o que veio da fonte nesta execução, com atua
   const contrato = (id) => ({ numeroControlePNCP: id, objeto: id, dataAssinatura: "2026-11-10" });
   const enviados = [];
   const ambiente = vm.createContext({
-    UFS: ["AM"], RETENCAO_DIAS: 730, FOLGA_DIAS: 2, DIAS_HISTORICO_INICIAL: 30, TAMANHO_PAGINA: 100, CONCORRENCIA_PAGINAS: 1,
+    UFS: ["AM"], RETENCAO_DIAS: 730, FOLGA_DIAS: 2, JANELA_MAX_DIAS_CONTRATOS: 4, DIAS_HISTORICO_INICIAL: 30, TAMANHO_PAGINA: 100, CONCORRENCIA_PAGINAS: 1,
     console: { log() {} }, fmtData: () => "20261118", segmentosQueBatem: () => [], nomeFornecedorPublico: (_ni, nome) => nome || "",
     chaveRegistro: (r) => r.numeroControlePNCP,
     lerJsonExistente: async () => ({ dataFinal: "20261117", registros: [contrato("hidratado"), contrato("recoletado")] }),
