@@ -217,7 +217,10 @@ const UFS = { AC: "acre", AL: "alagoas", AP: "amapa", AM: "amazonas", BA: "bahia
 const ehMinuta = (o) => o.minuta || /minuta|contrato/i.test(o.documento || "");
 // "Não será exigida amostra" não é "exige amostra".
 // Só o termo logo depois da negação: em "não será exigida visita, sendo obrigatória amostra" a amostra continua.
-const negado = (t, termo) => new RegExp(`\\bnao (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*\\s+(?:(?:a|o|as|os|de|da|do|das|dos|apresentacao|realizacao|entrega)\\s+){0,3}${termo}|${termo}[^.;,]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)`).test(t);
+// "nem será obrigatória a visita" continua a negação; "para ME", "das ME e EPP", "do item 3" restringem (não é total).
+const RESTRICAO = "(?![a-z]*\\s+(?:para|das|dos|de|aos|as)\\s+(?:as\\s+|os\\s+|a\\s+|o\\s+)?(?:me\\b|epp\\b|microempresa|empresas? de pequeno|pequeno porte|ite(?:m|ns)\\b|lotes?\\b))";
+const negado = (t, termo) => new RegExp(`\\b(?:nao|nem) (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*\\s+(?:(?:a|o|as|os|de|da|do|das|dos|apresentacao|realizacao|entrega)\\s+){0,3}${termo}${RESTRICAO}|${termo}[^.;,]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)[a-z]*${RESTRICAO}`).test(t);
+const DISPENSA_ME = /(?:nao sera exigid|dispensad)[a-z]*\s+(?:[a-z]+\s+){0,3}?(?:para|das|dos|aos|as)\s+(?:as\s+|os\s+)?(?:me\b|epp\b|microempresa|empresas? de pequeno|pequeno porte)/;
 
 function ufsCitadas(original, t) {
   const porNome = Object.entries(UFS).filter(([uf, nome]) => new RegExp(`(?:estado|governo) d[eoa] ${nome}\\b${uf === "MT" ? "(?! do sul)" : ""}`).test(t)).map(([uf]) => uf);
@@ -231,7 +234,7 @@ function motivosIncomuns(e, ufSede) {
   // "Fora da lista" só conta quando a cláusula pede algo à empresa; regra de sessão, lance ou faculdade ("poderá") não é exigência incomum.
   if (!PADRAO_14133.some((re) => re.test(t)) && PEDIDO.test(t) && !FACULDADE.test(t)) motivos.push("fora da lista padrão da Lei 14.133");
   if (ME_EPP_EXCLUSIVA.test(t)) motivos.push("participação exclusiva de ME/EPP ou cota reservada em itens");
-  if (/amostra/.test(t) && !negado(t, "amostra")) motivos.push("exige amostra");
+  if (/amostra/.test(t) && !negado(t, "amostra")) motivos.push(DISPENSA_ME.test(t) ? "exige amostra (dispensada para ME/EPP)" : "exige amostra");
   if (/visita|vistoria/.test(t) && /obrigat/.test(t) && !/facultativ/.test(t) && !negado(t, "(?:visita|vistoria)")) motivos.push("visita técnica obrigatória");
   if (/garantia (?:de|da) (?:proposta|participacao)/.test(t) && !negado(t, "garantia")) motivos.push("garantia de proposta");
   if (/atestado|capacidade tecnica/.test(t)) {

@@ -283,7 +283,14 @@ const ME_EPP_EXCLUSIVA = { source: ME_EPP_EXCLUSIVA_RE.source,
   test: (t) => ME_EPP_EXCLUSIVA_RE.test(t) && !/\bn[aã]o\s+(?:for\s+|forem\s+|ser[aá]o?\s+|[eé]\s+)?exclusiv/i.test(t) };
 // Tema forte fora da seção de habilitação (visita, garantia, atestado, índice contábil) também é pedido à empresa,
 // desde que a mesma frase peça algo e não fale de custo, rescisão, foro ou multa (cláusulas da minuta).
-const TEMA_FORTE = /visita\s+t[eé]cnica|vistoria|garantia\s+(?:contratual|de\s+execu|da\s+proposta|de\s+proposta|de\s+participa)|atestado|[ií]ndices?\s+(?:cont[aá]be|de\s+liquidez|financeir)|liquidez\s+(?:geral|corrente)|solv[eê]ncia|patrim[oô]nio\s+l[ií]quido/i;
+const TEMA_FORTE = /amostra|visita\s+t[eé]cnica|vistoria|garantia\s+(?:contratual|de\s+execu|da\s+proposta|de\s+proposta|de\s+participa)|atestado|[ií]ndices?\s+(?:cont[aá]be|de\s+liquidez|financeir)|liquidez\s+(?:geral|corrente)|solv[eê]ncia|patrim[oô]nio\s+l[ií]quido/i;
+// Negação total = "não será exigid…" até a vírgula, continuando por ", nem …". Negação com restrição ("para ME",
+// "das ME e EPP", "do item 3") não é total: a exigência continua para os demais.
+const RESTRICAO_NEGACAO = /(?:para|das|dos|de|aos|[àa]s)\s+(?:as\s+|os\s+|a\s+|o\s+)?(?:\bme\b|epp\b|microempresas?|empresas?\s+de\s+pequeno|pequeno\s+porte|ite(?:m|ns)\b|lotes?\b)/i;
+const NEGACAO_ATE_VIRGULA = new RegExp(`${NEGACAO_EXIGENCIA.source}[^.;,]*(?:,\\s*nem\\b[^.;,]*)*`, "gi");
+const semNegacoesTotais = (texto) => texto.replace(NEGACAO_ATE_VIRGULA, (trecho) => (RESTRICAO_NEGACAO.test(trecho) ? trecho : " "));
+// "Não serão aceitas propostas sem amostra" e "sob pena de desclassificação" pedem algo, mesmo sem "deverá".
+const AFIRMACAO = /dever[aá]|dever[aã]o|exigid|obrigat[oó]ri|comprova|no\s+m[ií]nimo|sob\s+pena|n[aã]o\s+ser[aã]o?\s+aceit[ao]s?\b[^.;]{0,80}\bsem\b/i;
 function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
   const resultado = { documentosHabilitacao: [], documentosCredenciamento: [], requisitosProposta: [], declaracoesExigidas: [] };
   let documento = "Documento oficial", pagina = "", categoria = null, raiz = "", bloco = null, excluida = false;
@@ -294,8 +301,8 @@ function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
     // Negação que é a cláusula inteira ("Não será exigida amostra") some mesmo dentro de seção com categoria;
     // se a cláusula pede outra coisa depois ("…; deverá apresentar"), fica.
     // A negação vale só até a vírgula: "Não será exigida visita técnica, sendo obrigatória amostra" fica (pela amostra).
-    const afirmado = conteudo.replace(new RegExp(`${NEGACAO_EXIGENCIA.source}[^.;,]*`, "gi"), " ");
-    if (!identidadeLegada && NEGACAO_EXIGENCIA.test(conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/)[0]) && !/dever[aá]|dever[aã]o|obrigat[oó]ri|sob pena|exigid/i.test(afirmado)) return;
+    const primeira = conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/)[0];
+    if (!identidadeLegada && semNegacoesTotais(primeira) !== primeira && !/dever[aá]|dever[aã]o|obrigat[oó]ri|sob pena|exigid/i.test(semNegacoesTotais(conteudo))) return;
     if (!bloco.categoria && /dever[aá]|dever[aã]o|exigid|apresenta[cç][aã]o|obrigat/i.test(conteudo)) {
       if (/declara[cç][aã]o|declara[cç][oõ]es/i.test(conteudo)) bloco.categoria = "declaracoesExigidas";
       else if (/ficha t[eé]cnica|cat[aá]logo|amostra|proposta reformulada|documentos de habilita[cç][aã]o/i.test(conteudo)) bloco.categoria = "requisitosProposta";
@@ -304,7 +311,7 @@ function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
     if (!identidadeLegada && !bloco.categoria) {
       if (ME_EPP_EXCLUSIVA.test(conteudo)) bloco.categoria = "requisitosProposta";
       // Só as 3 primeiras frases: o bloco sem numeração seguinte (ex.: ETP depois da minuta) não é a cláusula.
-      else if (conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/).slice(0, 3).some((frase) => TEMA_FORTE.test(frase) && /dever[aá]|dever[aã]o|exigid|obrigat[oó]ri|comprova|no\s+m[ií]nimo/i.test(frase)
+      else if (conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/).slice(0, 3).some((frase) => TEMA_FORTE.test(frase) && AFIRMACAO.test(frase)
         && !NEGACAO_EXIGENCIA.test(frase) && !/custos?\b|despesas?|[oô]nus|rescis|\bforo\b|multa|penalidade|ap[oó]s a contrata/i.test(frase))) {
         bloco.categoria = /atestado|[ií]ndice|liquidez|solv[eê]ncia|patrim[oô]nio/i.test(conteudo) ? "documentosHabilitacao" : "requisitosProposta";
       }

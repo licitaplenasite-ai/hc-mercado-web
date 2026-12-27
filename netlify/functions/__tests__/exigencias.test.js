@@ -363,3 +363,20 @@ test("ME/EPP: item no singular, licitação exclusiva, 'exclusivamente' não con
   assert.match(motivo(ambos), /exige amostra.*ME\/EPP|ME\/EPP.*exige amostra/);
   assert.equal(classificar({ texto: "Para os itens 3 e 5 a participação é exclusiva a ME/EPP." }), "proposta");
 });
+
+// Terceira revisão 27/12/2026: bordas da negação.
+test("negação restrita a ME/EPP mantém a amostra para as demais, com motivo próprio", () => {
+  for (const frase of ["8.1. A amostra não será exigida para ME.", "8.1. Não será exigida amostra das ME e EPP."]) {
+    const texto = fonteAuditoria(`8. DAS CONDIÇÕES\n${frase}`);
+    const item = achar(juntarExigencias({ textoFonte: texto }).exigencias, /amostra/i);
+    assert.ok(item, `sumiu: ${frase}`);
+    assert.match(marcarIncomuns([item])[0].motivoIncomum, /amostra \(dispensada para ME\/EPP\)/, frase);
+  }
+});
+
+test("'não serão aceitas propostas sem amostra' é exigência; 'nem' continua a negação", () => {
+  const exige = fonteAuditoria("8. DAS CONDIÇÕES GERAIS\n8.1. Não serão aceitas propostas sem amostra.");
+  assert.ok(achar(juntarExigencias({ textoFonte: exige }).exigencias, /sem amostra/));
+  const nada = fonteAuditoria("8. DAS CONDIÇÕES GERAIS\n8.1. Não será exigida amostra, nem será obrigatória a visita técnica.");
+  assert.equal(juntarExigencias({ textoFonte: nada }).exigencias.length, 0);
+});
