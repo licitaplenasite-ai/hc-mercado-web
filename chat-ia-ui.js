@@ -125,9 +125,10 @@
 
   // Citação mostrada na tela: rótulo e link vêm do servidor; aqui só confere que o link é oficial (gov.br).
   const linkOficial = (u) => typeof u === "string" && /^https:\/\/(www\.)?([a-z0-9-]+\.)*gov\.br\//i.test(u);
-  function citacao(ev) {
+  // semIa: trecho de reserva (a IA não respondeu ou a cópia não conferiu); o rótulo diz que não é citação conferida.
+  function citacao(ev, semIa = false) {
     if (!ev || typeof ev.trecho !== "string" || !ev.trecho.trim()) return null;
-    const rotulo = [texto(ev.documento, 160) || "Documento oficial", ev.pagina ? `página ${texto(ev.pagina, 10)}` : "", ev.clausula ? `cláusula ${texto(ev.clausula, 20)}` : ""].filter(Boolean).join(" · ");
+    const rotulo = [semIa ? "Trecho do documento (sem interpretação da IA)" : "", texto(ev.documento, 160) || "Documento oficial", ev.pagina ? `página ${texto(ev.pagina, 10)}` : "", ev.clausula ? `cláusula ${texto(ev.clausula, 20)}` : ""].filter(Boolean).join(" · ");
     return { trecho: ev.trecho.trim().slice(0, 3500), rotulo, url: linkOficial(ev.url) ? ev.url : null };
   }
 
@@ -313,11 +314,11 @@
     return desenhar(m);
   }
 
-  function desenharCitacoes(caixa, evidencias) {
-    for (const c of (evidencias || []).map(citacao).filter(Boolean)) {
+  function desenharCitacoes(caixa, evidencias, semIa) {
+    for (const c of (evidencias || []).map((ev) => citacao(ev, semIa)).filter(Boolean)) {
       const fonte = criar("p", { className: "lp-plena-fonte" }, [criar("span", { textContent: c.rotulo })]);
       if (c.url) fonte.append(" · ", criar("a", { href: c.url, target: "_blank", rel: "noopener noreferrer", textContent: "Abrir documento" }));
-      caixa.append(criar("figure", { className: "lp-plena-citacao" }, [criar("blockquote", { textContent: c.trecho }), criar("figcaption", {}, fonte)]));
+      caixa.append(criar("figure", { className: semIa ? "lp-plena-citacao lp-plena-trecho-bruto" : "lp-plena-citacao" }, [criar("blockquote", { textContent: c.trecho }), criar("figcaption", {}, fonte)]));
     }
   }
 
@@ -326,7 +327,7 @@
     const caixa = criar("div", { className: `lp-chat-msg lp-chat-${m.papel}` });
     if (m.texto) caixa.append(m.papel === "ia" ? criar("div", { className: "lp-plena-texto", innerHTML: formatarResposta(m.texto) }) : criar("p", { textContent: m.texto }));
     for (const a of m.avisos || []) caixa.append(criar("p", { className: "lp-dica", textContent: a }));
-    desenharCitacoes(caixa, m.evidencias);
+    desenharCitacoes(caixa, m.evidencias, m.semIa === true);
     if (m.fontes?.length) {
       caixa.append(criar("p", { className: "lp-chat-fontes-titulo", textContent: "Fontes:" }), criar("ul", { className: "lp-chat-fontes" }, m.fontes.map((f) => {
         const rotulo = `${f.titulo}${f.detalhe ? ` — ${f.detalhe}` : ""}`;
@@ -475,7 +476,7 @@
     const evidencias = Array.isArray(d.evidencias) ? d.evidencias : [];
     const naoAchou = !evidencias.length && /^N[aã]o encontrei/i.test(String(d.resposta || "").split("\n\n").pop());
     return evidencias.length
-      ? { papel: "ia", texto: "Encontrei isto no edital:", avisos: Array.isArray(d.avisos) ? d.avisos : [], evidencias }
+      ? { papel: "ia", texto: d.semIa === true ? texto(d.resposta, 300) || "Trechos do documento, sem interpretação da IA:" : "Encontrei isto no edital:", avisos: Array.isArray(d.avisos) ? d.avisos : [], evidencias, semIa: d.semIa === true }
       : { papel: "ia", texto: String(d.resposta || "").trim().slice(0, 8000) || "Não encontrei no edital a resposta para esta pergunta.", naoSei: naoAchou, pergunta };
   }
 

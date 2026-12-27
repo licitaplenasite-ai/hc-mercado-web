@@ -968,6 +968,7 @@
   .modal-ia-consideracoes { width: 100%; min-height: 70px; padding: 10px; background: var(--fundo-fraco); border: 1px solid var(--borda); border-radius: 8px; color: var(--texto); font-size: 13px; font-family: inherit; resize: vertical; box-sizing: border-box; margin-top: 8px; }
   @media (max-width: 640px) { .modal-ia { max-width: 100%; } }
   .msg-ia { background: var(--fundo-fraco); border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--texto); }
+  .msg-ia .msg-ia-aviso { margin: 8px 0; color: var(--texto-fraco); font-size: 13px; }
 
   /* ---- Resumo do Edital: gaveta à direita na estrutura do ConLicitação, com os tokens do Design System (ds-tokens.css) ---- */
   #modal-ia-fundo { padding:0; justify-content:flex-end; }
@@ -3684,7 +3685,28 @@
       } else {
         const uso = document.getElementById("modal-ia-uso");
         if (uso) { uso.textContent = "A resposta vem só do edital, com trecho e página."; uso.hidden = false; } // sem contagem: IA com uso justo
-        mostrarPertoDaPergunta(escreverMensagemIA((dados.resposta || "").replace(/\*\*(.+?)\*\*/g, "$1"), ""));
+        const msg = mostrarPertoDaPergunta(escreverMensagemIA((dados.resposta || "").replace(/\*\*(.+?)\*\*/g, "$1"), ""));
+        // Reserva sem IA (semIa): a resposta é só o título; os trechos vêm em evidencias. Texto da fonte só por
+        // textContent; o link só sai se for do PNCP/gov.br (mesma regra do chat-ia-ui.js).
+        const trechos = dados.semIa === true && Array.isArray(dados.evidencias) ? dados.evidencias.filter((c) => c && typeof c.trecho === "string" && c.trecho.trim()) : [];
+        if (trechos.length) {
+          for (const a of (Array.isArray(dados.avisos) ? dados.avisos : []).slice(0, 4)) {
+            const p = document.createElement("p");
+            p.className = "msg-ia-aviso";
+            p.textContent = String(a).slice(0, 600);
+            msg.append(p);
+          }
+          const lista = document.createElement("ul");
+          for (const c of trechos.slice(0, 30)) {
+            const li = document.createElement("li");
+            const rotulo = `[Trecho do documento (sem interpretação da IA) · ${String(c.documento || "documento").slice(0, 160)}${c.pagina ? `, página ${String(c.pagina).slice(0, 10)}` : ""}]`;
+            const fonte = typeof c.url === "string" && /^https:\/\/(www\.)?([a-z0-9-]+\.)*gov\.br\//i.test(c.url) ? Object.assign(document.createElement("a"), { href: c.url, target: "_blank", rel: "noopener noreferrer" }) : document.createElement("em");
+            fonte.textContent = rotulo;
+            li.append(String(c.trecho).trim().slice(0, 3500), " ", fonte);
+            lista.append(li);
+          }
+          msg.append(lista);
+        }
       }
       if (modo === "resumo") bloquearAcoesResumo(false);
       iaHistorico.push({ role: "user", content: pergunta || "(resumo inicial)" });

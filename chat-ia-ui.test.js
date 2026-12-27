@@ -77,6 +77,12 @@ test("citação: rótulo com arquivo, página e cláusula; link só se for ofici
   assert.equal(Plena.citacao({ trecho: "  " }), null);
 });
 
+test("trecho de reserva (semIa) leva rótulo próprio, nunca o de citação conferida", () => {
+  const ev = { trecho: "CEBOLA BRANCA In natura 290 Kg", documento: "tr.pdf", pagina: "8" };
+  assert.equal(Plena.citacao(ev, true).rotulo, "Trecho do documento (sem interpretação da IA) · tr.pdf · página 8");
+  assert.equal(Plena.citacao(ev).rotulo, "tr.pdf · página 8");
+});
+
 test("erros viram frase para leigo, nunca código ou nome de variável", () => {
   assert.match(Plena.mensagemDeErro("tempo"), /demorou demais/);
   assert.equal(Plena.mensagemDeErro("cancelado"), "Pergunta cancelada.");

@@ -59,6 +59,8 @@ body.lp-com-chat-ia .lp-celular-flutuante { bottom: 128px; }
 /* Citação literal do edital: trecho + arquivo, página e link oficial montados pelo servidor. */
 .lp-plena-citacao { margin: var(--space-8) 0 0; }
 .lp-plena-citacao blockquote { margin: 0; padding: var(--space-8) var(--space-12); border-left: 3px solid var(--action-strong); background: var(--surface-sunken); border-radius: 0 var(--radius-control) var(--radius-control) 0; white-space: pre-line; }
+/* Trecho de reserva (semIa): não é citação conferida pela IA; borda tracejada neutra em vez da barra de destaque. */
+.lp-plena-trecho-bruto blockquote { border-left: 3px dashed var(--border-default); background: transparent; }
 .lp-plena-fonte { margin: var(--space-4) 0 0 !important; font: var(--text-label); color: var(--text-secondary); }
 
 /* Cartão curto do edital (10 campos). */
