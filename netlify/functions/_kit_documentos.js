@@ -2,7 +2,7 @@ const {LIMITES,validarBudget}=require('./_kit_proposta_limites');
 const {ordemItem}=require('./_kit_proposta_itens');
 const {normalizarLote}=require('./_kit_extra');
 const {createHash}=require('node:crypto');
-const {falhar}=require('./_empresa_identificacao');
+const {falhar,cnpjValido,cnpjFormatado}=require('./_empresa_identificacao');
 const {montarDocx}=require('./gerar-checklist');
 const doc=require('./_kit_proposta_doc');
 const {textoDosBlocos,docxDosBlocos}=doc;
@@ -60,7 +60,6 @@ const CPF_PREVIA='[CPF do representante]';
 const DATA_PREVIA='[data do download]';
 const BANCO_PREVIA='[Banco, agência, conta e Pix do Perfil da empresa: entram só no arquivo baixado]';
 const SEM_CPF_PROPOSTA='______________________';
-const cnpjFormatado=c=>{const d=String(c||'');return /^\d{14}$/.test(d)?`${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}`:d;};
 const PORTE_TEXTO={mei:'Microempreendedor individual (MEI)',me:'Microempresa (ME)',epp:'Empresa de pequeno porte (EPP)',demais:'Não enquadrada como ME/EPP'};
 // "Optante pelo Simples Nacional: (X) Sim ( ) Não" pelo regime tributário do Perfil da empresa (MEI é do Simples). Sem regime,
 // o porte decide só quando não deixa dúvida (MEI sim; acima de EPP não); ME/EPP sem regime ficam em branco para marcar à mão.
@@ -72,9 +71,11 @@ function optanteSimples(pe){
 // Registro de preços só quando o edital diz: "Pregão para Registro de Preços" num pregão comum é erro de cópia que vira recurso.
 function certame(processo,edital){
  const numero=doc.numeroEdital(processo.numero),modalidade=doc.modalidadeTexto(processo.modalidade);
- return {numero,orgao:processo.orgao,modalidade,srp:edital.srp===true,linha:`${modalidade}${edital.srp===true?' para Registro de Preços':''} nº ${numero}`};
+ // uasg vem da mesma migração de "sistema" (operacao_acompanhamento.sql); vazia, a linha não aparece.
+ const uasg=typeof processo.uasg==='string'?processo.uasg.trim():'';
+ return {numero,orgao:processo.orgao,uasg,modalidade,srp:edital.srp===true,linha:`${modalidade}${edital.srp===true?' para Registro de Preços':''} nº ${numero}`};
 }
-const destinatario=c=>({t:'linhas',linhas:[`À ${c.orgao}`,c.linha,'A/C: Agente de Contratação / Pregoeiro(a)']});
+const destinatario=c=>({t:'linhas',linhas:[`À ${c.orgao}`,...(c.uasg?[`UASG ${c.uasg}`]:[]),c.linha,'A/C: Agente de Contratação / Pregoeiro(a)']});
 function emitente(empresa,dados,pe){
  return {nome:empresa.razao_social,linhas:[`CNPJ ${cnpjFormatado(empresa.cnpj)}`,dados.endereco,[doc.telefoneFormatado(pe.telefone),pe.email].filter(Boolean).join(' · ')].filter(Boolean)};
 }
@@ -170,7 +171,7 @@ function blocosProposta({empresa,dados,processo,c,extra,r},sens){
 function exigenciasDoItem(descricao){
  let partes=String(descricao||'').split(/;|\.\s+(?=[A-ZÀ-Ú0-9])/).map(s=>s.trim().replace(/\.$/,'')).filter(Boolean);
  if(partes.length===1&&partes[0].length>160)partes=partes[0].split(/,\s+/).map(s=>s.trim()).filter(Boolean);
- return partes.slice(0,30);
+ return partes;
 }
 // Ficha técnica / catálogo (estudo PE 467/2025, seção 4.3): um item por página; o texto do TR só entra na coluna "Exigência".
 function blocosFicha({empresa,dados,c,extra,r},sens){
@@ -194,7 +195,7 @@ function preparar(ctx,body){
  if(!perfil||perfil.invalidado_em)pendente('Confirme a identificação empresarial no cadastro.');
  const dados=perfil.dados_confirmados||{};
  for(const campo of ['endereco','representante','cargo'])texto(dados[campo],campo);
- texto(empresa.razao_social,'razão social');if(!/^\d{14}$/.test(String(empresa.cnpj||'').replace(/\D/g,'')))pendente('Confira o CNPJ no cadastro.');
+ texto(empresa.razao_social,'razão social');if(!cnpjValido(empresa.cnpj))pendente('Confira o CNPJ no cadastro.');
  texto(processo.numero,'número do edital');texto(processo.orgao,'órgão');
  const fontes=['Identificação empresarial confirmada; confira os dados e o edital.'];
  if(!['declaracao','proposta'].includes(body.tipo))pendente('Selecione o tipo de documento.');

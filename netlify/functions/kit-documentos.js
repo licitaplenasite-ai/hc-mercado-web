@@ -21,7 +21,7 @@ async function carregarEscopo(event,userId,body){
  if(empresa.id!==body.empresaId||!uuid(empresa.organizacao_id))falhar('Empresa indisponível.',404);
  const membros=await rest(`operacao_membros?usuario_id=eq.${userId}&organizacao_id=eq.${empresa.organizacao_id}&select=usuario_id,organizacao_id,empresa_id,papel`);
  if(!membros.some(m=>m.usuario_id===userId&&m.organizacao_id===empresa.organizacao_id&&['gestor','operador'].includes(m.papel)&&(m.empresa_id===null||m.empresa_id===empresa.id)))falhar('Acesso não autorizado.',403);
- const processos=await rest(`operacao_processos?id=eq.${body.processoId}&empresa_id=eq.${empresa.id}&organizacao_id=eq.${empresa.organizacao_id}&select=id,empresa_id,organizacao_id,numero,orgao,sistema,url_origem,documentos_exigidos,atualizado_em,objeto,modalidade,origem_externa_id`);
+ const processos=await rest(`operacao_processos?id=eq.${body.processoId}&empresa_id=eq.${empresa.id}&organizacao_id=eq.${empresa.organizacao_id}&select=id,empresa_id,organizacao_id,numero,orgao,sistema,uasg,url_origem,documentos_exigidos,atualizado_em,objeto,modalidade,origem_externa_id`);
  const processo=processos[0];if(!processo||processo.id!==body.processoId||processo.empresa_id!==empresa.id||processo.organizacao_id!==empresa.organizacao_id)falhar('Processo indisponível.',404);
  return {c,empresa,processo};
 }
