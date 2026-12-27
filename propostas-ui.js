@@ -74,6 +74,9 @@
       void mostrarEmpresa(p);
       $('ed-titulo').textContent = `${p.numero || 'Edital'} · ${p.orgao || ''}`.replace(/ · $/, '');
       $('ed-objeto').textContent = p.objeto || '';
+      // O texto do item no sistema (catálogo padrão) muitas vezes difere do termo de referência: o atalho fica no cabeçalho.
+      const edital = linkSeguro(p.url_origem);
+      $('ed-edital').parentElement.hidden = !edital; if (edital) $('ed-edital').href = edital;
       mostrarVigia();
       const salvo = await sb.from('operacao_propostas').select('status,itens').eq('processo_id', p.id).maybeSingle();
       if (salvo.error) { estado.semTabela = semTabela(salvo.error); aviso(estado.semTabela ? AVISO_SQL : 'Não foi possível ler a proposta salva. Não salve agora para não perder o que já estava lá; recarregue em instantes.', 'erro'); }
