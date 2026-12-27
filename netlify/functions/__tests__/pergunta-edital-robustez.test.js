@@ -234,10 +234,11 @@ test("zip com planilha, .doc, .rar, imagem e mais de 12 PDFs: tudo que não vira
     const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
     assert.match(r.texto || "", /Prazo de entrega de 15 dias/);
     const aviso = r.coberturaLeitura.documentosNaoLidos.join(" | ");
-    for (const nome of ["modelo.doc", "anexos.rar"]) assert.match(aviso, new RegExp(`${nome.replace(".", "\\.")} \\(formato não lido`));
-    // Planilha e imagem são só de apoio: aviso informativo, fora de documentosNaoLidos.
-    assert.doesNotMatch(aviso, /planilha\.xlsx|foto\.jpg/);
-    for (const nome of [/planilha\.xlsx/, /foto\.jpg/]) assert.match(r.coberturaLeitura.documentosInformativos.join(" "), nome);
+    for (const nome of ["modelo.doc", "anexos.rar", "foto.jpg"]) assert.match(aviso, new RegExp(`${nome.replace(".", "\\.")} \\(formato não lido`));
+    // Planilha é só de apoio (informativo); imagem pode ser o TR escaneado e continua pendência.
+    assert.doesNotMatch(aviso, /planilha\.xlsx/);
+    assert.match(r.coberturaLeitura.documentosInformativos.join(" "), /planilha\.xlsx/);
+    assert.doesNotMatch(r.coberturaLeitura.documentosInformativos.join(" "), /foto\.jpg/);
     assert.match(aviso, /corrompido\.pdf \((arquivo corrompido|sem texto)/);
     assert.match(aviso, /limite de 12 arquivos por zip/);
     assert.equal(r.coberturaLeitura.parcial, true);
@@ -258,7 +259,7 @@ test("título codificado (Termo+de+Refer%c3%aancia) é decodificado e o TR ganha
 test("zip só com documento lido + planilha/imagem de apoio não fica parcial (não trava defesa nem cache)", async () => {
   const zip = new AdmZip();
   zip.addFile("edital.docx", docxComTexto(`Prazo de entrega de 15 dias corridos contados do empenho. ${"Demais condições no termo de referência. ".repeat(6)}`));
-  for (const nome of ["planilha.xlsx", "orcamento.csv", "planta.dwg", "foto.png"]) zip.addFile(nome, Buffer.from("conteudo"));
+  for (const nome of ["planilha.xlsx", "orcamento.csv", "planta.dwg", "dados.xml"]) zip.addFile(nome, Buffer.from("conteudo"));
   const corpo = zip.toBuffer();
   const originalFetch = global.fetch;
   global.fetch = async (url) => /\/arquivos$/.test(url)
@@ -268,6 +269,6 @@ test("zip só com documento lido + planilha/imagem de apoio não fica parcial (n
     const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
     assert.equal(r.coberturaLeitura.parcial, false);
     assert.deepEqual(r.coberturaLeitura.documentosNaoLidos, []);
-    for (const nome of [/planilha\.xlsx/, /orcamento\.csv/, /planta\.dwg/, /foto\.png/]) assert.match(r.coberturaLeitura.documentosInformativos[0], nome);
+    for (const nome of [/planilha\.xlsx/, /orcamento\.csv/, /planta\.dwg/, /dados\.xml/]) assert.match(r.coberturaLeitura.documentosInformativos[0], nome);
   } finally { global.fetch = originalFetch; }
 });

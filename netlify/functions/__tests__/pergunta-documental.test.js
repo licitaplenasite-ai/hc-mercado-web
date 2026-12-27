@@ -87,4 +87,5 @@ test('avisos de cobertura nomeiam o anexo não lido (até 5)', () => {
   const avisos = avisosDeCobertura(true, false, ['A (#1): x', 'B (#2): y', 'C', 'D', 'E', 'F', 'G']);
   assert.match(avisos.join(' '), /Não lido automaticamente: A \(#1\): x; B \(#2\): y; C; D; E; e mais 2\./);
   assert.equal(avisosDeCobertura(false, false).length, 0);
+  assert.match(avisosDeCobertura(false, false, [], ['anexos.zip (#1): só de apoio: planilha.xlsx']).join(' '), /Também havia \(planilha\/desenho, não lido\): anexos\.zip \(#1\): só de apoio: planilha\.xlsx\./);
 });

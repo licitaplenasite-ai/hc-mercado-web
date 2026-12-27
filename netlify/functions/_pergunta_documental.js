@@ -250,12 +250,14 @@ function citacoesDocumentais(texto, fontes, numeroControlePNCP) {
     .map((c) => ({ ...c, url: urlDocumentoPncp(numeroControlePNCP, c.documento) }));
 }
 
-function avisosDeCobertura(leituraParcial, selecaoParcial, naoLidos = []) {
+function avisosDeCobertura(leituraParcial, selecaoParcial, naoLidos = [], informativos = []) {
   const avisos = [];
   if (leituraParcial) avisos.push('Atenção: a leitura dos documentos é parcial. Confira também o material não lido.');
   // O nome do que não foi lido: o cliente precisa saber qual anexo abrir à mão (divergência TR × sistema).
   const lista = Array.isArray(naoLidos) ? naoLidos.map(String).filter(Boolean) : [];
   if (lista.length) avisos.push(`Não lido automaticamente: ${lista.slice(0, 5).join('; ')}${lista.length > 5 ? `; e mais ${lista.length - 5}` : ''}.`);
+  const apoio = Array.isArray(informativos) ? informativos.map(String).filter(Boolean) : [];
+  if (apoio.length) avisos.push(`Também havia (planilha/desenho, não lido): ${apoio.slice(0, 3).join('; ')}.`);
   if (selecaoParcial) avisos.push('Esta resposta usa uma seleção de trechos da fonte armazenada; não equivale à análise integral do edital.');
   return avisos;
 }
