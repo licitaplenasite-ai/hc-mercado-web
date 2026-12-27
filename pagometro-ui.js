@@ -43,6 +43,11 @@
     return { id: achados[0].ibge, prazo: `M:${achados[0].ibge}`, rotulo: `Município de ${achados[0].municipio} (${uf})` };
   }
 
+  // Página pública do SICONFI. O r.fonte (apidatalake) abre JSON cru; a consulta é JSF e não aceita filtro na URL, por isso a dica.
+  const SICONFI_CONSULTA = "https://siconfi.tesouro.gov.br/siconfi/pages/public/declaracao/declaracao_list.jsf";
+  const dicaTesouro = (ente, exercicio) => `Lá, escolha a esfera ${ente.id?.length === 2 ? "Estadual/Distrital" : "Municipal"}, `
+    + `depois ${ente.rotulo}, o poder Executivo${exercicio ? ` e o exercício ${exercicio}` : ""}; o RREO do 6º bimestre traz os restos a pagar.`;
+
   const pct = (v) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "—");
   const reais = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   const dataBr = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
@@ -128,16 +133,16 @@
     const ul = doc.createElement("ul");
     for (const l of linhas(r)) { const li = doc.createElement("li"); li.textContent = l; ul.append(li); }
     const fonte = doc.createElement("a");
-    fonte.href = /^https:\/\/apidatalake\.tesouro\.gov\.br\//.test(r.fonte) ? r.fonte : "https://siconfi.tesouro.gov.br/";
-    fonte.target = "_blank"; fonte.rel = "noopener noreferrer"; fonte.textContent = "Ver dado bruto no Tesouro";
+    fonte.href = SICONFI_CONSULTA;
+    fonte.target = "_blank"; fonte.rel = "noopener noreferrer"; fonte.textContent = "Ver no Tesouro Nacional (consulta pública)";
     const rodape = texto(`Indicador com base em dados públicos que o próprio ente declara ao Tesouro Nacional (SICONFI, RREO Anexo 7 - Restos a Pagar${r.exercicio ? `, exercício ${r.exercicio}` : ""}). `
       + `Vale para ${r.nome || ente.rotulo} como um todo, não para um contrato. Consultado em ${dataBr(r.coletado_em)}. `);
-    rodape.append(fonte);
+    rodape.append(fonte, `. ${dicaTesouro(ente, r.exercicio)}`);
     corpo.replaceChildren(selo, ul, rodape);
     return prazo;
   }
 
-  const api = { enteDoEdital, linhas, linhaPrazo, montar, UF_IBGE };
+  const api = { enteDoEdital, linhas, linhaPrazo, dicaTesouro, montar, UF_IBGE, SICONFI_CONSULTA };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else global.LicitaPagometro = api;
 })(globalThis);

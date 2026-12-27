@@ -205,8 +205,10 @@
     border-radius: var(--radius-modal); background-image: var(--grad-linha); background-size: 100% 3px; background-repeat: no-repeat; background-position: top left;
   }
   #modal-ia-fundo .modal-ia { border-radius: 0; }
-  .modal-ia-fundo, .modal, .nav-gaveta-fundo { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
-  dialog::backdrop { background: rgba(var(--escuro-fundo-rgb), 0.5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  /* Fundo das janelas sem desfoque (26/12, dono: "rolar dentro do processo pesa uma tonelada"): o blur(3px) refazia o
+     desfoque da tela de trás a cada quadro de rolagem da janela; 25% dos giros da roda passavam de 33 ms com CPU 4x
+     (_historico/processos-rolagem-20261226). O escurecido (scrim) de cada fundo continua. */
+  dialog::backdrop { background: rgba(var(--escuro-fundo-rgb), 0.5); }
   .header-flutuante, .seletor-ufs-menu { border-radius: var(--radius-card); }
 
   /* ---- Estado vazio: caixa tracejada royal com disco ciano (motivo do site) ---- */

@@ -49,3 +49,12 @@ test('frase do prazo: número, amostra pequena, calculando, falha e sem fonte (n
   assert.match(linhaPrazo({ situacao: 'sem_fonte' }), /sem dado público/);
   assert.match(linhaPrazo(null), /sem dado público/);
 });
+
+const { dicaTesouro, SICONFI_CONSULTA } = require('./pagometro-ui.js');
+
+test('link do Tesouro vai para a consulta pública (nunca o JSON da API) com dica do que escolher', () => {
+  assert.match(SICONFI_CONSULTA, /^https:\/\/siconfi\.tesouro\.gov\.br\/siconfi\/pages\/public\//);
+  assert.doesNotMatch(SICONFI_CONSULTA, /apidatalake|\/api\//);
+  assert.match(dicaTesouro({ id: '1303809', rotulo: 'Município de São Gabriel da Cachoeira (AM)' }, 2025), /esfera Municipal, depois Município de São Gabriel da Cachoeira \(AM\), o poder Executivo e o exercício 2025;/);
+  assert.match(dicaTesouro({ id: '13', rotulo: 'Governo do estado (AM)' }), /Estadual\/Distrital.*Executivo; o RREO/);
+});
