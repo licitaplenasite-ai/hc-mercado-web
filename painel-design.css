@@ -229,7 +229,6 @@
   .caixa-interna:empty { display: none; }
   .cartao { padding: 16px; }
   .cartao::before { display: none; }
-  .cartao:hover, .angulo-card:hover, .hc-acao-explorar:hover, .boletim-card:hover { transform: none; box-shadow: none; }
   .cartao h3, .filtros-lateral-titulo, .painel-filtros-recolhivel-titulo, .ficha-secao h4, .dash-card-label {
     font: var(--text-label); color: var(--text-secondary); text-transform: none; letter-spacing: 0;
   }

@@ -143,7 +143,7 @@
   }
   /* Cartões de lista (26/12, dono: "com o mouse em cima dos cards a rolagem trava; na lateral flui"): ao rolar, cada
      cartão passa sob o mouse e o hover com sombra grande + animação de 0,3 s redesenhava o cartão inteiro a cada um.
-     Hover de lista = só a cor da borda, sem animação, sem sombra, sem deslocar. */
+     Cartão parado no hover: sem borda, sombra, animação nem deslocamento (pedido do dono, igual ao ConLicitação). */
   .boletim-card, .processo, .kanban-card, .mural-item, .arquivo-linha { transition: none; }
   .boletim-card:hover, .processo:hover, .kanban-card:hover, .mural-item:hover { transform: none; }
   .boletim-topo { background: var(--marca-claro-2); }
