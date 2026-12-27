@@ -112,10 +112,12 @@
   // --- "Já tenho o número" (UASG ou cidade/órgão + número do pregão) ---
   // Procura na base do robô (só UASG) e, sem achado, na busca ao vivo do PNCP (BX.consultasNumero, da mais precisa
   // à mais larga). O cartão é o mesmo do Encontrar: dali o "Acompanhar" põe o edital no Hoje da empresa escolhida.
-  async function acharPorNumero(chave, numero) {
+  // silencioso: veio da busca livre sem "UASG"/"pregão"; sem achado, volta a dica e a busca comum assume. Devolve se achou.
+  async function acharPorNumero(chave, numero, silencioso = false) {
     const status = $("op-numero-status");
+    const dica = status.innerHTML;
     const uasg = /^\d{1,6}$/.test(chave) ? chave : "";
-    if (!chave || !BX.lerNumero(numero)) { status.textContent = "Confira: informe a UASG (ou a cidade/órgão) e o número no formato 90012/2026."; return; }
+    if (!chave || !BX.lerNumero(numero)) { status.textContent = "Confira: informe a UASG (ou a cidade/órgão) e o número no formato 90012/2026."; return false; }
     const id = uasg ? BX.idCompraGov(uasg, $("op-numero-mod").value, numero) : null;
     const link = id ? BX.linkComprasGov(id) : null;
     const linkHtml = (texto) => (link ? ` <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${texto}</a>.` : "");
@@ -141,29 +143,34 @@
       if (achados.length && window.__buscaPainel) {
         window.__buscaPainel.renderizar($("op-resultado"), achados, aviso);
         status.textContent = `Achamos ${achados.length === 1 ? "a licitação" : `${achados.length} registros`} desse número. Veja abaixo e clique em "Acompanhar" para levar ao Hoje da empresa.`;
-      } else {
+        return true;
+      }
+      if (silencioso) status.innerHTML = dica;
+      else {
         status.innerHTML = "Não achamos esse número nas licitações publicadas no PNCP. Confira a UASG (ou o nome da cidade/órgão) e o número." + linkHtml("Abrir direto no Compras.gov.br");
       }
     } catch {
-      status.innerHTML = "Não deu para procurar agora. Tente de novo em instantes." + linkHtml("Abrir direto no Compras.gov.br");
+      status.innerHTML = silencioso ? dica : "Não deu para procurar agora. Tente de novo em instantes." + linkHtml("Abrir direto no Compras.gov.br");
     } finally {
       botao.disabled = false;
     }
+    return false;
   }
   $("op-numero-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     void acharPorNumero($("op-numero-uasg").value.trim(), $("op-numero-num").value.trim());
   });
   // Busca livre no campo de palavras-chave ("UASG 257025 pregão 90005/2026", "Tabatinga 026/2026"): painel.html chama
-  // antes da busca comum; true = era um número de edital e a busca direta assumiu.
-  window.__acharNumeroLivre = (texto) => {
+  // antes da busca comum; resolve true só quando achou o edital (sem achado, a busca comum roda normalmente).
+  window.__acharNumeroLivre = async (texto) => {
     const livre = BX.lerBuscaLivre(texto);
     if (!livre) return false;
     $("op-numero-uasg").value = livre.chave;
     $("op-numero-num").value = livre.numero;
-    $("op-numero").open = true;
-    void acharPorNumero(livre.chave, livre.numero);
-    return true;
+    if (livre.explicito) $("op-numero").open = true;
+    const achou = await acharPorNumero(livre.chave, livre.numero, !livre.explicito);
+    if (achou) $("op-numero").open = true;
+    return achou;
   };
 
   // --- Órgãos compradores por UF/portal, com CAPAG (só prefeituras) ---

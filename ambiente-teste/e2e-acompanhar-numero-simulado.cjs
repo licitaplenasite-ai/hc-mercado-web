@@ -99,6 +99,17 @@ const eq = (u, campo) => (u.searchParams.get(campo) || '').replace(/^eq\./, '');
       exigir(/Acompanhar/.test(await p.textContent('#op-numero-status')), await p.textContent('#op-numero-status'));
       await print('01-tabatinga-1440.png');
     });
+    await passo('sem achado pelo número, cai na busca comum sem "Não achamos"; período e lei nem tentam o número', async () => {
+      for (const texto of ['Juarez 999/2026', 'material escolar 2024/2025', 'lei 14133/2021']) {
+        buscas.length = 0;
+        await p.fill('#op-palavras', texto);
+        await p.click('#op-buscar');
+        await p.locator('#op-resultado .aviso').filter({ hasText: /Nenhuma oportunidade/ }).waitFor({ timeout: 20000 });
+        exigir(!/Não achamos/.test(await p.textContent('#op-numero-status')), texto + ': mostrou "Não achamos" na busca livre');
+        exigir(buscas.includes(texto.toLowerCase()), texto + ': busca comum não rodou: ' + buscas.join(' | '));
+        if (texto !== 'Juarez 999/2026') exigir(buscas.length === 1, texto + ': tentou a busca pelo número: ' + buscas.join(' | '));
+      }
+    });
     await passo('UASG federal + pregão pelos campos acha o edital (a busca só pelo número volta vazia e é pulada)', async () => {
       buscas.length = 0;
       await p.fill('#op-numero-uasg', '257025'); await p.fill('#op-numero-num', '90005/2026');
@@ -159,7 +170,8 @@ const eq = (u, campo) => (u.searchParams.get(campo) || '').replace(/^eq\./, '');
       await p.setViewportSize({ width: 390, height: 844 });
       await p.reload();
       // No celular os filtros ficam na gaveta: o leigo toca em "Filtros" antes de digitar.
-      await p.locator('.filtros-abrir[aria-controls="op-coluna-filtros"]').click();
+      await p.waitForTimeout(800);
+      if (!await p.locator('#op-palavras').isVisible()) await p.locator('.filtros-abrir[aria-controls="op-coluna-filtros"]').click();
       await p.locator('#op-palavras').waitFor({ state: 'visible' });
       await p.fill('#op-palavras', 'Tabatinga 026/2026');
       await p.click('#op-buscar');

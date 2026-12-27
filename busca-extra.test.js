@@ -80,10 +80,15 @@ test("consultasNumero vai da busca mais precisa à mais larga", () => {
 });
 
 test("busca livre reconhece UASG/cidade + número do pregão e deixa palavra-chave comum em paz", () => {
-  assert.deepEqual(B.lerBuscaLivre("UASG 257025 pregão 90005/2026"), { chave: "257025", numero: "90005/2026" });
-  assert.deepEqual(B.lerBuscaLivre("257025 90005/2026"), { chave: "257025", numero: "90005/2026" });
-  assert.deepEqual(B.lerBuscaLivre("pregão nº 026/2026 Tabatinga"), { chave: "tabatinga", numero: "026/2026" });
-  assert.deepEqual(B.lerBuscaLivre("uasg 926120 pregao eletrônico 26/2026"), { chave: "926120", numero: "26/2026" });
+  assert.deepEqual(B.lerBuscaLivre("UASG 257025 pregão 90005/2026"), { chave: "257025", numero: "90005/2026", explicito: true });
+  assert.deepEqual(B.lerBuscaLivre("257025 90005/2026"), { chave: "257025", numero: "90005/2026", explicito: false });
+  assert.deepEqual(B.lerBuscaLivre("Tabatinga 026/2026"), { chave: "tabatinga", numero: "026/2026", explicito: false });
+  assert.deepEqual(B.lerBuscaLivre("pregão nº 026/2026 Tabatinga"), { chave: "tabatinga", numero: "026/2026", explicito: true });
+  assert.deepEqual(B.lerBuscaLivre("uasg 926120 pregao eletrônico 26/2026"), { chave: "926120", numero: "26/2026", explicito: true });
+  assert.equal(B.lerBuscaLivre("material escolar 2024/2025"), null, "período não é número de edital");
+  assert.equal(B.lerBuscaLivre("lei 14133/2021"), null, "lei citada");
+  assert.equal(B.lerBuscaLivre("decreto 10024/2019"), null, "decreto citado");
+  assert.equal(B.lerBuscaLivre("Portaria 123/2026"), null);
   assert.equal(B.lerBuscaLivre("26/2026"), null, "só o número: sem órgão, não dá para achar");
   assert.equal(B.lerBuscaLivre("merenda escolar"), null);
   assert.equal(B.lerBuscaLivre("merenda, 10/2026"), null, "lista de palavras-chave continua busca comum");

@@ -150,10 +150,16 @@
     if (!m) return null;
     const numero = `${m[1]}/${m[2]}`;
     if (!lerNumero(numero)) return null;
+    // "2024/2025" é período, não número de edital.
+    const dig = m[1].replace(/\./g, "");
+    if (/^(19|20)\d{2}$/.test(dig) && Number(m[2]) - Number(dig) >= 0 && Number(m[2]) - Number(dig) <= 1) return null;
     const resto = norm(t.slice(0, m.index) + " " + t.slice(m.index + m[0].length)).replace(/[º°]/g, "").replace(PALAVRAS_NUMERO, " ").replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
     if (!resto) return null;
+    // "lei 14133/2021", "decreto 10024/2019": norma citada, não edital.
+    if (/^(lei|decreto|portaria|resolucao|instrucao|in|art|artigo)( |$)/.test(resto)) return null;
     const uasg = /(?:^| )(\d{1,6})(?: |$)/.exec(resto);
-    return { chave: uasg ? uasg[1] : resto, numero };
+    // explicito: a pessoa escreveu "UASG" ou "pregão"; sem achado, o aviso de "não achado" fica (a busca comum roda junto).
+    return { chave: uasg ? uasg[1] : resto, numero, explicito: /\b(uasg|pregao)\b/.test(norm(t)) };
   }
   // Item da busca do PNCP (api/search) no formato do cartão, só com os campos que ela traz.
   function editalDaBusca(item) {

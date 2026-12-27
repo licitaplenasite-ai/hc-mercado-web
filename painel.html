@@ -5320,12 +5320,14 @@
   // Plano da conta (meu_plano, supabase/planos_e_recursos.sql). No plano de 1 CNPJ com 1 empresa somem o seletor e
   // "Gerenciar empresas": o painel usa sempre a empresa da conta. A garantia é do banco; aqui é só a tela.
   let planoDaConta = null;
+  let acessoEmpresaRestrita = false;
   // "Para qual empresa" no "Acompanhar" do cartão (o assessor acompanha a própria empresa e cada cliente): é o mesmo
   // seletor do topo (troca a empresa ativa). "+ Cadastrar empresa" só enquanto o plano tem CNPJ livre; o banco confere.
   function htmlEmpresaCartao() {
     const lista = empresasAcompanhamento;
     const limite = Number.isInteger(planoDaConta?.max_cnpjs) ? planoDaConta.max_cnpjs : null;
-    const cadastrar = limite === null || lista.length < limite ? '<a class="link-cadastrar-empresa" href="operacao.html?nova=empresa">+ Cadastrar empresa</a>' : "";
+    // Usuário restrito a uma empresa (vínculo do administrador) não cadastra CNPJ.
+    const cadastrar = !acessoEmpresaRestrita && (limite === null || lista.length < limite) ? '<a class="link-cadastrar-empresa" href="operacao.html?nova=empresa">+ Cadastrar empresa</a>' : "";
     const opcoes = lista.map(e => `<option value="${escapeHtml(e.id)}"${e.id === empresaOperacionalId ? " selected" : ""}>${escapeHtml(e.razao_social)}</option>`).join("");
     const escolha = lista.length > 1
       ? `<label>Para qual empresa<select class="seletor-empresa-acompanhamento seletor-empresa-cartao"${empresaAcompanhamentoPronta ? "" : " disabled"}>${opcoes}</select></label>`
@@ -5335,6 +5337,8 @@
   async function aplicarPlanoNoSeletorEmpresa(empresas) {
     if (!planoDaConta) {
       try { const { data, error } = await window.__sbClient.rpc("meu_plano"); planoDaConta = error ? {} : (data || {}); } catch (_) { planoDaConta = {}; }
+      // Mesmo vínculo que operacao.html lê (meu_acesso_operacao): com empresa fixa, o cartão não oferece "+ Cadastrar empresa".
+      try { const { data } = await window.__sbClient.rpc("meu_acesso_operacao"); acessoEmpresaRestrita = Boolean(data?.empresa_id); } catch (_) { acessoEmpresaRestrita = false; }
     }
     const umaEmpresa = planoDaConta.max_cnpjs === 1 && empresas.length <= 1;
     document.querySelectorAll(".empresa-acompanhamento > label, .empresa-acompanhamento > a, .empresa-acompanhamento > .empresa-ajuda")
@@ -9325,7 +9329,8 @@
       return;
     }
     // "UASG 158465 pregão 90012/2026" ou "Tabatinga 026/2026": é um edital específico, vai para a busca pelo número.
-    if (window.__acharNumeroLivre?.(palavrasRaw)) return;
+    // Sem achado, segue a busca comum. Só espera quando o texto parece número de edital: busca comum não ganha espera.
+    if (window.__acharNumeroLivre && window.BuscaExtra?.lerBuscaLivre(palavrasRaw) && await window.__acharNumeroLivre(palavrasRaw)) return;
     const palavras = palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean);
     let raio = null;
     try {
