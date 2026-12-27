@@ -19,6 +19,7 @@
     let t = digitos(valor);
     if (!t) return '';
     if (t.length > 11 && t.startsWith('55')) t = t.slice(2);
+    if (t.length > 10 && t.startsWith('0')) t = t.slice(1); // (092) 98193-7781: zero de discagem antes do DDD
     if (t.length !== 10 && t.length !== 11) return null;
     return t.length === 11 ? t.replace(/^(\d{2})(\d{5})(\d{4})$/, '($1) $2-$3') : t.replace(/^(\d{2})(\d{4})(\d{4})$/, '($1) $2-$3');
   }

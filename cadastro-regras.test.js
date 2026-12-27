@@ -18,6 +18,7 @@ test('telefone: celular, fixo e com +55 saem no mesmo formato', () => {
   assert.equal(formatarTelefone('92981937781'), '(92) 98193-7781');
   assert.equal(formatarTelefone('+55 (92) 98193-7781'), '(92) 98193-7781');
   assert.equal(formatarTelefone('9233334444'), '(92) 3333-4444');
+  assert.equal(formatarTelefone('(092) 98193-7781'), '(92) 98193-7781');
   assert.equal(formatarTelefone(''), '');
 });
 
