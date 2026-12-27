@@ -10,32 +10,45 @@ const SINONIMOS = { entrega: ['execucao', 'fornecimento', 'entregues'], atestado
   garantia: ['garantias', 'caucao', 'seguro-garantia'], pagamento: ['liquidacao'], multa: ['multas', 'sancoes', 'penalidades'], visita: ['vistoria'], amostra: ['amostras', 'prova de conceito'] };
 const escaparRegex = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const contar = (texto, termo) => { let n = 0; for (let i = texto.indexOf(termo); i >= 0 && n < 5; i = texto.indexOf(termo, i + termo.length)) n += 1; return n; };
+// Palavras de instrução da pergunta (e da pergunta pronta "Comparar com o TR") que aparecem em quase todo
+// edital e não dizem o assunto: entravam como termo e empurravam a página certa para fora.
+const PALAVRAS_DE_INSTRUCAO = new Set('para deste desta empresa apresentar alguma alguns algum coisa participar cada item itens compare abaixo termo referencia cite trecho informe aponte toda todo divergencia estiver responda encontrado invente dados aparecem sistema fala minha nosso nossa'.split(' '));
+const NOMES_DE_ITENS = /^Itens:\s*(.+)$/m;
 
-// Teto de termos da pergunta. Cada termo varre o edital inteiro (~0,16 ms por termo em 292 mil letras): a
-// pergunta "Comparar com o TR" (5 itens, ~50 termos e ~100 expressões) gastou 32 ms de CPU e o Cloudflare
-// grátis (10 ms) devolvia 502 (Tabatinga 026/2026, 27/12/2026). Escolher os termos "mais raros" exigiria
-// varrer todos de novo; ficam os primeiros da pergunta, e a tela da comparação põe os nomes dos itens no começo.
-const MAX_TERMOS = 8;
+// Conta todos os termos numa só passada por página: uma regex com alternância (o mais longo primeiro).
+// Antes era uma varredura por termo e página: a pergunta "Comparar com o TR" (~35 termos) gastou 32 ms de CPU
+// no edital de Tabatinga 026/2026 (92 páginas) e o Cloudflare grátis (10 ms) devolvia 502 (27/12/2026).
+function contagemPorPagina(busca, termos) {
+  const ordem = new Map(termos.map(([t], k) => [t, k]));
+  // Nome de 3 letras (SAL, OVO) só como palavra inteira: dentro de "salário" não é o item.
+  const padrao = (t) => (t.length <= 3 ? `(?<![a-z])${escaparRegex(t)}(?![a-z])` : escaparRegex(t));
+  const alternancia = new RegExp([...ordem.keys()].sort((a, b) => b.length - a.length).map(padrao).join('|'), 'g');
+  return busca.map((b) => {
+    const contagem = new Array(termos.length).fill(0);
+    for (const [achado] of b.matchAll(alternancia)) { const k = ordem.get(achado); if (contagem[k] < 5) contagem[k] += 1; }
+    return contagem;
+  });
+}
 
 // Pontua cada página por termo raro (IDF), frequência e termos vizinhos da pergunta ("prazo de entrega").
 function pontuarPaginas(paginas, pergunta) {
   const busca = paginas.map((p) => semAcento(p.texto));
-  const todos = (semAcento(pergunta).match(/[\p{L}-]{4,}/gu) || []).filter((t) => !PALAVRAS_VAZIAS.has(t));
-  const escolhidos = new Set([...new Set(todos)].slice(0, MAX_TERMOS));
-  const principais = todos.filter((t) => escolhidos.has(t));
+  // Nomes de itens da comparação com o TR ("Itens: SAL; OVO; KIT") valem mesmo com 3 letras.
+  const nomes = (semAcento(pergunta.match(NOMES_DE_ITENS)?.[1] || '').match(/[\p{L}-]{3,}/gu) || []);
+  const todos = [...nomes, ...(semAcento(pergunta.replace(NOMES_DE_ITENS, '')).match(/[\p{L}-]{4,}/gu) || [])]
+    .filter((t) => !PALAVRAS_VAZIAS.has(t) && !PALAVRAS_DE_INSTRUCAO.has(t));
   const pesos = new Map();
-  for (const t of principais) { pesos.set(t, 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
+  for (const t of todos) { pesos.set(t, 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
   const termos = [...pesos];
-  // Uma só varredura por termo e página: a contagem também dá o IDF (antes eram duas).
-  const contagens = busca.map((b) => termos.map(([t]) => contar(b, t)));
+  if (!termos.length) return paginas.map((p) => ({ ...p, pontos: 0, ancora: -1 }));
+  const contagens = contagemPorPagina(busca, termos);
   const idf = termos.map((_, k) => Math.log((paginas.length + 1) / (contagens.filter((c) => c[k] > 0).length + 1)) + 0.1);
   // Expressão exata ("prazo de entrega") pesa mais que os mesmos termos espalhados pela página; vem por
   // último para a âncora do recorte ficar nela. O texto já está sem acento, então [a-z] basta (e é mais barato).
   // Só vizinhos na pergunta original, sem repetir par, e a regex só roda na página que tem os dois termos.
   const vistos = new Set();
   const pares = todos.slice(1).flatMap((b, i) => [b, ...(SINONIMOS[b] || [])].map((alt) => [todos[i], alt]))
-    .filter(([a, alt]) => a !== alt && escolhidos.has(a) && pesos.has(alt) && !vistos.has(`${a} ${alt}`) && vistos.add(`${a} ${alt}`))
+    .filter(([a, alt]) => a !== alt && !vistos.has(`${a} ${alt}`) && vistos.add(`${a} ${alt}`))
     .flatMap(([a, alt]) => [
       [a, alt, new RegExp(`${escaparRegex(a)}\\W+(?:[a-z0-9]+\\W+){1,2}${escaparRegex(alt)}`, 'g'), 1.5],
       [a, alt, new RegExp(`${escaparRegex(a)}\\W+(?:(?:de|da|do|das|dos|para|a|o)\\W+)?${escaparRegex(alt)}`, 'g'), 6]]);

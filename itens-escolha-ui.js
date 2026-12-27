@@ -117,12 +117,14 @@
   // Itens que não cabem ficam de fora e são contados (a pessoa compara o resto em outra rodada).
   // shortcut: no máximo 5 itens por pergunta (a IA responde bem poucos de cada vez); o resto a tela lista para a próxima rodada.
   const MAX_COMPARAR = 5;
+  const GENERICAS_ITEM = /^(material|materiais|servico|servicos|aquisicao|contratacao|fornecimento|caixa|unidade|und|tipo|item|lote|kit de|de|da|do|para|com)$/i;
   function perguntaComparacao(itens, limite = 3000) {
     const topo = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):';
-    // O servidor busca no edital só os primeiros termos da pergunta (CPU do Cloudflare grátis): os nomes dos
-    // itens vão na primeira linha, antes das instruções, para a busca achar as páginas deles no TR.
-    const nome = (i) => String(i.descricao || '').trim().split(/[\s,;:.]+/)[0].slice(0, 40);
-    const montarTexto = (linhas, nomes) => `${[...new Set(nomes)].join('; ')}\n${topo}${linhas.join('')}`;
+    // Linha "Itens: SAL; OVO BRANCO" no começo: o servidor busca esses nomes no edital mesmo com 3 letras
+    // (as outras palavras precisam de 4). Pula código numérico e palavra genérica ("MATERIAL", "SERVIÇO").
+    const nome = (i) => String(i.descricao || '').split(/[\s,;:.()/|-]+/)
+      .filter((p) => /\p{L}{3,}/u.test(p) && !GENERICAS_ITEM.test(p.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).slice(0, 2).join(' ').slice(0, 60);
+    const montarTexto = (linhas, nomes) => `Itens: ${[...new Set(nomes.filter(Boolean))].join('; ')}\n${topo}${linhas.join('')}`;
     const linhas = [], nomes = [];
     for (const i of itens) {
       const q = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');

@@ -32,20 +32,28 @@ test('documento sem paginação nem cláusulas continua verificável, sem págin
 });
 
 // Regressão 27/12/2026 (Tabatinga 026/2026): "Comparar com o termo de referência" manda ~35 termos e o
-// Cloudflare grátis (10 ms de CPU) devolvia 502. Só os 8 primeiros termos buscam; a tela põe os nomes dos itens no começo.
+// Cloudflare grátis (10 ms de CPU) devolvia 502. Agora todos os termos contam numa passada só por página.
 test('pergunta longa da comparação com o TR (nomes dos itens na 1ª linha): limita os termos e acha a página do item', () => {
   const comum = 'Quantidade unidade especificação descrição complementar marca indicada item termo referência sistema. ';
   const paginas = Array.from({ length: 80 }, (_, i) => `[Página ${i + 1}]\n${comum.repeat(30)}${i === 57 ? 'ABACATE Formato esferóide, casca verde. ' : ''}`);
   const texto = `--- TR.pdf ---\n${paginas.join('\n')}`;
-  const pergunta = 'ABACATE\nCompare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):\n- item 1: ABACATE | quantidade 300 KG';
+  const pergunta = 'Itens: ABACATE\nCompare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):\n- item 1: ABACATE | quantidade 300 KG';
   const { fontes } = prepararFontesPergunta(texto, pergunta, 3500);
   assert.ok(fontes.some((f) => f.pagina === '58' && f.texto.includes('ABACATE')), fontes.map((f) => f.pagina).join());
 });
 
-test('termos além do teto (8) não buscam: palavra só no fim de uma pergunta longa não escolhe página', () => {
-  const texto = `--- TR.pdf ---\n[Página 1]\nCapa do termo de referência. ${'Texto. '.repeat(40)}\n[Página 2]\nABACATE esferóide de primeira. ${'Texto. '.repeat(40)}`;
-  const longa = 'compare cada trecho informe quantidade unidade especificacao descricao complementar marca abacate';
-  const { fontes } = prepararFontesPergunta(texto, longa, 250);
-  assert.equal(fontes[0].pagina, '1'); // empate em zero: ordem do documento
-  assert.equal(prepararFontesPergunta(texto, 'abacate', 250).fontes[0].pagina, '2');
+
+test('palavras de instrução não tomam o lugar do assunto: acha a garantia e a visita (revisão 27/12)', () => {
+  const enche = 'O contratado observará as normas vigentes e as disposições deste instrumento para cada empresa participar. ';
+  const temas = { 20: 'A garantia contratual será de 5% do valor do contrato.', 41: 'A visita técnica é facultativa.' };
+  const texto = `--- Edital.pdf ---\n${Array.from({ length: 60 }, (_, i) => `[Página ${i + 1}]\n${enche.repeat(20)} ${temas[i + 1] || ''}`).join('\n')}`;
+  const pags = (q) => prepararFontesPergunta(texto, q, 5000).fontes.map((f) => f.pagina);
+  assert.ok(pags('Para participar deste pregão a empresa precisa apresentar alguma coisa a mais, e qual o valor da garantia contratual?').includes('20'));
+  assert.ok(pags('O edital fala alguma coisa sobre pagamento, garantia, multa por atraso e visita técnica?').includes('41'));
+});
+
+test('nomes de item com 3 letras (SAL, OVO) da linha "Itens:" buscam como palavra inteira', () => {
+  const texto = '--- TR.pdf ---\n[Página 1]\n' + 'Salário e universal. '.repeat(30) + '\n[Página 2]\n' + 'Texto comum. '.repeat(30) + 'Item 14: SAL refinado iodado. Item 15: OVO branco.';
+  const { fontes } = prepararFontesPergunta(texto, 'Itens: SAL; OVO\nCompare cada item abaixo com o Termo de Referência.', 400);
+  assert.equal(fontes[0].pagina, '2');
 });
