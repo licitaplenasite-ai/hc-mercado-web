@@ -1597,7 +1597,7 @@ exports.handler = async (event) => {
   const documental = require("../_pergunta_documental");
   const pagamento = modo === "pergunta" && documental.responderPagamento(textoEdital, pergunta);
   if (pagamento) return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(pagamento, coberturaLeitura?.parcial, false), estrutura: null, textoEdital, fonteLida, motivoFonteNaoLida,
-    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false), erro: null }) };
+    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false, coberturaLeitura?.documentosNaoLidos), erro: null }) };
   if (modo !== "resumo" && !haProvedorConfigurado(process.env)) {
     // Texto para o cliente; o nome das variáveis (GEMINI_API_KEY etc.) fica só no log do servidor.
     console.warn("ia-edital: nenhum provedor de IA configurado (GEMINI_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_AI_TOKEN ou GROQ_API_KEY)");
@@ -1632,7 +1632,7 @@ exports.handler = async (event) => {
     // evidencias/avisos: citação estruturada da Plena (trecho literal, documento, página, cláusula e link oficial),
     // montada aqui a partir das fontes validadas; o texto da IA nunca vira link nem página.
     return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(resposta, coberturaLeitura?.parcial, contexto.selecaoParcial), estrutura: null, textoEdital: textoEdital || null, fonteLida, motivoFonteNaoLida,
-      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial), erro: null }) };
+      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial, coberturaLeitura?.documentosNaoLidos), erro: null }) };
   }
 
   // modo === "resumo"
@@ -1823,9 +1823,9 @@ async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInte
   const base = pncp ? { ...edital, ...((await buscarFichaCanonica(numero)) || {}) } : edital;
   const ficha = Object.fromEntries(CAMPOS_FICHA_PERGUNTA.filter((c) => base[c] !== undefined && base[c] !== null && base[c] !== "")
     .map((c) => [c, String(base[c]).slice(0, 2000)]));
+  const leituraPedida = Boolean((await fila)?.ok);
   const r = await require("../_pergunta_pdf").responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
-    pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura });
-  await fila;
+    pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura, leituraPedida });
   return { statusCode: 200, headers, body: JSON.stringify({ resposta: [r.resposta, ...r.avisos].join("\n\n"), estrutura: null, fonteLida: r.lidoDoPdf, leituraNaHora: true,
     documento: r.documento, avisos: r.avisos, evidencias: [], dossieEmPreparacao: pncp, erro: null }) };
 }

@@ -501,7 +501,11 @@
       const ev = Array.isArray(d?.evidencias) ? d.evidencias : [];
       saida.dataset.situacao = erro ? 'erro' : 'ok';
       const linkEdital = linkPncp(idPncp);
+      // Com trechos, os avisos de cobertura (leitura parcial, anexo não lido) vêm antes da lista: sem eles o cliente
+      // acha que o TR foi lido inteiro e cota pela tela do sistema.
+      const avisos = !erro && ev.length && Array.isArray(d?.avisos) ? d.avisos.slice(0, 4).map((a) => h('p', { classe: 'itens-apoio', texto: String(a).slice(0, 600) })) : [];
       saida.replaceChildren(
+        ...avisos,
         h('p', { texto: erro || (ev.length ? 'Trechos do edital/TR sobre estes itens. Compare com a descrição da lista:' : 'Resposta da leitura do edital:') }),
         ...(erro ? (linkEdital ? [h('p', {}, h('a', { href: linkEdital, target: '_blank', rel: 'noopener', texto: 'Abrir o edital e o termo de referência no PNCP' }))] : []) : ev.length
           ? [h('ul', {}, ...ev.slice(0, 30).map((c) => h('li', {}, h('span', { texto: String(c.trecho || '') }), ' ',

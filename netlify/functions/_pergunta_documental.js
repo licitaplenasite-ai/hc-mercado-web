@@ -23,12 +23,22 @@ function contagemPorPagina(busca, termos) {
   // Nome de 3 letras (SAL, OVO) só como palavra inteira: dentro de "salário" não é o item.
   const padrao = (t) => (t.length <= 3 ? `(?<![a-z])${escaparRegex(t)}(?![a-z])` : escaparRegex(t));
   const alternancia = new RegExp([...ordem.keys()].sort((a, b) => b.length - a.length).map(padrao).join('|'), 'g');
+  // A alternância consome o mais longo ("seguro-garantia", "garantias"): o termo contido nele ("garantia") também conta.
+  const contidos = termos.map(([t]) => termos.map(([u], j) => (u !== t && u.length > 3 && t.includes(u) ? j : -1)).filter((j) => j >= 0));
   return busca.map((b) => {
     const contagem = new Array(termos.length).fill(0);
-    for (const [achado] of b.matchAll(alternancia)) { const k = ordem.get(achado); if (contagem[k] < 5) contagem[k] += 1; }
+    for (const [achado] of b.matchAll(alternancia)) {
+      const k = ordem.get(achado);
+      for (const j of [k, ...contidos[k]]) if (contagem[j] < 5) contagem[j] += 1;
+    }
     return contagem;
   });
 }
+
+// Teto de termos distintos (CPU do Cloudflare grátis): primeiro os nomes da linha "Itens:", depois os temas
+// que decidem a participação, depois o resto na ordem da pergunta.
+const MAX_TERMOS_DISTINTOS = 40;
+const TERMOS_FORTES = /^(?:garantia|caucao|visita|vistoria|amostra|atestad|indice|liquidez|solvencia|microempresa|pequeno|epp$|exclusiv|cota|habilitac|prazo|entrega|pagamento|multa)/;
 
 // Pontua cada página por termo raro (IDF), frequência e termos vizinhos da pergunta ("prazo de entrega").
 function pontuarPaginas(paginas, pergunta) {
@@ -41,7 +51,9 @@ function pontuarPaginas(paginas, pergunta) {
   // Nome do item pesa 3x: a descrição do item repete "casca, polpa, qualidade…", que está em toda página do TR,
   // e o ACHOCOLATADO da pág. 2 do TR de Tabatinga ficava de fora (medido no texto real em 27/12/2026).
   const nomesDoItem = new Set(nomes);
-  for (const t of todos) { if (!pesos.has(t)) pesos.set(t, nomesDoItem.has(t) ? 3 : 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
+  const distintos = [...new Set(todos)];
+  const escolhidos = new Set([...new Set([...nomes.filter((t) => distintos.includes(t)), ...distintos.filter((t) => TERMOS_FORTES.test(t)), ...distintos])].slice(0, MAX_TERMOS_DISTINTOS));
+  for (const t of todos) { if (!escolhidos.has(t)) continue; if (!pesos.has(t)) pesos.set(t, nomesDoItem.has(t) ? 3 : 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
   const termos = [...pesos];
   if (!termos.length) return paginas.map((p) => ({ ...p, pontos: 0, ancora: -1 }));
   const contagens = contagemPorPagina(busca, termos);
@@ -51,7 +63,7 @@ function pontuarPaginas(paginas, pergunta) {
   // Só vizinhos na pergunta original, sem repetir par, e a regex só roda na página que tem os dois termos.
   const vistos = new Set();
   const pares = todos.slice(1).flatMap((b, i) => [b, ...(SINONIMOS[b] || [])].map((alt) => [todos[i], alt]))
-    .filter(([a, alt]) => a !== alt && !vistos.has(`${a} ${alt}`) && vistos.add(`${a} ${alt}`))
+    .filter(([a, alt]) => a !== alt && pesos.has(a) && pesos.has(alt) && !vistos.has(`${a} ${alt}`) && vistos.add(`${a} ${alt}`))
     .flatMap(([a, alt]) => [
       [a, alt, new RegExp(`${escaparRegex(a)}\\W+(?:[a-z0-9]+\\W+){1,2}${escaparRegex(alt)}`, 'g'), 1.5],
       [a, alt, new RegExp(`${escaparRegex(a)}\\W+(?:(?:de|da|do|das|dos|para|a|o)\\W+)?${escaparRegex(alt)}`, 'g'), 6]]);
@@ -238,9 +250,12 @@ function citacoesDocumentais(texto, fontes, numeroControlePNCP) {
     .map((c) => ({ ...c, url: urlDocumentoPncp(numeroControlePNCP, c.documento) }));
 }
 
-function avisosDeCobertura(leituraParcial, selecaoParcial) {
+function avisosDeCobertura(leituraParcial, selecaoParcial, naoLidos = []) {
   const avisos = [];
   if (leituraParcial) avisos.push('Atenção: a leitura dos documentos é parcial. Confira também o material não lido.');
+  // O nome do que não foi lido: o cliente precisa saber qual anexo abrir à mão (divergência TR × sistema).
+  const lista = Array.isArray(naoLidos) ? naoLidos.map(String).filter(Boolean) : [];
+  if (lista.length) avisos.push(`Não lido automaticamente: ${lista.slice(0, 5).join('; ')}${lista.length > 5 ? `; e mais ${lista.length - 5}` : ''}.`);
   if (selecaoParcial) avisos.push('Esta resposta usa uma seleção de trechos da fonte armazenada; não equivale à análise integral do edital.');
   return avisos;
 }

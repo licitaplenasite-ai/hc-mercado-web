@@ -68,3 +68,23 @@ test('página no formato do robô vai inteira: item fora de cláusula numerada n
   assert.equal(achou.documento, 'anexo.zip/tr.pdf');
   assert.equal(achou.pagina, '2');
 });
+
+test('pergunta com mais de 40 termos: nome do item e tema forte entram mesmo no fim da pergunta (revisão 27/12)', () => {
+  const enche = Array.from({ length: 60 }, (_, i) => `palavra${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}x`).join(' ');
+  const texto = `--- Edital.pdf ---\n[Página 1]\n${'Texto comum do edital. '.repeat(40)}\n[Página 2]\n${'Texto comum do edital. '.repeat(40)} A garantia contratual será de 5%.\n[Página 3]\n${'Texto comum do edital. '.repeat(40)} Item 9: ACHOCOLATADO em pó.`;
+  const pags = (q) => prepararFontesPergunta(texto, q, 1500).fontes.map((f) => f.pagina);
+  assert.ok(pags(`${enche} e qual a garantia?`).includes('2'));
+  assert.ok(pags(`Itens: ACHOCOLATADO\n${enche}`).includes('3'));
+});
+
+test('termo contido em outro mais longo também conta (garantia dentro de seguro-garantia)', () => {
+  const texto = `--- Edital.pdf ---\n[Página 1]\n${'Texto comum do edital. '.repeat(40)}\n[Página 2]\n${'Texto comum do edital. '.repeat(40)} Aceita-se seguro-garantia ou garantias bancárias.`;
+  assert.equal(prepararFontesPergunta(texto, 'Qual garantia?', 800).fontes[0].pagina, '2');
+});
+
+test('avisos de cobertura nomeiam o anexo não lido (até 5)', () => {
+  const { avisosDeCobertura } = require('../_pergunta_documental');
+  const avisos = avisosDeCobertura(true, false, ['A (#1): x', 'B (#2): y', 'C', 'D', 'E', 'F', 'G']);
+  assert.match(avisos.join(' '), /Não lido automaticamente: A \(#1\): x; B \(#2\): y; C; D; E; e mais 2\./);
+  assert.equal(avisosDeCobertura(false, false).length, 0);
+});
