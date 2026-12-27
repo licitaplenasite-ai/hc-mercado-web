@@ -137,14 +137,19 @@ async function main() {
     await passo('1366 claro: 16 opções x 3 voltas, menu e itens no mesmo lugar e item ativo certo', p, () => percorrer(p, 3, '1366-claro'));
     await p.screenshot({ path: path.join(PRINTS, '1366-claro.png') });
     await passo('voltar/avançar: Órgãos -> Prospecção -> Analisar concorrente -> Boletim -> Quadros -> Preços e de volta', p, () => sequenciaVoltar(p));
-    await passo('"← Voltar" da tela de Órgãos volta à tela de onde se veio (Analisar concorrente -> Prospecção -> Órgãos -> Voltar)', p, async () => {
-      for (const r of ['painel#empresa', 'prospeccao', 'orgao']) { await p.click(`#casca-menu a[data-rota="${r}"]:not(.casca-marca)`); await naRota(p, r); }
-      const f = await (await p.waitForSelector('.casca-tela.ativa')).contentFrame();
+    await passo('Órgãos não sai para a ferramenta anterior: Analisar concorrente -> Órgãos (sem botão na lista) -> ficha -> "Lista de órgãos" -> continua em Órgãos', p, async () => {
+      for (const r of ['painel#empresa', 'orgao']) { await p.click(`#casca-menu a[data-rota="${r}"]:not(.casca-marca)`); await naRota(p, r); }
+      let f = await (await p.waitForSelector('.casca-tela.ativa')).contentFrame();
+      exigir(await f.$eval('#fo-voltar', (a) => a.hidden), 'botão aparece na lista de Órgãos');
+      await f.evaluate(() => { location.href = 'orgao.html?cnpj=05830872000109'; }); // como o "Abrir ficha" da lista (catálogo local vazio)
+      await f.waitForSelector('#fo-voltar:not([hidden])');
       await f.click('#fo-voltar');
-      await naRota(p, 'prospeccao');
-      exigir(await p.evaluate(() => document.querySelector('#casca-menu a.ativo')?.dataset.rota) === 'prospeccao', 'ativo errado');
-      await p.goBack(); await naRota(p, 'painel#empresa');
-      return p.url().replace(SITE, '') + ' depois do Voltar e do voltar do navegador';
+      await naRota(p, 'orgao');
+      f = await (await p.waitForSelector('.casca-tela.ativa')).contentFrame();
+      await f.waitForFunction(() => !location.search.includes('cnpj=') && document.getElementById('fo-voltar')?.hidden && !document.querySelector('.carregando-logo'));
+      exigir(await f.$eval('#fo-voltar', (a) => a.hidden) && !(await f.evaluate(() => location.search.includes('cnpj='))), 'não voltou à lista');
+      exigir(await p.evaluate(() => document.querySelector('#casca-menu a.ativo')?.dataset.rota) === 'orgao', 'ativo errado');
+      return p.url().replace(SITE, '') + ' depois de Lista de órgãos';
     });
     await passo('tema escuro: 16 opções, menu parado', p, async () => {
       const f = await (await p.waitForSelector('.casca-tela.ativa')).contentFrame();

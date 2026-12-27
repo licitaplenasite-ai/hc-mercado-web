@@ -81,7 +81,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   .tabela td.item{max-width:none}
 }
 </style>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css"><link rel="stylesheet" href="crm-orgao.css?v=20261207a"><link rel="stylesheet" href="seletor-ufs.css"><link rel="stylesheet" href="orgaos-navegacao.css?v=20261124a">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css"><link rel="stylesheet" href="crm-orgao.css?v=20261227a"><link rel="stylesheet" href="seletor-ufs.css"><link rel="stylesheet" href="orgaos-navegacao.css?v=20261124a">
 </head>
 <body>
 <header><div class="topo-marca-linha"><button id="nav-gaveta-btn" type="button" aria-controls="menu-principal" aria-expanded="false">Menu</button><a class="marca" href="painel.html" title="Voltar ao painel principal"><span class="marca-placa"><img src="logo-icone.svg" alt=""></span>LicitaPlena</a></div><div class="acoes"><button class="btn tema-icone" id="btn-tema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">☾</button></div></header>
@@ -115,7 +115,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
 </nav>
 <div class="nav-gaveta-fundo" id="nav-gaveta-fundo" hidden></div>
 <main id="ficha-orgao">
-  <a class="fo-voltar" href="processos.html" id="fo-voltar">&larr; Voltar</a>
+  <a class="fo-voltar" href="orgao.html" id="fo-voltar" hidden>&larr; Lista de órgãos</a>
   <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
   <div id="fo-conteudo"><div class="carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando a ficha do órgão…</div></div>
 </main>
@@ -139,7 +139,9 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   const ESFERAS = { M: 'Municipal', E: 'Estadual', F: 'Federal', D: 'Distrital' };
 
   function aviso(texto, tipo) { const a = $('aviso'); a.className = 'aviso' + (texto ? ' ' + (tipo || 'info') : ''); a.textContent = texto || ''; }
-  if (document.referrer && new URL(document.referrer).origin === location.origin) $('fo-voltar').addEventListener('click', (ev) => { ev.preventDefault(); history.back(); });
+  // 27/12 (dono): o antigo history.back() saía de Órgãos para a ferramenta anterior da casca. Agora o link só leva à
+  // lista de Órgãos (com os filtros, se a ficha veio dela) e só aparece na ficha; na lista, o menu lateral basta.
+  try { const r = new URL(document.referrer); if (r.origin === location.origin && /^\/orgao(\.html)?$/.test(r.pathname) && !r.searchParams.has('cnpj') && !r.searchParams.has('nome')) $('fo-voltar').href = r.pathname + r.search; } catch { /* sem referrer */ }
 
   $('btn-tema').addEventListener('click', () => {
     const claro = document.documentElement.classList.toggle('tema-claro');
@@ -165,6 +167,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
   let fichaDoSalvo = false;
   function abrir() {
     if (!estado.alvo.cnpj && !estado.alvo.nome) return mostrarInicio();
+    $('fo-voltar').hidden = false;
     const salvo = ET?.lerDados(nomeFicha);
     if (salvo && !estado.ficha) { CAMPOS_FICHA.forEach((k) => { estado[k] = salvo.dado[k]; }); fichaDoSalvo = true; document.title = `${estado.nome || 'Órgão'} — Ficha do órgão — LicitaPlena`; desenhar(); }
     return carregarFicha();
