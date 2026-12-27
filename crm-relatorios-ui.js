@@ -356,7 +356,7 @@
     if (salvo && !estado.processos.length) {
       try { Object.assign(estado, JSON.parse(salvo.dado)); desenhar(raiz); desenhado = salvo.dado; } catch { /* salvo estragado: busca como antes */ }
     }
-    if (!raiz.innerHTML.trim()) raiz.innerHTML = '<div class="carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando previsão e perdas…</div>';
+    if (!raiz.innerHTML.trim()) raiz.innerHTML = '<div class="carregando-logo compacto" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Carregando previsão e perdas…</div>';
     estado.carregando = (async () => {
       try {
         if (global.__clientePronto) await global.__clientePronto;
