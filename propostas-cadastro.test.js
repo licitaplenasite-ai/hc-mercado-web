@@ -174,4 +174,5 @@ test('escolha do "Vou participar": esconde só os itens desmarcados e sem valor'
   const itens = [{ ...base, item: '1' }, { ...base, item: '2' }, { ...base, item: '3', valorUnitario: '4.5' }, { ...base, item: '4' }];
   assert.deepStrictEqual(P.itensDaEscolha(itens, fora).map((i) => i.item), ['1', '3', '4']); // 3 tem valor: fica à vista
   assert.strictEqual(P.itensDaEscolha(itens, null).length, 4);
+  assert.deepStrictEqual(P.itensDaEscolha(itens, fora, (i) => i.item === '2').map((i) => i.item), ['1', '2', '3', '4']); // valor por corrigir não some
 });

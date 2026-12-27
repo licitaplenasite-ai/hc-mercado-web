@@ -17,6 +17,7 @@
   function iniciar(sb) {
     const $ = (id) => document.getElementById(id);
     const estado = { orgId: null, sessao: null, processo: null, itens: [], sujo: false, semTabela: false, buscando: 0, digitado: new Map(), fora: null, soEscolhidos: true };
+    const temDigitado = (i) => ['valorUnitario', 'piso'].some((c) => estado.digitado.has(chaveDigitado(i.item, c)));
     function aviso(texto, tipo = 'info') { const e = $('aviso'); e.textContent = texto || ''; e.className = texto ? `aviso ${tipo}` : 'aviso'; }
     // Valor guardado -> campo: "11.87" vira "11,8700"; o que não dá para ler aparece como foi digitado.
     const campoValor = (t) => { if (!t) return ''; const n = L.lerValor(t); return n === null ? t : L.reais4(n); };
@@ -76,7 +77,7 @@
       $('ed-objeto').textContent = p.objeto || '';
       // O texto do item no sistema (catálogo padrão) muitas vezes difere do termo de referência: o atalho fica no cabeçalho.
       const edital = linkSeguro(p.url_origem);
-      $('ed-edital').parentElement.hidden = !edital; if (edital) $('ed-edital').href = edital;
+      $('ed-edital').parentElement.hidden = !edital; if (edital) { $('ed-edital').href = edital; $('ed-edital').textContent = /^https:\/\/([a-z0-9-]+\.)*pncp\.gov\.br\//i.test(edital) ? 'Abrir o edital e o termo de referência no PNCP' : 'Abrir o edital e o termo de referência'; }
       mostrarVigia();
       const salvo = await sb.from('operacao_propostas').select('status,itens').eq('processo_id', p.id).maybeSingle();
       if (salvo.error) { estado.semTabela = semTabela(salvo.error); aviso(estado.semTabela ? AVISO_SQL : 'Não foi possível ler a proposta salva. Não salve agora para não perder o que já estava lá; recarregue em instantes.', 'erro'); }
@@ -97,7 +98,7 @@
       const doKit = kit.error ? [] : (kit.data || []).filter((k) => k.participar !== false);
       estado.fora = kit.error ? null : L.foraDaEscolha(kit.data); estado.soEscolhidos = true;
       estado.itens = L.mesclarComPncp(pncp, salvo.data?.itens, doKit);
-      const escolhidos = L.itensDaEscolha(estado.itens, estado.fora).length;
+      const escolhidos = L.itensDaEscolha(estado.itens, estado.fora, temDigitado).length;
       const daEscolha = pncp.length && escolhidos < estado.itens.length ? ` Mostrando só os ${escolhidos} itens que você marcou em "Vou participar".` : '';
       if (!salvo.error && pncp.length && estado.itens.some((i) => i.doKit)) aviso(`Os valores que já estavam nos itens do processo foram trazidos para cá. Confira e salve.${daEscolha}`);
       else if (!salvo.error && daEscolha) aviso(daEscolha.trim());
@@ -145,7 +146,7 @@
         <td data-rotulo="Fabricante"><input data-campo="fabricante" value="${esc(i.fabricante)}" aria-label="Fabricante do item ${k}"></td>
       </tr>${avisos.length ? `<tr class="linha-aviso" data-aviso="${k}"><td colspan="10">${avisos.map((a) => esc(a.mensagem)).join('<br>')}</td></tr>` : ''}`;
     }
-    const visiveis = () => (estado.soEscolhidos ? L.itensDaEscolha(estado.itens, estado.fora) : estado.itens);
+    const visiveis = () => (estado.soEscolhidos ? L.itensDaEscolha(estado.itens, estado.fora, temDigitado) : estado.itens);
     function resumo() {
       const { lote, pendentes } = L.montarLote(estado.itens);
       const total = lote.reduce((s, l) => s + (L.totalCentavos(l.quantidade, l.valorUnitario) ?? 0n), 0n);
@@ -153,7 +154,7 @@
       $('ed-resumo').innerHTML = `<span class="selo ${status === 'pronta' ? 'ok' : ''}">${status === 'pronta' ? 'Pronta para preencher' : 'Rascunho'}</span>
         <span>${lote.length} de ${estado.itens.length} itens cotados</span><span>Total: <b>${L.reais2(total)}</b></span>
         ${pendentes.length || estado.digitado.size ? `<span class="erro-texto">${Math.max(pendentes.length, estado.digitado.size)} ${Math.max(pendentes.length, estado.digitado.size) === 1 ? 'item precisa' : 'itens precisam'} de ajuste</span>` : ''}`;
-      const escondidos = estado.itens.length - L.itensDaEscolha(estado.itens, estado.fora).length;
+      const escondidos = estado.itens.length - L.itensDaEscolha(estado.itens, estado.fora, temDigitado).length;
       $('btn-escolha').hidden = !escondidos;
       $('btn-escolha').textContent = estado.soEscolhidos ? `Mostrar todos os itens do edital (+${escondidos})` : 'Mostrar só os que vou participar';
       const usaveis = visiveis().filter((i) => !String(i.valorUnitario ?? '').trim() && !estado.digitado.has(chaveDigitado(i.item, 'valorUnitario')) && L.lerValor(i.referencia) !== null).length;

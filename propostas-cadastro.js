@@ -188,8 +188,9 @@
     return new Set(lista.filter((k) => k?.participar === false).map((k) => chaveItem(k.identificador)));
   }
   // Itens da tela com a escolha aplicada. Item com valor nunca some (ele entra na proposta, a pessoa precisa vê-lo).
-  function itensDaEscolha(itens, fora) {
-    return fora ? itens.filter((i) => !fora.has(chaveItem(i.item)) || textoLivre(i.valorUnitario)) : itens;
+  // `pendente(i)`: item com valor digitado ainda por corrigir também fica à vista, senão o erro some da tela.
+  function itensDaEscolha(itens, fora, pendente = () => false) {
+    return fora ? itens.filter((i) => !fora.has(chaveItem(i.item)) || textoLivre(i.valorUnitario) || pendente(i)) : itens;
   }
 
   const api = { foraDaEscolha, itensDaEscolha, empresaDaProposta, referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
