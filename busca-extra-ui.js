@@ -128,7 +128,9 @@
       let achados = [];
       if (uasg) {
         const cliente = await sb();
-        const { data } = await cliente.from("oportunidades_abertas").select("dado").eq("dado->>codigoUnidade", uasg.replace(/^0+/, "")).limit(200);
+        // O robô grava a UASG com zero à esquerda ("070011"); quem digita pode tirar: consulta as duas formas.
+        const semZeros = uasg.replace(/^0+/, "");
+        const { data } = await cliente.from("oportunidades_abertas").select("dado").in("dado->>codigoUnidade", [...new Set([semZeros, semZeros.padStart(6, "0")])]).limit(200);
         achados = (data || []).map((l) => l.dado).filter((r) => BX.mesmoNumero(r, uasg, numero));
       }
       for (const texto of achados.length ? [] : BX.consultasNumero(chave, numero)) {

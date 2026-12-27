@@ -220,3 +220,11 @@ test("DOU/Querido Diário: vínculo, link do processo e valor sobrevivem à rele
   const antigo = new Map([["fonte:qd:a", { chaves: [], fonteId: "qd", ...anteriorDoBanco({ uf: "AM", mun: "Silves", orgao: "Prefeitura Municipal de Silves", mod: "Pregão - Eletrônico", num: "40", ano: "2026", vinculado: CONTROLE }) }]]);
   assert.deepEqual(decidir([], pncpCom(linhaPncp), antigo).apagar, []);
 });
+
+// Revisão 27/12: número que já traz o ano não ganha o ano de novo ("010/2026/2026", "5/2025/2026").
+test("aplicarDisputa: número com ano já dentro fica como veio", () => {
+  const base = { modalidadeNome: "Pregão Eletrônico", anoCompra: 2026 };
+  assert.equal(aplicarDisputa({ ...base, numeroCompra: "010/2026" }, "").numero, "010/2026");
+  assert.equal(aplicarDisputa({ ...base, numeroCompra: "5/2025" }, "").numero, "5/2025");
+  assert.equal(aplicarDisputa({ ...base, numeroCompra: "33" }, "").numero, "33/2026");
+});

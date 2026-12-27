@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(__dirname, "..", "painel.html"), "utf8");
 const inicio = html.indexOf("  function dadosStatusOperacional(");
 const fim = html.indexOf("  function classePrazoKanban(", inicio);
 assert.ok(inicio > 0 && fim > inicio);
-const codigo = html.slice(inicio, fim);
+const codigo = html.match(/ {2}function numeroComAno\([\s\S]*?\n {2}\}/)[0] + "\n" + html.slice(inicio, fim);
 
 function criarBanco(existente = null, prazos = [], falhas = {}) {
   const gravacoes = [];

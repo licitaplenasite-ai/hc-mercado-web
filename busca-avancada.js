@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 // Regras puras da busca do painel (Encontrar Licitações): raio em km e região, filtros salvos com
 // nome, "sem interesse" e a sugestão de palavras da IA. Sem DOM nem rede: o painel e a function
 // monte-busca-ia usam este mesmo arquivo, e busca-avancada.test.js o testa.
@@ -64,9 +64,12 @@
   }
 
   const listaDeTexto = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
+  // Palavra inteira + plural (CasarTermos.contem, a mesma regra do boletim por e-mail). No navegador casar-termos.js
+  // carrega depois deste arquivo: a referência é lida na hora da chamada.
+  const casar = () => raiz.CasarTermos || require("./casar-termos.js");
+  const temPalavra = (termo) => casar().palavras(termo).length > 0;
   function textoExcluido(objeto, excluir) {
-    const t = norm(objeto);
-    return listaDeTexto(excluir).some((e) => norm(e) && t.includes(norm(e)));
+    return listaDeTexto(excluir).some((e) => casar().contem(objeto, e));
   }
 
   // Filtro salvo com nome: só estes campos entram (nada de dado do edital nem do usuário além do que ele digitou).
@@ -181,8 +184,8 @@
     return f;
   }
   function passaNoBoletim(objeto, f) {
-    const t = norm(objeto);
-    return !textoExcluido(objeto, f && f.excluir) && termosDoCampo(f && f.limitar).every((p) => t.includes(norm(p)));
+    return !textoExcluido(objeto, f && f.excluir)
+      && termosDoCampo(f && f.limitar).every((p) => !temPalavra(p) || casar().contem(objeto, p));
   }
 
   const api = { REGIOES, LIMITES, norm, distanciaKm, criarIndice, coordenada, origemDoTexto, sugerirCidades, ufsNoRaio, dentroDoRaio, textoExcluido, limparFiltro, nomeValido, resumoFiltro, ufsParaRestaurar, resumoUfs, limparDescricao, sanitizarSugestao, extrairJson, prazoBrasilia, momentoDoAviso, extrasDoBoletim, passaNoBoletim };

@@ -32,7 +32,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
 <script src="fetch-sessao.js"></script>
-<script src="resumo-modelo.js?v=0d37a39ef41d"></script>
+<script src="resumo-modelo.js?v=82c92664009a"></script>
 <script src="resumo-email.js?v=bac81f5d9b2d"></script>
 <script src="capag.js?v=80af04aa6d9e"></script>
 <script src="defesa-licitante.js?v=0fc91f5a970b"></script>
@@ -3056,8 +3056,7 @@
     const cartao = (icone, rotulo, valor, selo) => `<div class="modal-ia-cartao-topo"><div class="resumo-cartao-rotulo">${iconeResumo(icone)}${escapeHtml(rotulo)}</div><div class="resumo-cartao-valor">${escapeHtml(valor)}</div>${selo ? `<span class="resumo-selo">${escapeHtml(selo)}</span>` : ""}</div>`;
     alvo.style.display = "grid";
     alvo.innerHTML = cartao("currency-dollar", "Valor Estimado", c.valor) + cartao("file-text", "Modalidade", c.modalidade, c.modoDisputa) + cartao("calendar", "Data da Sessão", c.data, c.dias);
-    const numeroOficial = iaEditalAtual?.numeroCompra && iaEditalAtual?.anoCompra
-      ? `${iaEditalAtual.numeroCompra}/${iaEditalAtual.anoCompra}` : modelo.numero;
+    const numeroOficial = numeroComAno(iaEditalAtual?.numeroCompra, iaEditalAtual?.anoCompra) || modelo.numero;
     document.getElementById("modal-ia-titulo").textContent = /^\d{14}-\d-\d+\/\d{4}$/.test(numeroOficial || "")
       ? `Resumo do Edital — PNCP ${numeroOficial}` : `Resumo do Edital ${numeroOficial || ""}`.trim();
     const subtitulo = document.getElementById("modal-ia-subtitulo");
@@ -4677,6 +4676,15 @@
     return txt.toString().normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
   }
 
+  // "010/2026" com ano 2026 fica "010/2026", não "010/2026/2026": fonte fora do PNCP já grava o ano no número
+  // (auditoria 27/12, também no "Processo" criado do edital). Número que já traz um ano ("5/2025", "010/26") vale como
+  // veio. Mesma regra em resumo-modelo.js, netlify/functions/lib/ia-edital.js e scripts/fontes/disputa.js.
+  function numeroComAno(numero, ano) {
+    if (!numero || !ano) return "";
+    const n = String(numero).trim();
+    return /\/\d{2,4}$/.test(n) ? n : `${n}/${ano}`;
+  }
+
   // Regra única com o boletim por e-mail (casar-termos.js): sem acento, plural = singular, palavras em qualquer ordem,
   // palavra inteira ("obra" não acha "manobra") e sinônimos de termos-mercado.js.
   function bateComSegmento(texto, palavras) {
@@ -5043,7 +5051,7 @@
     const prazoPropostas = dataOperacional(edital.encerramento, true);
     const sessaoExplicita = dataOperacional(edital.dataSessao || edital.data_sessao, true);
     const url = linkPncp(edital.numeroControlePNCP) || edital.link || null;
-    const numeroCompra = edital.numeroCompra && edital.anoCompra ? `${edital.numeroCompra}/${edital.anoCompra}` : null;
+    const numeroCompra = numeroComAno(edital.numeroCompra, edital.anoCompra) || null;
     const origem = {
       objeto: edital.objeto || "Oportunidade do Boletim", orgao: edital.orgao || null,
       numero: numeroCompra || edital.numeroControlePNCP || null, modalidade: edital.modalidade || null,
@@ -5513,6 +5521,16 @@
     if (dias < 0) return "Encerrado";
     if (dias === 0) return "Vence hoje";
     return dias === 1 ? "Vence em 1 dia" : `Vence em ${dias} dias`;
+  }
+  // Filtro "Recebendo proposta" (auditoria 27/12: vinham editais com fim de propostas já passado, BLL em habilitação):
+  // vale o fim das propostas (com hora, Brasília) contra agora; sem data, a situação da fonte.
+  const SITUACAO_SEM_PROPOSTA = /encerrad|revogad|anulad|homologad|fracassad|desert|cancelad|suspens|habilita|julgament|adjudicad/i;
+  function recebendoProposta(r, agora = Date.now()) {
+    // "2026-12-18T00:00:00" (fieam.js grava assim) é só a data: vale até 23:59:59 de Brasília.
+    const prazo = prazoEfetivo(r);
+    const fim = instantePrazo(/^\d{4}-\d{2}-\d{2}T00:00(:00)?$/.test(String(prazo || "")) ? String(prazo).slice(0, 10) : prazo);
+    if (fim !== null) return fim >= agora && !/revogad|anulad/i.test(String(r.situacaoCompraNome || ""));
+    return !SITUACAO_SEM_PROPOSTA.test(String(r.situacaoCompraNome || r.situacao || ""));
   }
   function venceEmAteDias(iso, limite, agora = Date.now()) {
     const dias = diasParaPrazo(iso, agora);
@@ -6939,6 +6957,8 @@
               ? item.fonte_orcamentaria_nome.join(", ")
               : null,
             situacaoCompraNome: item.situacao_nome || null,
+            // Sem ele o filtro de faixa de valor descartava todo edital vindo só da busca ao vivo (auditoria 27/12).
+            valorTotalEstimado: item.valor_total_estimado ?? null,
             codigoUnidade: item.unidade_codigo || null,
             esferaId: item.esfera_id || null,
             usuarioNome: item.usuario_nome || null,
@@ -7034,7 +7054,7 @@
   // "Pregão Eletrônico 019/2026" no topo do card. Sem número/ano do PNCP (comum em
   // Dispensa), mostra só a modalidade — nunca inventa número.
   function identificacaoCompra(r) {
-    const numero = (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : "";
+    const numero = numeroComAno(r.numeroCompra, r.anoCompra);
     return [r.modalidadeNome || r.modalidade, numero].filter(Boolean).join(" ");
   }
 
@@ -7086,7 +7106,7 @@
     return [
       campoBoletimMeta("Portal da disputa", destino.nome || "Não informado no aviso"),
       campoBoletimMeta("Modalidade", r.modalidadeNome),
-      campoBoletimMeta("Nº/Ano", (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : null),
+      campoBoletimMeta("Nº/Ano", numeroComAno(r.numeroCompra, r.anoCompra) || null),
       r.cnpjOrgao ? campoBoletimMeta("CNPJ do órgão", r.cnpjOrgao) : "",
       r.valorTotalEstimado ? campoBoletimMeta("Valor estimado", formatarMoedaItem(r.valorTotalEstimado)) : "",
       controle ? `<div><dt>Nº controle PNCP</dt><dd>${link(linkPncp(controle) || "https://pncp.gov.br", controle)}</dd></div>` : "",
@@ -7215,7 +7235,7 @@
             <div><dt>Órgão</dt><dd>${(!r.fonte && r.orgao && window.LicitaFichaOrgao?.linkFichaHtml({ controle: r.numeroControlePNCP, nome: r.orgao }, { texto: r.orgao })) || escapeHtml(r.orgao || "-")}</dd></div>
             <div><dt>Município/UF</dt><dd>${escapeHtml(r.municipio ? (r.municipio + (r.uf ? " / " + r.uf : "")) : (r.uf || "-"))}</dd></div>
             <div><dt>${r.fonte ? "Abertura" : "Data fim de recebimento de propostas"}</dt><dd>${escapeHtml(r.fonte && !r.encerramento ? "A confirmar no portal de origem" : formatarPrazoPropostas(r.encerramento))}</dd></div>
-            ${r.fonte ? "" : campoBoletimMeta("Valor total estimado", formatarMoedaItem(r.valorTotalEstimado), "valorTotalEstimado")}
+            ${r.fonte ? "" : campoBoletimMeta("Valor total estimado", Number(r.valorTotalEstimado) ? formatarMoedaItem(r.valorTotalEstimado) : null, "valorTotalEstimado")}
           </dl>
           <div data-portal-origem>${PortalOrigem.htmlPortal(r)}</div>
           <div class="boletim-rodape">
@@ -7252,7 +7272,7 @@
               ${r.fonte ? "" : campoBoletimMeta("Fonte orçamentária", r.fonteOrcamentaria, "fonteOrcamentaria")}
               ${r.publicacao ? `<div><dt>Publicado em</dt><dd>${escapeHtml(formatarPrazoPropostas(r.publicacao))}</dd></div>` : (r.fonte ? `<div><dt>Publicação</dt><dd>Não informada pela fonte</dd></div>` : "")}
               ${r.fonte ? "" : campoBoletimMeta("Valor total homologado", formatarMoedaItem(r.valorTotalHomologado), "valorTotalHomologado")}
-              ${r.fonte ? "" : campoBoletimMeta("Nº/Ano da compra", (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : null, "numeroCompraAno")}
+              ${r.fonte ? "" : campoBoletimMeta("Nº/Ano da compra", numeroComAno(r.numeroCompra, r.anoCompra) || null, "numeroCompraAno")}
               ${r.fonte ? "" : campoBoletimMeta("Processo", r.processo, "processo")}
               <div><dt>${r.fonte ? "Nº do processo" : "Nº controle PNCP"}</dt><dd>${escapeHtml(r.numeroControlePNCP || "-")}</dd></div>
               ${r.fonte ? detalhesFonteHtml(r) : ""}
@@ -7292,10 +7312,11 @@
 
   function textoCampoDetalhePncp(campo, edital) {
     if (campo === "srp") return edital.srp === true ? "Sim" : (edital.srp === false ? "Não" : "Não informado");
-    if (campo === "valorTotalEstimado" || campo === "valorTotalHomologado") return formatarMoedaItem(edital[campo]) || "Não informado";
+    // 0 = a fonte não informou (ou orçamento sigiloso): "R$ 0,00" parecia valor de verdade (auditoria 27/12).
+    if (campo === "valorTotalEstimado" || campo === "valorTotalHomologado") return (Number(edital[campo]) && formatarMoedaItem(edital[campo])) || "Não informado";
     if (campo === "identificacaoCompra") return identificacaoCompra(edital);
     if (campo === "numeroCompraAno") {
-      return (edital.numeroCompra && edital.anoCompra) ? `${edital.numeroCompra}/${edital.anoCompra}` : "Não informado";
+      return numeroComAno(edital.numeroCompra, edital.anoCompra) || "Não informado";
     }
     const valor = edital[campo];
     return valor === null || valor === undefined || valor === "" ? "Não informado" : String(valor);
@@ -8113,7 +8134,9 @@
   // do PNCP, ou o objeto é o mesmo texto (sem acento, pontuação, travessão) ou um começa com o outro (40+ letras), sem
   // UF/município diferentes (vazio de um lado não impede), publicados até 7 dias um do outro e sem número/ano diferente.
   // Objeto genérico curto ("material de expediente") e compras de números diferentes nunca são juntados.
-  function semDuplicadoEntreFontes(lista) {
+  // localExigido (busca "Encontrar Licitações", revisão 27/12): texto igual só junta com UF e município iguais e
+  // presentes nos dois lados (merenda de Coari e de Tefé têm o mesmo texto padrão); sem município, só pelo vínculo do robô.
+  function semDuplicadoEntreFontes(lista, { localExigido = false } = {}) {
     const textoObjeto = (r) => normalizar(r.objeto).replace(/[^a-z0-9]+/g, " ").trim();
     const controles = new Set(lista.filter((r) => !r.fonte && r.numeroControlePNCP).map((r) => r.numeroControlePNCP));
     const mesmo = (a, b) => !a || !b || normalizar(a).trim() === normalizar(b).trim();
@@ -8122,8 +8145,10 @@
       || (digitos(a.numeroCompra) === digitos(b.numeroCompra) && (!a.anoCompra || !b.anoCompra || String(a.anoCompra) === String(b.anoCompra)));
     const perto = (a, b) => !a || !b || Math.abs(Date.parse(String(a).slice(0, 10)) - Date.parse(String(b).slice(0, 10))) <= 7 * 86400000;
     const dados = (r) => (r.fonte ? 0 : 100) + (r.orgao ? 8 : 0) + (r.numeroCompra ? 4 : 0) + (r.municipio ? 2 : 0) + (/^https:/i.test(r.link || "") ? 1 : 0);
+    const igualPresente = (a, b) => Boolean(a && b) && normalizar(a).trim() === normalizar(b).trim();
     const mesmoEdital = (a, b, ta, tb) => {
       const [curto, longo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+      if (localExigido && !(igualPresente(a.uf, b.uf) && igualPresente(a.municipio, b.municipio))) return false;
       return curto.length >= 40 && (longo === curto || longo.startsWith(curto + " "))
         // Texto longo (80+ letras) igual não depende do local: órgão federal sai no PNCP com a UF da sede (Bonfim/RR, 04/12).
         && (curto.length >= 80 || (mesmo(a.uf, b.uf) && mesmo(a.municipio, b.municipio)))
@@ -8255,14 +8280,21 @@
   // dias, que ficam só no bloco Vencendo. Sem data de publicação, o edital não entra em dia nenhum (só no Vencendo).
   // Encerrado e "vence em até 7 dias" contam a partir do começo do dia da edição: o dia passado continua como saiu
   // (o dia 24/11 mostrava 0 porque os editais dele encerraram depois) e o número do dia não muda com o tempo.
+  // Auditoria 27/12 (regra do dono, pedida mais de 10 vezes): o dia passado também tira o que vence AGORA em até 7 dias,
+  // senão o edital aparecia no dia e no Vencendo. Revogada/anulada sai de tudo; suspensa sai do Vencendo (ainda_aberto
+  // e editais_vencendo no e-mail).
   function bolListaDaVisao(resultados, visao, agora = Date.now()) {
-    if (visao === BOL_VENCENDO) return resultados.filter((r) => venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
+    const situacao = (r) => String(r.situacaoCompraNome || "");
+    const abertos = resultados.filter((r) => !/revogad|anulad/i.test(situacao(r)));
+    if (visao === BOL_VENCENDO) {
+      return abertos.filter((r) => !/suspens/i.test(situacao(r)) && venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora));
+    }
     const referencia = Math.min(agora, Date.parse(`${visao}T00:00:00-03:00`));
-    return resultados.filter((r) => {
+    return abertos.filter((r) => {
       if (bolDiaDoEdital(r) !== visao) return false;
       const prazo = instantePrazo(prazoEfetivo(r));
       if (prazo !== null && prazo < referencia) return false;
-      return !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, referencia);
+      return !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, referencia) && !venceEmAteDias(prazoEfetivo(r), BOL_DIAS_VENCENDO, agora);
     });
   }
 
@@ -9359,6 +9391,7 @@
     const outraEmpresa = () => empresaDaBusca !== (opEmpresaDoFormulario || empresaDoFiltroOportunidades());
     let ufs = ufsDoSelect(document.getElementById("op-uf"));
     const excluirFiltro = document.getElementById("op-excluir").value.trim();
+    const situacaoFiltro = document.getElementById("op-situacao").value;
     const municipioFiltro = document.getElementById("op-municipio").value.trim().toLowerCase();
     const dataDe = document.getElementById("op-data-de").value;
     const dataAte = document.getElementById("op-data-ate").value;
@@ -9432,7 +9465,7 @@
       // extra caso o robô já tenha visto algo que a busca ao vivo não trouxe nesta página.
       // A base salva é lida junto com a busca ao vivo (antes, só depois dela: duas esperas somadas).
       const cachePromessa = carregarOportunidadesSupabase(ufs, false);
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, opPaginasPorTermo, { status: document.getElementById("op-situacao").value });
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, opPaginasPorTermo, { status: situacaoFiltro });
       let resultados = resp.encontrados;
       const falhaConexao = resp.falhaConexao;
       let avisoFonte = "";
@@ -9449,6 +9482,7 @@
         .concat(await buscarExtrasSistemaS(ufs, palavras))
         .filter((r) => ufEstaSelecionada(r.uf, ufs));
 
+      if (situacaoFiltro !== "todos") resultados = resultados.filter((r) => recebendoProposta(r));
       if (excluirFiltro) resultados = resultados.filter((r) => !BA.textoExcluido(r.objeto, excluirFiltro));
       if (raio) {
         // Município do edital fora da base (ex.: Sistema S só traz a UF) não dá para medir: fica de fora, e avisamos.
@@ -9462,13 +9496,18 @@
       }
       if (municipioFiltro) {
         // Registros do Sistema S/AM não têm município discriminado (só UF) — mantém
-        // esses passando direto pelo filtro em vez de escondê-los por falta de dado.
-        resultados = resultados.filter((r) => r.fonte || (r.municipio || "").toLowerCase().includes(municipioFiltro));
+        // esses passando direto pelo filtro em vez de escondê-los por falta de dado. Com município, o nome inteiro
+        // ("Boa Vista" não traz "Boa Vista do Ramos"), também nas fontes fora do PNCP.
+        // Hífen, apóstrofo e espaço duplo não contam ("Pau-d'Arco" = "Pau d Arco").
+        const nomeMunicipio = (v) => normalizar(v).replace(/[-'’]/g, " ").replace(/\s+/g, " ").trim();
+        resultados = resultados.filter((r) => (r.fonte && !r.municipio) || nomeMunicipio(r.municipio) === nomeMunicipio(municipioFiltro));
       }
       if (uasgFiltro) {
         // UASG só existe pra órgãos federais/distritais — registros sem codigoUnidade
         // (estaduais/municipais, ou ainda não enriquecidos) ficam de fora do filtro.
-        resultados = resultados.filter((r) => String(r.codigoUnidade || "") === uasgFiltro);
+        // O robô grava "070011" e a busca ao vivo pode trazer "70011": compara sem os zeros à esquerda.
+        const semZeros = (v) => String(v || "").replace(/^0+/, "");
+        resultados = resultados.filter((r) => r.codigoUnidade && semZeros(r.codigoUnidade) === semZeros(uasgFiltro));
       }
       if (esferaFiltro) {
         resultados = resultados.filter((r) => classificarEsfera(r) === esferaFiltro);
@@ -9476,9 +9515,11 @@
       if (valorMinFiltro !== null || valorMaxFiltro !== null) {
         // Sem valor conhecido (comum em licitação vinda só da busca ao vivo, ainda não
         // enriquecida pelo robô) não dá pra confirmar se atende a faixa — fica de fora.
+        // null/"" virariam 0 no Number e passariam no máximo; 0 é orçamento sigiloso: também sem valor.
         resultados = resultados.filter((r) => {
-          const v = Number(r.valorTotalEstimado);
-          if (!Number.isFinite(v)) return false;
+          const bruto = r.valorTotalEstimado;
+          const v = bruto === null || bruto === undefined || bruto === "" ? NaN : Number(bruto);
+          if (!Number.isFinite(v) || v === 0) return false;
           if (valorMinFiltro !== null && v < valorMinFiltro) return false;
           if (valorMaxFiltro !== null && v > valorMaxFiltro) return false;
           return true;
@@ -9486,12 +9527,12 @@
       }
       if (codigoFiltro) {
         resultados = resultados.filter((r) => {
-          const numeroAno = (r.numeroCompra && r.anoCompra) ? `${r.numeroCompra}/${r.anoCompra}` : "";
+          const numeroAno = numeroComAno(r.numeroCompra, r.anoCompra);
           return (r.numeroControlePNCP || "").toLowerCase().includes(codigoFiltro) || numeroAno.toLowerCase().includes(codigoFiltro);
         });
       }
       if (orgaoFiltro) {
-        resultados = resultados.filter((r) => (r.orgao || "").toLowerCase().includes(orgaoFiltro));
+        resultados = resultados.filter((r) => normalizar(r.orgao).includes(normalizar(orgaoFiltro)));
       }
       if (dataDe || dataAte) {
         // Filtra por período de publicação (não pelo prazo de encerramento da proposta),
@@ -9506,6 +9547,10 @@
       if (window.BuscaExtraUI) resultados = await window.BuscaExtraUI.filtrarSemDisputa(resultados);
       // Produto/serviço e valor do item: só com um desses filtros preenchido (lê os itens no PNCP, com teto e cache).
       if (window.BuscaExtraUI) resultados = await window.BuscaExtraUI.filtrarPorItens(resultados, extra);
+
+      // Mesmo edital no PNCP e numa fonte fora dele fica um cartão só; mais recente primeiro (auditoria 27/12).
+      const quando = (r) => { const ms = Date.parse(r.publicacao || ""); return Number.isFinite(ms) ? ms : -Infinity; };
+      resultados = semDuplicadoEntreFontes(resultados, { localExigido: true }).sort((a, b) => quando(b) - quando(a));
 
       if (seq !== opBuscaSeq) return;
       if (anterior && falhaConexao) {

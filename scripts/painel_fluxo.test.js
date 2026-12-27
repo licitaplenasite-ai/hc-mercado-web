@@ -173,7 +173,7 @@ test("cartão ganha o link só quando acompanhado pela empresa ativa com process
 
 // Baixar planilha: mesmas colunas do cartão, sem fórmula executável e com CSV que o Excel pt-BR abre.
 const trecho = (nome) => html.match(new RegExp(String.raw` {2}function ${nome}\(.*\) \{[\s\S]*?\n {2}\}`))[0];
-const codigoPlanilha = ["formatarPrazoPropostas", "identificacaoCompra", "celulaPlanilhaSegura", "linhasPlanilhaOportunidades", "csvDeLinhasPlanilha"].map(trecho).join("\n");
+const codigoPlanilha = ["numeroComAno", "formatarPrazoPropostas", "identificacaoCompra", "celulaPlanilhaSegura", "linhasPlanilhaOportunidades", "csvDeLinhasPlanilha"].map(trecho).join("\n");
 
 test("planilha traz cabeçalho e os campos do cartão, com prazo em texto e valor como número", () => {
   const contexto = carregar();

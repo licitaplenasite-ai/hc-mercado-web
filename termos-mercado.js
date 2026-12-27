@@ -369,7 +369,8 @@
     if (/[^su]s$/.test(p)) return p.slice(0, -1); // gêneros, alimentícios
     return p;
   }
-  const chave = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  // NFKD como o boletim em Python (_normalizar): "º" e ligaduras viram letra nos dois lados.
+  const chave = (v) => String(v ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .split(/[^a-z0-9]+/).filter((p) => p && !LIGACAO.has(p)).map(singular).join(" ");
   // Igualdade no campo: só acento, maiúscula e espaços, como a busca (frase exata). Plural conta: "materiais de
   // construção" e "material de construção" acham editais diferentes, então os dois podem ser marcados.
