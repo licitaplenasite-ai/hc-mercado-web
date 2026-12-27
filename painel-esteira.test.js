@@ -8,7 +8,7 @@ const html = fs.readFileSync(require.resolve("./painel.html"), "utf8");
 const inicio = html.indexOf("  function dadosStatusOperacional(");
 const fim = html.indexOf("  function classePrazoKanban(", inicio);
 assert.ok(inicio > 0 && fim > inicio);
-const codigo = html.slice(inicio, fim).replace(
+const codigo = html.match(/ {2}function numeroComAno\([\s\S]*?\n {2}\}/)[0] + "\n" + html.slice(inicio, fim).replace(
   "const { organizacaoId, empresa } = await empresaOperacionalParaDossie(empresaId);",
   'const organizacaoId = "org", empresa = { id: "empresa" };'
 );

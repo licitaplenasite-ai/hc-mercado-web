@@ -1207,7 +1207,7 @@ function montarEstruturaBasica(edital, motivoFonteNaoLida) {
   return {
     identificacao: {
       objeto: edital.objeto || naoInformado,
-      numero: edital.numeroCompra && edital.anoCompra ? `${edital.numeroCompra}/${edital.anoCompra}` : edital.numero || edital.numeroControlePNCP || naoInformado,
+      numero: edital.numeroCompra && edital.anoCompra ? (String(edital.numeroCompra).trim().endsWith(`/${edital.anoCompra}`) ? String(edital.numeroCompra).trim() : `${edital.numeroCompra}/${edital.anoCompra}`) : edital.numero || edital.numeroControlePNCP || naoInformado,
       uasg: edital.uasg || naoInformado,
       contratacao: edital.tipo || naoInformado,
       modalidade: edital.modalidade || naoInformado,

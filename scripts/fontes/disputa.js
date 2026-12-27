@@ -175,7 +175,7 @@ function aplicarDisputa(dado, texto) {
     ...dado,
     portal,
     link_disputa: link,
-    numero: dado.numeroCompra && dado.anoCompra ? `${dado.numeroCompra}/${dado.anoCompra}` : dado.numero || null,
+    numero: dado.numeroCompra && dado.anoCompra ? (String(dado.numeroCompra).trim().endsWith(`/${dado.anoCompra}`) ? String(dado.numeroCompra).trim() : `${dado.numeroCompra}/${dado.anoCompra}`) : dado.numero || null,
     cnpjOrgao: dado.cnpjOrgao || c.cnpjOrgao,
     // UASG do Compras.gov: monta o link da compra no Compras.gov (portal-origem.js#buscaComprasGov).
     codigoUnidade: dado.codigoUnidade || c.uasg,

@@ -367,6 +367,7 @@ function contextoConsumidoresOportunidades(responder) {
     carregarMeta: async () => ({ atualizadoEm: "2026-10-28T00:00:00Z", retencaoDias: 730 }),
     formatarValor: String, formatarValorCompacto: String,
     filtroExtraDaTela: () => ({}), // busca v2 sem filtros extras
+    recebendoProposta: () => true, semDuplicadoEntreFontes: (lista) => lista, // auditoria 27/12: testados em painel_filtros_busca.test.js
     opEmpresaDoFormulario: null, empresaDoFiltroOportunidades: () => null, // filtro por empresa (27/12): conta sem empresa
   });
   contexto.window.BuscaExtra = { filtrarExtra: (lista) => lista, dataDoPeriodo: (r) => r.publicacao };

@@ -49,6 +49,9 @@ function criarContexto({ palavras = "expediente", armazenado = {} } = {}) {
     escapeHtml: String,
     carregarOportunidadesSupabase: async () => null,
     mesclarComCacheRobo: (lista) => lista,
+    // Auditoria 27/12: prazo de propostas e duplicado entre fontes têm testes próprios (painel_filtros_busca.test.js).
+    recebendoProposta: () => true,
+    semDuplicadoEntreFontes: (lista) => lista,
     buscarExtrasSistemaS: async () => [],
     renderizarPainelBoletim: (_alvo, resultados) => renderizacoes.push(resultados.map((r) => r.numeroControlePNCP)),
     buscarOportunidadesAbertas: (ufs, lista) => new Promise((resolve) => consultas.push({ palavras: lista.join(","), resolve })),

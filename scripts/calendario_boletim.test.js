@@ -128,9 +128,9 @@ test("composição: dia só com os novos dele, Vencendo só com os que vencem em
   assert.deepEqual(ids(), ["antigo-5", "antigo-hoje", "novo-vence"]);
   assert.equal(renderizacoes.at(-1).opcoes.semSeloPrazo, false);
   assert.match(calendario.html, /bol-vencendo selecionado/);
-  // Dia passado: como saiu naquele dia (o prazo ainda estava a mais de 7 dias), mesmo que hoje esteja no Vencendo.
-  assert.deepEqual(daVisao("2026-12-02"), ["antigo-hoje"]);
-  assert.deepEqual(daVisao("2026-12-04"), ["antigo-5", "antigo-longe"]);
+  // Dia passado: o que hoje está no Vencendo fica só lá (auditoria 27/12, regra do dono: dia sem "vence em").
+  assert.deepEqual(daVisao("2026-12-02"), []);
+  assert.deepEqual(daVisao("2026-12-04"), ["antigo-longe"]);
   assert.deepEqual(daVisao("2026-12-12"), [], "sábado não tem lista");
 });
 
@@ -161,6 +161,18 @@ test("edital recuperado na edição seguinte aparece no dia da edição que o av
   const daVisao = (dia) => [...vm.runInContext(`bolListaDaVisao(resultados, "${dia}").map((r) => r.id)`, contexto)].sort();
   assert.deepEqual(daVisao("2026-12-16"), ["noite"]);
   assert.deepEqual(daVisao("2026-12-15"), ["jornal", "tarde"], "jornal e edição de outra empresa não movem o edital de dia");
+});
+
+// Auditoria 27/12 (regra do dono, pedida mais de 10 vezes): edital de dia passado que vence em breve fica só no Vencendo.
+test("dia passado não repete o que hoje está vencendo; revogada sai e suspensa não vence", () => {
+  const AGORA = Date.parse("2026-12-27T13:00:00-03:00");
+  const ed = (id, encerramento, situacaoCompraNome) => ({ id, publicacao: "2026-12-18T10:00:00", encerramento, situacaoCompraNome });
+  const { contexto } = criarCalendario([ed("vence-amanha", "2026-12-28T09:00:00"), ed("longe", "2027-02-01T09:00:00"),
+    ed("revogada", "2027-02-01T09:00:00", "Revogada"), ed("suspensa", "2026-12-29T09:00:00", "Suspensa"),
+    ed("anulada-vencendo", "2026-12-29T09:00:00", "Anulada")], { agora: AGORA });
+  const daVisao = (dia) => [...vm.runInContext(`bolListaDaVisao(resultados, "${dia}", ${AGORA}).map((r) => r.id)`, contexto)].sort();
+  assert.deepEqual(daVisao("2026-12-18"), ["longe"]);
+  assert.deepEqual(daVisao(vm.runInContext("BOL_VENCENDO", contexto)), ["vence-amanha"]);
 });
 
 test("datas sem horário mantêm o dia de publicação no fuso de Manaus", () => {
