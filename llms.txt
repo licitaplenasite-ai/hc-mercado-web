@@ -10,7 +10,7 @@
 - [Contador CBS/IBS](https://licitaplena.com.br/ferramentas/contador-cbs-ibs): Forme o preço de cada item com os impostos de hoje e com CBS e IBS da reforma tributária. Regime pelo CNPJ, custos e preço mínimo.
 - [Pesquisa de preços e cotação](https://licitaplena.com.br/ferramentas/pesquisa-de-precos): Veja quanto o governo pagou por um produto, quais marcas venceram, quem ganhou e em qual órgão. Dados do Compras.gov, com planilha para baixar.
 - [Análise de concorrente](https://licitaplena.com.br/ferramentas/analise-de-concorrente): Digite o CNPJ ou o nome e veja dados da empresa, alertas, desempenho em licitações, contratos com o governo e onde ela atua.
-- [Minhas empresas e documentos](https://licitaplena.com.br/ferramentas/minhas-empresas-e-documentos): Guarde os documentos de habilitação com a validade, veja o que vence em verde, amarelo e vermelho e junte tudo num PDF único.
+- [Minhas empresas e documentos](https://licitaplena.com.br/ferramentas/minhas-empresas-e-documentos): Guarde os documentos de habilitação com a validade, veja por cor o que está válido, vencendo ou vencido e junte tudo num PDF único.
 
 ## Para quem é
 - [MEI e pequena empresa](https://licitaplena.com.br/para/mei-e-pequena-empresa): Para MEI, ME e EPP que querem vender ao governo: boletim diário do seu ramo, resumo do edital e documentos sempre válidos, em português simples.

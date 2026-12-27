@@ -332,14 +332,6 @@
     #tema { width: 36px; padding: 0; font-size: 0; }
     #tema::before { content: "\263E"; font-size: 17px; line-height: 1; }
     [data-theme="dark"] #tema::before { content: "\2600"; }
-  }
-  @media (max-width: 400px) {
-    .topbar-inner { padding: 8px 12px; gap: 4px; }
-    .marca { gap: 4px; font-size: 15px; }
-    .topo-acoes { gap: 4px; }
-    .topo-acoes .btn { padding: 0 10px; font-size: 13px; }
-  }
-  @media (max-width: 340px) { .marca { font-size: 0; } /* celular muito estreito: só o símbolo; o nome continua lido pelo leitor de tela */
     .hero h1 { font-size: 26px; line-height: 34px; margin-bottom: 12px; }
     .hero .lead { font-size: 16px; line-height: 24px; margin-bottom: 24px; }
     .hero { padding: 28px 0 40px; }
@@ -352,6 +344,13 @@
     .plano { padding: 20px; }
     .email-corpo { padding: 16px; }
   }
+  @media (max-width: 400px) {
+    .topbar-inner { padding: 8px 12px; gap: 4px; }
+    .marca { gap: 4px; font-size: 15px; }
+    .topo-acoes { gap: 4px; }
+    .topo-acoes .btn { padding: 0 10px; font-size: 13px; }
+  }
+  @media (max-width: 340px) { .marca { font-size: 0; } } /* celular muito estreito: só o símbolo; o nome continua lido pelo leitor de tela */
 </style>
 <style>
   /* Seções de SEO (3 passos, públicos, números, parceria HC, blog) e mapa do site: bloco à parte para não mexer no CSS acima. */
@@ -575,7 +574,7 @@
 <circle cx="46" cy="72" r="5" fill="#3772f8"/><text x="58" y="75" font-size="8.5" style="fill:var(--marca-escuro)">Federal</text><text x="218" y="75" font-size="8" fill="#1a42b8" text-anchor="end">vale até 12/03</text>
 <circle cx="46" cy="96" r="5" fill="#3772f8"/><text x="58" y="99" font-size="8.5" style="fill:var(--marca-escuro)">FGTS</text><text x="218" y="99" font-size="8" fill="#1a42b8" text-anchor="end">vale até 02/01</text>
 <circle cx="46" cy="120" r="5" fill="#0891b2"/><text x="58" y="123" font-size="8.5" style="fill:var(--marca-escuro)">Estadual</text><text x="218" y="123" font-size="8" font-weight="700" fill="#071b70" text-anchor="end">vence em 7 dias</text>
-<circle cx="46" cy="144" r="5" fill="#d64535"/><text x="58" y="147" font-size="8.5" style="fill:var(--marca-escuro)">Trabalhista</text><text x="218" y="147" font-size="8" font-weight="700" fill="#b42318" text-anchor="end">vencida</text></svg></span><h3><a href="/ferramentas/minhas-empresas-e-documentos">Minhas empresas e documentos</a></h3><p>Guarde os documentos de habilitação com a validade, veja o que vence em verde, amarelo e vermelho e junte tudo num PDF único.</p><span class="ferr-mais" aria-hidden="true">Ver o controle de certidões</span></li></ul>
+<circle cx="46" cy="144" r="5" fill="#d64535"/><text x="58" y="147" font-size="8.5" style="fill:var(--marca-escuro)">Trabalhista</text><text x="218" y="147" font-size="8" font-weight="700" fill="#b42318" text-anchor="end">vencida</text></svg></span><h3><a href="/ferramentas/minhas-empresas-e-documentos">Minhas empresas e documentos</a></h3><p>Guarde os documentos de habilitação com a validade, veja por cor o que está válido, vencendo ou vencido e junte tudo num PDF único.</p><span class="ferr-mais" aria-hidden="true">Ver o controle de certidões</span></li></ul>
 <!-- /gerado:ferramentas -->
   </div>
 </section>
