@@ -83,9 +83,25 @@ test("Paradigma WBC (FIESC): cotação 'Em análise' fica fechada; processo repe
   await assert.rejects(wbc.fiesc.listar({ cliente: { json: async () => ({}) }, desdeIso: "2026-08-02" }), /FIESC: mural sem lista/);
 });
 
+test("Paradigma WBC (FINDES): chamamento público aberto, suspenso fechado, UF ES", async () => {
+  const resp = lerJson("paradigma_wbc/findes-andamento.json");
+  let url;
+  const itens = await wbc.findes.listar({ cliente: { json: async (u) => { url = u; return resp; } }, desdeIso: "2026-08-02" });
+  assert.equal(url, "https://portaldecompras.findes.org.br/Portal/WebService/Servicos.asmx/PesquisarProcessos");
+  assert.ok(!itens.some((i) => i.idExterno === "CDE 2025000511"), "suspenso de 2025 fica fora da janela");
+  const ch = itens.find((i) => i.idExterno === "CDE 2026002650");
+  assert.deepEqual([ch.aberto, ch.orgao.uf, ch.numero, ch.ano], [true, "ES", "004", 2027], "Chamamento público recebe proposta; número e ano vêm do edital (CH004/2027)");
+  assert.match(ch.linkOficial, /^https:\/\/portaldecompras\.findes\.org\.br\/Portal\/Mural\.aspx\?nCdModulo=\d+&nCdProcesso=\d+$/);
+  assert.equal(paraLinha(wbc.findes.FONTE, ch).chave, "fonte:findes:CDE 2026002650");
+});
+
 test("Paradigma WBC: um adaptador por portal, ids estáveis e UFs distintas", () => {
-  assert.deepEqual(wbc.PORTAIS.map((p) => p.id), ["fiemg", "firjan", "fiesc", "fieb", "sfiec", "fiems"]);
-  assert.equal(new Set(wbc.PORTAIS.map((p) => p.uf)).size, wbc.PORTAIS.length);
+  assert.deepEqual(wbc.PORTAIS.map((p) => p.id), ["fiemg", "firjan", "fiesc", "fieb", "sfiec", "fiems", "findes", "cetiqt"]);
+  // O id entra na chave da linha (fonte:<id>:...): repetido, um portal apagaria as linhas do outro. A UF pode repetir
+  // (FIRJAN e SENAI CETIQT no RJ).
+  assert.equal(new Set(wbc.PORTAIS.map((p) => p.id)).size, wbc.PORTAIS.length);
+  assert.equal(wbc.cetiqt.FONTE.nome, "SENAI CETIQT — Portal de Compras (SENAI/RJ)");
+  assert.equal(wbc.fiemg.FONTE.nome, "FIEMG — Portal de Compras (SESI, SENAI, IEL/MG)");
   for (const p of wbc.PORTAIS) assert.equal(typeof wbc[p.id].listar, "function");
   assert.deepEqual(wbc.unidade("03.851.171/0001-12 - SESI SEDE"), { cnpj: "03851171000112", nome: "SESI SEDE" });
   assert.deepEqual(wbc.unidade("SESI/DRMG - SEDE"), { cnpj: null, nome: "SESI/DRMG - SEDE" });
