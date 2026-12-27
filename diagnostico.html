@@ -436,11 +436,11 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
     X.writeFile(wb, `Diagnostico-${nome}-${estado.resumo.hoje}.xlsx`);
   });
 
-  // ---------- Histórico (tabela diagnosticos_mercado; sem ela, não salva e avisa) ----------
+  // ---------- Histórico (tabela diagnosticos_mercado de supabase/diagnostico_mercado.sql; sem ela, não salva e avisa) ----------
   async function carregarHistorico() {
     const { data: linhas, error } = await sb.from('diagnosticos_mercado').select('id,cnpj,empresa,ramo,criado_em').order('criado_em', { ascending: false }).limit(30);
     tabelasOk.historico = !error;
-    $('historico-estado').textContent = error ? 'O histórico ainda não está ligado no banco (falta aplicar supabase/diagnostico_mercado.sql). A ferramenta funciona, só não salva.' : (linhas.length ? '' : 'Nenhum diagnóstico salvo ainda.');
+    $('historico-estado').textContent = error ? 'O histórico ainda não foi ligado. O diagnóstico funciona normalmente, só não fica guardado aqui (baixe o PDF ou a planilha).' : (linhas.length ? '' : 'Nenhum diagnóstico salvo ainda.');
     $('historico').innerHTML = (linhas || []).map((h) => `<li><button type="button" data-abrir="${h.id}"><b>${esc(h.empresa || cnpjMask(h.cnpj))}</b> · ${esc(h.ramo || '')} · ${esc(new Date(h.criado_em).toLocaleString('pt-BR'))}</button></li>`).join('');
   }
   $('historico').addEventListener('click', async (ev) => {
@@ -454,7 +454,7 @@ table.tab a{color:var(--r-royal);text-decoration:none;border-bottom:1px solid rg
   });
   $('btn-salvar').addEventListener('click', async () => {
     if (!estado) return;
-    if (!tabelasOk.historico) { aviso('O histórico ainda não está ligado no banco: aplique supabase/diagnostico_mercado.sql. Nada foi salvo.', true); return; }
+    if (!tabelasOk.historico) { aviso('O histórico ainda não foi ligado, então nada foi guardado. Baixe o PDF ou a planilha para não perder.', true); return; }
     const R = estado.resumo;
     const { error } = await sb.from('diagnosticos_mercado').insert({ cnpj: R.cadastro?.cnpj || estado.filtros.cnpj, empresa: R.cadastro?.razao_social || null, ramo: R.ramo,
       filtros: estado.filtros, dados: { resumo: R, linhas: estado.linhas, qualificacao: estado.qualificacao } });
