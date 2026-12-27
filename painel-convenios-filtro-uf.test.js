@@ -43,21 +43,51 @@ test("recorte de convênios: uma, várias e nenhuma UF (nenhuma = todos os estad
   assert.equal(nomes(recortar(dados, [], "", [])), "ABCD");
 });
 
-test("mudar estado ou município refaz a busca na hora, só depois da 1ª abertura da tela", () => {
-  const linha = html.split("\n").find((l) => l.includes('["cv-uf", "cv-municipio"].forEach'));
-  assert.ok(linha, "ouvinte de change do filtro de UF sumiu");
+function montarOuvintes() {
+  const ini = html.indexOf("  let cvBuscaAgendada = 0;");
+  const fim = html.indexOf("}));", ini) + 4;
+  assert.ok(ini > 0 && fim > ini, "ouvinte de change do filtro de UF sumiu");
   const ouvintes = {};
-  let buscas = 0;
+  const fila = [];
+  const log = [];
+  const municipio = { value: "Manaus" };
   const ctx = {
     cvBuscaSeq: 0,
-    executarBuscaConvenios: () => { buscas += 1; },
-    document: { getElementById: (id) => ({ addEventListener: (tipo, fn) => { ouvintes[id + ":" + tipo] = fn; } }) },
+    setTimeout: (fn) => { fila.push(fn); return fila.length; },
+    executarBuscaConvenios: () => log.push("busca:" + (municipio.value || "todos")),
+    document: { getElementById: (id) => ({ addEventListener: (tipo, fn) => { (ouvintes[id + ":" + tipo] ||= []).push(fn); } }) },
   };
-  vm.runInNewContext(`${linha}\nthis.abrir = () => { cvBuscaSeq = 1; };`, ctx);
-  ouvintes["cv-uf:change"]();
-  assert.equal(buscas, 0, "antes de abrir a tela, a restauração do filtro não dispara busca");
+  vm.runInNewContext(`${html.slice(ini, fim)}\nthis.abrir = () => { cvBuscaSeq = 1; };`, ctx);
+  // Ouvinte de popularSelectsMunicipio: registrado depois (após carregar os municípios) e zera o município.
+  ouvintes["cv-uf:change"].push(() => { municipio.value = ""; log.push("zera"); });
+  const mudar = (id) => ouvintes[id + ":change"].forEach((fn) => fn());
+  const esvaziar = () => { while (fila.length) fila.shift()(); };
+  return { ctx, mudar, esvaziar, log, fila };
+}
+
+test("antes da 1ª abertura da tela, mudar estado não dispara busca (restauração do filtro)", () => {
+  const { mudar, esvaziar, log } = montarOuvintes();
+  mudar("cv-uf");
+  esvaziar();
+  assert.deepEqual(log, ["zera"]);
+});
+
+test("dois changes seguidos geram uma busca só", () => {
+  const { ctx, mudar, esvaziar, log } = montarOuvintes();
   ctx.abrir();
-  ouvintes["cv-uf:change"]();
-  ouvintes["cv-municipio:change"]();
-  assert.equal(buscas, 2);
+  mudar("cv-uf");
+  mudar("cv-municipio");
+  esvaziar();
+  assert.equal(log.filter((x) => x.startsWith("busca")).length, 1);
+  mudar("cv-municipio");
+  esvaziar();
+  assert.equal(log.filter((x) => x.startsWith("busca")).length, 2, "depois de rodar, nova mudança agenda outra busca");
+});
+
+test("trocar de UF busca depois de zerar o município (AM + Manaus, marca PA: não fica só Manaus)", () => {
+  const { ctx, mudar, esvaziar, log } = montarOuvintes();
+  ctx.abrir();
+  mudar("cv-uf");
+  esvaziar();
+  assert.deepEqual(log, ["zera", "busca:todos"]);
 });

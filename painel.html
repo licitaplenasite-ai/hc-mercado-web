@@ -10231,6 +10231,7 @@
   }
 
   let cvBuscaSeq = 0;
+  let cvCarga = null; // uma carga só da lista: mudar a UF durante o "Carregando" não baixa de novo
   function recortarConvenios(dados, ufs, municipioFiltro, palavras) {
     let registros = dados.registros || [];
     registros = registros.filter((r) => ufEstaSelecionada(siglaUf(r.uf), ufs));
@@ -10350,7 +10351,7 @@
     // Recebe o recorte já filtrado; filtrar de novo com o mesmo filtro dá a mesma lista.
     const mostrar = (dados) => { if (vez === cvBuscaSeq) renderizarConvenios(dados, ufs, municipioFiltro, palavras); };
     const buscar = async () => {
-      if (cacheConvenios === null) cacheConvenios = (await carregarBlobSupabase("convenios")) || false;
+      if (cacheConvenios === null) cacheConvenios = (await (cvCarga ||= carregarBlobSupabase("convenios"))) || false;
       if (!cacheConvenios) return undefined;
       const { atualizadoEm, dataInicial, dataFinal } = cacheConvenios;
       return { atualizadoEm, dataInicial, dataFinal, registros: recortarConvenios(cacheConvenios, ufs, municipioFiltro, palavras) };
@@ -10372,7 +10373,12 @@
   // Marcar/desmarcar estado ou trocar município filtra na hora (a lista já está na memória). Antes só o botão Buscar
   // aplicava: a pessoa marcava outros estados, a lista seguia só com o AM do cadastro e o menu aberto ainda cobria o
   // botão no iPad/celular, parecendo filtro "travado no Amazonas" (dono, 27/12).
-  ["cv-uf", "cv-municipio"].forEach((id) => document.getElementById(id).addEventListener("change", () => { if (cvBuscaSeq) executarBuscaConvenios(); }));
+  let cvBuscaAgendada = 0;
+  ["cv-uf", "cv-municipio"].forEach((id) => document.getElementById(id).addEventListener("change", () => {
+    // setTimeout: roda depois do ouvinte que zera o município ao trocar de UF e junta changes seguidos numa busca só.
+    if (!cvBuscaSeq || cvBuscaAgendada) return;
+    cvBuscaAgendada = setTimeout(() => { cvBuscaAgendada = 0; executarBuscaConvenios(); });
+  }));
 
   // ---- Raio-X financeiro de fornecedor (via Netlify Function, token fica no servidor) ----
   function renderizarRaioXFornecedor(dados, status) {
