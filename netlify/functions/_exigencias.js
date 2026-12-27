@@ -218,7 +218,7 @@ const ehMinuta = (o) => o.minuta || /minuta|contrato/i.test(o.documento || "");
 // "Não será exigida amostra" não é "exige amostra".
 // Só o termo logo depois da negação: em "não será exigida visita, sendo obrigatória amostra" a amostra continua.
 // "nem será obrigatória a visita" continua a negação; "para ME", "das ME e EPP", "do item 3" restringem (não é total).
-const RESTRICAO = "(?![a-z]*\\s+(?:para|das|dos|de|aos|as)\\s+(?:as\\s+|os\\s+|a\\s+|o\\s+)?(?:me\\b|epp\\b|microempresa|empresas? de pequeno|pequeno porte|ite(?:m|ns)\\b|lotes?\\b))";
+const RESTRICAO = "(?![a-z]*\\s+(?:para|das|dos|do|da|de|aos|as)\\s+(?:as\\s+|os\\s+|a\\s+|o\\s+)?(?:me\\b|epp\\b|microempresa|empresas? de pequeno|pequeno porte|ite(?:m|ns)\\b|lotes?\\b))";
 const negado = (t, termo) => new RegExp(`\\b(?:nao|nem) (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*\\s+(?:(?:a|o|as|os|de|da|do|das|dos|apresentacao|realizacao|entrega)\\s+){0,3}${termo}${RESTRICAO}|${termo}[^.;,]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)[a-z]*${RESTRICAO}`).test(t);
 const DISPENSA_ME = /(?:nao sera exigid|dispensad)[a-z]*\s+(?:[a-z]+\s+){0,3}?(?:para|das|dos|aos|as)\s+(?:as\s+|os\s+)?(?:me\b|epp\b|microempresa|empresas? de pequeno|pequeno porte)/;
 

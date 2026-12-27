@@ -380,3 +380,10 @@ test("'não serão aceitas propostas sem amostra' é exigência; 'nem' continua 
   const nada = fonteAuditoria("8. DAS CONDIÇÕES GERAIS\n8.1. Não será exigida amostra, nem será obrigatória a visita técnica.");
   assert.equal(juntarExigencias({ textoFonte: nada }).exigencias.length, 0);
 });
+
+test("negação restrita a item e 'devendo' mantêm a exigência (revisão 27/12)", () => {
+  const ler = (frase) => juntarExigencias({ textoFonte: `--- Edital.pdf (#1) ---\n[Página 6]\n6. DO OBJETO\n${frase}` }).exigencias;
+  assert.equal(ler("8.1. Não será exigida amostra do item 3.").length, 1);
+  assert.equal(ler("8.1. Não será exigida amostra, nem será obrigatória a visita técnica, devendo a licitante apresentar atestado.").length, 1);
+  assert.equal(ler("8.1. Não será exigida amostra.").length, 0);
+});
