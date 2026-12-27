@@ -90,3 +90,12 @@ test("executarHandler repassa o waitUntil do Cloudflare no contexto do handler; 
   await executarHandler(async (_e, ctx) => { recebido = ctx; return { statusCode: 200, body: "{}" }; }, new Request("https://x.test/api/a"));
   assert.deepEqual(recebido, {});
 });
+
+test("502/504 do handler saem como 503 com o corpo intacto (a Cloudflare troca 502/504 por página HTML)", async () => {
+  for (const statusCode of [502, 504]) {
+    const r = resultadoParaResponse({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ erro: "mensagem do handler" }) });
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { erro: "mensagem do handler" });
+  }
+  assert.equal(resultadoParaResponse({ statusCode: 500, body: "x" }).status, 500);
+});
