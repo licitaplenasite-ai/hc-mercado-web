@@ -4,7 +4,7 @@
 // listou ganha selo, e documento não lido trava a etapa em "aguardando_leitura".
 // O dono já perdeu uma licitação por uma declaração escondida num anexo.
 const { createHash } = require("node:crypto");
-const { catalogarRequisitos, paginasDaFonte, localizarReferencia } = require("./_edital_operacional");
+const { catalogarRequisitos, paginasDaFonte, localizarReferencia, ME_EPP_EXCLUSIVA } = require("./_edital_operacional");
 
 const LIMITE_TRECHO = 600;
 const GATILHO = /declar|sob pena|inabilita|desclassifica|amostra|vistoria|visita|garantia|atestado|registro no|anexo [^.]{0,80}modelo/i;
@@ -12,7 +12,7 @@ const GATILHO = /declar|sob pena|inabilita|desclassifica|amostra|vistoria|visita
 // que já tinha outra exigência, que fez o dono perder uma licitação. "modelo de
 // declaração" e "sob pena de inabilitação" já caem em declar/inabilita.
 // ME/EPP exclusiva por item e cota reservada (CIM Norte/ES, pág. 6: "para os itens 2, 5, 13… participação é exclusiva").
-const GATILHO_FORTE = /declar|inabilita|desclassifica|amostra|vistoria|visita t|garantia de proposta|atestado|registro no|(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d[\d\s,e]*[^.;]{0,60}\bexclusiv|exclusiv[ao]s?\b[^.;]{0,80}(?:microempresa|me\s*(?:\/|e)\s*epp|pequeno porte)[^.;]{0,40}(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d|cota\s+(?:reservada|de\s+at[eé]\s+25\s*%)/i;
+const GATILHO_FORTE = new RegExp(`declar|inabilita|desclassifica|amostra|vistoria|visita t|garantia de proposta|atestado|registro no|${ME_EPP_EXCLUSIVA.source}`, "i");
 // Fracos aparecem em quase toda página (sanções); continuam só por documento.
 const GATILHO_FRACO = /sob pena|garantia|visita|anexo [^.]{0,80}modelo/i;
 const MAX_ALERTAS_POR_DOCUMENTO = 8;
@@ -134,12 +134,9 @@ function juntarExigencias({ fonteRegras, dossieIA, textoFonte, documentos } = {}
   return { exigencias: exigencias.map(({ chaves: _chaves, ...e }) => ({ ...e, categoria: classificar(e) })), avisos };
 }
 
-// Participação exclusiva ME/EPP e cota reservada ficam em "proposta" (decidem em quais itens a empresa pode ofertar).
-// Só quando cita os itens/lotes ou a cota: "nos itens em que a participação não for exclusiva…" é texto padrão.
-const ME_EPP_CONCRETA = /(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d[\d\s,e]*[^.;]{0,60}\bexclusiv|exclusiv[ao]s?\b[^.;]{0,80}(?:microempresa|me\s*(?:\/|e)\s*epp|pequeno porte)[^.;]{0,40}(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d|cota\s+(?:reservada|de\s+at[eé]\s+25\s*%)/i;
-const ME_EPP_EXCLUSIVA = { test: (t) => ME_EPP_CONCRETA.test(t) && !/\bn[aã]o (?:for |forem |ser[aá] |ser[aã]o |[eé] )?exclusiv/i.test(t) };
+// Participação exclusiva ME/EPP e cota reservada ficam em "proposta" (decidem em quais itens a empresa pode ofertar),
+// salvo quando a cláusula também pede amostra, visita ou atestado: aí a categoria é essa e ME/EPP vira motivo extra.
 const REGRAS_CATEGORIA = [
-  ["proposta", ME_EPP_EXCLUSIVA],
   ["amostra", /amostra|prova de conceito/],
   ["visita", /visita|vistoria/],
   ["garantia", /garantia (?:de|da) (?:proposta|participacao|contrat|execucao)|caucao|seguro.?garantia|garantia contratual/],
@@ -160,7 +157,9 @@ function classificar(exigencia) {
   const campo = exigencia?.categoriaFonte;
   if (["exigeAmostra", "exigeVisitaTecnica", "garantiaProposta", "prazoEntrega"].includes(campo)) return POR_CAMPO[campo];
   const texto = simples(exigencia?.texto);
-  return REGRAS_CATEGORIA.find(([, re]) => re.test(texto))?.[0] || POR_CATEGORIA_IA[exigencia?.categoriaIA] || POR_CAMPO[campo] || "execucao";
+  const regra = REGRAS_CATEGORIA.find(([, re]) => re.test(texto))?.[0];
+  if (ME_EPP_EXCLUSIVA.test(texto) && !["amostra", "visita", "tecnica"].includes(regra)) return "proposta";
+  return regra || POR_CATEGORIA_IA[exigencia?.categoriaIA] || POR_CAMPO[campo] || "execucao";
 }
 
 // Exigência → operacao_documentos.tipo (nomes fixos do select de operacao.html). A view
@@ -217,7 +216,8 @@ const UFS = { AC: "acre", AL: "alagoas", AP: "amapa", AM: "amazonas", BA: "bahia
 // Só minuta/contrato: o TR é onde a exigência técnica costuma estar de verdade (e é o que vale, revisão 27/12/2026).
 const ehMinuta = (o) => o.minuta || /minuta|contrato/i.test(o.documento || "");
 // "Não será exigida amostra" não é "exige amostra".
-const negado = (t, termo) => new RegExp(`\\bnao (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*[^.;]{0,40}${termo}|${termo}[^.;]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)`).test(t);
+// Só o termo logo depois da negação: em "não será exigida visita, sendo obrigatória amostra" a amostra continua.
+const negado = (t, termo) => new RegExp(`\\bnao (?:sera|serao|e|sao|havera) (?:exigid|necessari|obrigatori|solicitad|requerid)[a-z]*\\s+(?:(?:a|o|as|os|de|da|do|das|dos|apresentacao|realizacao|entrega)\\s+){0,3}${termo}|${termo}[^.;,]{0,40}(?:nao sera exigid|nao e obrigatori|dispensad)`).test(t);
 
 function ufsCitadas(original, t) {
   const porNome = Object.entries(UFS).filter(([uf, nome]) => new RegExp(`(?:estado|governo) d[eoa] ${nome}\\b${uf === "MT" ? "(?! do sul)" : ""}`).test(t)).map(([uf]) => uf);

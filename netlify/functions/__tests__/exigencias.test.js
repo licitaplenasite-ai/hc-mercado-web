@@ -336,3 +336,30 @@ test("negação, sanção e disputa não viram exigência; vistoria fora da habi
   assert.equal(achar(exigencias, /vistoria técnica obrigatória/)?.categoria, "visita");
   assert.doesNotMatch(marcarIncomuns([{ texto: "Não será exigida a apresentação de amostras." }])[0].motivoIncomum || "", /exige amostra/);
 });
+
+// Revisão 27/12/2026: falso negativo de exigência real.
+test("negação só apaga o termo logo depois dela: amostra afirmada na mesma frase fica", () => {
+  const texto = fonteAuditoria("8. DAS CONDIÇÕES\n8.1. Não será exigida visita técnica, sendo obrigatória a apresentação de amostra do item 2.");
+  const item = achar(juntarExigencias({ textoFonte: texto }).exigencias, /amostra do item 2/);
+  assert.ok(item, "a amostra sumiu junto com a visita negada");
+  assert.equal(item.categoria, "amostra");
+  const motivo = marcarIncomuns([item])[0].motivoIncomum || "";
+  assert.match(motivo, /exige amostra/);
+  assert.doesNotMatch(motivo, /visita técnica obrigatória/);
+});
+
+test("seção de lances/julgamento não é descartada: amostra do primeiro colocado é extraída", () => {
+  const texto = fonteAuditoria("7. DA FASE DE LANCES E DO JULGAMENTO\n7.1. Os lances serão públicos.\n7.5. O licitante classificado em primeiro lugar deverá apresentar amostra no prazo de 3 dias úteis.");
+  assert.ok(achar(juntarExigencias({ textoFonte: texto }).exigencias, /primeiro lugar deverá apresentar amostra/));
+});
+
+test("ME/EPP: item no singular, licitação exclusiva, 'exclusivamente' não conta, amostra vence a categoria", () => {
+  const motivo = (texto) => marcarIncomuns([{ texto }])[0].motivoIncomum || "";
+  assert.match(motivo("Para o item 4 a participação é exclusiva para microempresas e empresas de pequeno porte."), /ME\/EPP/);
+  assert.match(motivo("A presente licitação é exclusiva para ME/EPP, nos termos do art. 48 da LC 123."), /ME\/EPP/);
+  assert.doesNotMatch(motivo("Os itens 1 e 2 serão entregues exclusivamente na sede da Secretaria."), /ME\/EPP/);
+  const ambos = "Para os itens 3 e 5, exclusivos para ME/EPP, será exigida amostra.";
+  assert.equal(classificar({ texto: ambos }), "amostra");
+  assert.match(motivo(ambos), /exige amostra.*ME\/EPP|ME\/EPP.*exige amostra/);
+  assert.equal(classificar({ texto: "Para os itens 3 e 5 a participação é exclusiva a ME/EPP." }), "proposta");
+});

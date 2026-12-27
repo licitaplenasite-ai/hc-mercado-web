@@ -268,12 +268,19 @@ function aplicarPrazosDaFonte(estrutura, texto) {
   return estrutura;
 }
 
-// Auditoria 27/12/2026 (textos reais). Seção de sanções/disputa descreve punição e lance, não pedido à empresa
-// ("deixar de apresentar amostra", "lances públicos e sucessivos"). Negação ("Não será exigida amostra") não é exigência.
-const SECAO_SEM_EXIGENCIA = /san[cç](?:[aã]o|[oõ]es)|infra[cç](?:[aã]o|[oõ]es)|penalidade|disputa|\blances?\b/i;
+// Auditoria 27/12/2026 (textos reais). Seção de sanções descreve punição, não pedido à empresa ("deixar de apresentar
+// amostra"). Disputa/lances/julgamento NÃO entram: "7.5. O primeiro colocado deverá apresentar amostra" mora lá.
+// Negação ("Não será exigida amostra") não é exigência.
+const SECAO_SEM_EXIGENCIA = /san[cç](?:[aã]o|[oõ]es)|infra[cç](?:[aã]o|[oõ]es)|penalidade/i;
 const NEGACAO_EXIGENCIA = /\bn[aã]o\s+(?:ser[aá]o?|h[aá]ver[aá]|[eé]|s[aã]o|constituir[aá])\s+(?:exig|necess[aá]ri|obrigat[oó]ri|solicitad|requerid|requisito)/i;
 // ME/EPP exclusiva por item e cota reservada decidem quem pode disputar o item: viram exigência mesmo fora da habilitação.
-const ME_EPP_EXCLUSIVA = /(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d[\d\s,e]*[^.;]{0,60}\bexclusiv|exclusiv[ao]s?\b[^.;]{0,80}(?:microempresa|me\s*(?:\/|e)\s*epp|pequeno porte)[^.;]{0,40}(?:itens?|lotes?)\s+(?:n[º°o.]*\s*)?\d|cota\s+(?:reservada|de\s+at[eé]\s+25\s*%)/i;
+// Só com itens/lotes numerados, "licitação exclusiva" ou cota: "no item exclusivo para…" sem número é texto padrão.
+// "exclusivamente" não conta; "não for exclusiva" também não. Usado também por _exigencias.js.
+const ME_EPP_CONTEXTO = String.raw`exclusiv[ao]s?\s+(?:para\s+|[àa]\s+|de\s+)?(?:a\s+)?(?:participa[cç][aã]o\s+(?:de\s+|d[ao]s?\s+)?)?(?:\bme\b|epp\b|microempresas?|empresas?\s+de\s+pequeno\s+porte|pequeno\s+porte)`;
+const ITENS_NUMERADOS = String.raw`(?:ite(?:m|ns)|lotes?)\s+(?:n[º°o.]*\s*)?\d[\d\s,e]*`;
+const ME_EPP_EXCLUSIVA_RE = new RegExp(`${ITENS_NUMERADOS}[^.;]{0,60}${ME_EPP_CONTEXTO}|${ME_EPP_CONTEXTO}[^.;]{0,40}${ITENS_NUMERADOS}|licita[cç][aã]o\\s+(?:[eé]\\s+)?${ME_EPP_CONTEXTO}|cota\\s+(?:reservada|de\\s+at[eé]\\s+25\\s*%)`, "i");
+const ME_EPP_EXCLUSIVA = { source: ME_EPP_EXCLUSIVA_RE.source,
+  test: (t) => ME_EPP_EXCLUSIVA_RE.test(t) && !/\bn[aã]o\s+(?:for\s+|forem\s+|ser[aá]o?\s+|[eé]\s+)?exclusiv/i.test(t) };
 // Tema forte fora da seção de habilitação (visita, garantia, atestado, índice contábil) também é pedido à empresa,
 // desde que a mesma frase peça algo e não fale de custo, rescisão, foro ou multa (cláusulas da minuta).
 const TEMA_FORTE = /visita\s+t[eé]cnica|vistoria|garantia\s+(?:contratual|de\s+execu|da\s+proposta|de\s+proposta|de\s+participa)|atestado|[ií]ndices?\s+(?:cont[aá]be|de\s+liquidez|financeir)|liquidez\s+(?:geral|corrente)|solv[eê]ncia|patrim[oô]nio\s+l[ií]quido/i;
@@ -286,7 +293,9 @@ function extrairRequisitosOperacionais(texto, identidadeLegada = false) {
     if (!identidadeLegada && bloco.excluida) return;
     // Negação que é a cláusula inteira ("Não será exigida amostra") some mesmo dentro de seção com categoria;
     // se a cláusula pede outra coisa depois ("…; deverá apresentar"), fica.
-    if (!identidadeLegada && NEGACAO_EXIGENCIA.test(conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/)[0]) && !/dever[aá]|dever[aã]o/i.test(conteudo)) return;
+    // A negação vale só até a vírgula: "Não será exigida visita técnica, sendo obrigatória amostra" fica (pela amostra).
+    const afirmado = conteudo.replace(new RegExp(`${NEGACAO_EXIGENCIA.source}[^.;,]*`, "gi"), " ");
+    if (!identidadeLegada && NEGACAO_EXIGENCIA.test(conteudo.replace(/^\d+(?:\.\d+)*[.)]?\s*/, "").split(/[.;](?:\s|$)/)[0]) && !/dever[aá]|dever[aã]o|obrigat[oó]ri|sob pena|exigid/i.test(afirmado)) return;
     if (!bloco.categoria && /dever[aá]|dever[aã]o|exigid|apresenta[cç][aã]o|obrigat/i.test(conteudo)) {
       if (/declara[cç][aã]o|declara[cç][oõ]es/i.test(conteudo)) bloco.categoria = "declaracoesExigidas";
       else if (/ficha t[eé]cnica|cat[aá]logo|amostra|proposta reformulada|documentos de habilita[cç][aã]o/i.test(conteudo)) bloco.categoria = "requisitosProposta";
@@ -575,4 +584,4 @@ function selecionarContexto(texto, limite = 22000, pergunta = "") {
   return prepararContextoResumo(texto, limite).texto;
 }
 
-module.exports = { clausulasDaFonte, extrairRequisitosOperacionais, complementarRequisitos, selecionarContexto, selecionarAcoesChecklist, catalogarRequisitos, prepararContextoResumo, marcarRequisitosNaFonte, aplicarPrazosDaFonte, paginasDaFonte, localizarReferencia, validarFatosDaFonte, completarDossieDaFonte };
+module.exports = { clausulasDaFonte, extrairRequisitosOperacionais, complementarRequisitos, selecionarContexto, selecionarAcoesChecklist, catalogarRequisitos, prepararContextoResumo, marcarRequisitosNaFonte, aplicarPrazosDaFonte, paginasDaFonte, localizarReferencia, validarFatosDaFonte, completarDossieDaFonte, ME_EPP_EXCLUSIVA };
