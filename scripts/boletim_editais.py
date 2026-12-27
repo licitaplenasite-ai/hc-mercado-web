@@ -398,16 +398,56 @@ def _centroides():
     return _CENTROIDES
 
 
+# "Nao quero ver" e "Precisa ter tambem": copia de CasarTermos.contem (casar-termos.js), palavra inteira + plural e sem
+# sinonimos. Auditoria 27/12: o trecho do texto fazia "ar" excluir "material hospitalar" e "pneus" nao excluir "pneu".
+# Aqui em Python porque roda edital a edital; test_boletim_editais.py confere com o node que as duas dao o mesmo.
+_LIGACAO = {"de", "da", "do", "das", "dos", "e", "a", "o", "as", "os", "para", "em", "com", "na", "no"}
+
+
+def _singular(p):
+    # singular() de termos-mercado.js
+    if len(p) <= 3:
+        return p
+    for padrao, troca in ((r"[oa]es$", "ao"), (r"eis$", "el"), (r"ais$", "al")):
+        if re.search(padrao, p):
+            return p[:-3] + troca
+    if re.search(r"(r|z|s)es$", p):
+        return p[:-2]
+    if p.endswith("ns"):
+        return p[:-2] + "m"
+    if re.search(r"[^su]s$", p):
+        return p[:-1]
+    return p
+
+
+def _palavras_termo(texto):
+    # palavras() de casar-termos.js
+    ps = [_singular(p) for p in re.split(r"[^a-z0-9]+", _normalizar(texto)) if p and p not in _LIGACAO]
+    return [re.sub(r"oi$", "ol", re.sub(r"us$", "u", p)) if len(p) > 4 else p for p in ps]
+
+
+def _contem_termo(texto, termo):
+    ps = _palavras_termo(termo)
+    if not ps:
+        return False
+    lista = _palavras_termo(texto)
+    conjunto = set(lista)
+    radical = re.compile(r"[bcdfgjknpqtvxi]$")
+    return all(p in conjunto or (len(p) >= 4 and radical.search(p) and any(w.startswith(p) for w in lista)) for p in ps)
+
+
 def _passa_no_jornal(e, f):
     # As palavras do filtro ja passaram em filtrar_jornal (mesma regra do boletim); aqui o resto do filtro.
-    objeto = _norm(e.get("objetoCompra"))
+    texto_objeto = e.get("objetoCompra")
+    objeto = _norm(texto_objeto)
     unidade, orgao = e.get("unidadeOrgao") or {}, e.get("orgaoEntidade") or {}
-    # Termo que some ao normalizar (ex.: acento solto) não pode excluir tudo: "" in objeto é sempre True.
-    if any(_norm(p) and _norm(p) in objeto for p in _palavras_do_texto(f.get("excluir"))):
+    # Termo que some ao normalizar (ex.: acento solto) não exclui nada nem é exigido.
+    if any(_contem_termo(texto_objeto, p) for p in _palavras_do_texto(f.get("excluir"))):
         return False
-    if not all(_norm(p) in objeto for p in _palavras_do_texto(f.get("limitar"))):
+    if not all(_contem_termo(texto_objeto, p) for p in _palavras_do_texto(f.get("limitar")) if _palavras_termo(p)):
         return False
-    if f.get("municipio") and _norm(f["municipio"]) not in _norm(unidade.get("municipioNome")):
+    # Nome inteiro: "Boa Vista" não traz "Boa Vista do Ramos".
+    if f.get("municipio") and _norm(f["municipio"]) != _norm(unidade.get("municipioNome")):
         return False
     if f.get("orgaoTexto") and _norm(f["orgaoTexto"]) not in _norm(orgao.get("razaoSocial")):
         return False
@@ -415,7 +455,8 @@ def _passa_no_jornal(e, f):
     if f.get("esfera") and esfera != f["esfera"]:
         return False
     valor = _numero(e.get("valorTotalEstimado"))
-    if (f.get("valorMin") or f.get("valorMax")) and valor is None:
+    # Sem valor (vazio ou 0 = sigiloso) não dá para confirmar a faixa: fica de fora, também só com o máximo.
+    if (f.get("valorMin") or f.get("valorMax")) and not valor:
         return False
     if f.get("valorMin") and _numero(f["valorMin"]) is not None and valor < _numero(f["valorMin"]):
         return False
@@ -838,7 +879,15 @@ def _instante_prazo(e):
     return fim.replace(tzinfo=timezone(timedelta(hours=-3))) if fim.tzinfo is None else fim
 
 
+# Revogada/anulada não está mais aberta, tenha o prazo que tiver (auditoria 27/12: contava no dia); suspensa não
+# conta como "vencendo" (o prazo está parado). O painel repete a regra em bolListaDaVisao.
+SITUACAO_CANCELADA = re.compile(r"revogad|anulad", re.I)
+SITUACAO_SUSPENSA = re.compile(r"suspens", re.I)
+
+
 def ainda_aberto(e, agora):
+    if SITUACAO_CANCELADA.search(e.get("situacaoCompraNome") or ""):
+        return False
     fim = _instante_prazo(e)
     return fim is None or fim >= agora
 
@@ -950,7 +999,8 @@ def editais_do_dia(editais, dias, agora, vistos=None):
 
 
 def editais_vencendo(editais, agora):
-    return [e for e in _sem_repetidos(editais) if vence_em_ate_dias(e, DIAS_VENCENDO, agora)]
+    return [e for e in _sem_repetidos(editais) if vence_em_ate_dias(e, DIAS_VENCENDO, agora) and ainda_aberto(e, agora)
+            and not SITUACAO_SUSPENSA.search(e.get("situacaoCompraNome") or "")]
 
 
 def filtrar_por_uf_exata(editais, ufs):
@@ -1051,7 +1101,8 @@ def _titulo_quantidade(quantidade):
 def montar_assunto(numero, agora):
     # Pedido do dono (23/11): "[<edição>] Boletim LicitaPlena de <data>, <hora>", como o ConLicitação. Sem número
     # (destinatário fixo ou falha ao gravar a edição) o assunto sai sem os colchetes.
-    return (("[" + str(numero) + "] ") if numero else "") + "Boletim LicitaPlena de " + data_por_extenso(agora) + ", " + agora.strftime("%H:%M")
+    # O boletim todo corre no horário de Brasília (o cliente é do AM, uma hora atrás): a hora diz o fuso.
+    return (("[" + str(numero) + "] ") if numero else "") + "Boletim LicitaPlena de " + data_por_extenso(agora) + ", " + agora.strftime("%H:%M") + " (horário de Brasília)"
 
 
 def _data_brasilia(valor):
@@ -1205,7 +1256,7 @@ def _linhas_cabecalho(nome_empresa, filtro, cab):
 
 def _processado(cab):
     agora = cab.get("processado_em")
-    return (data_por_extenso(agora) + ", " + agora.strftime("%H:%M")) if agora else ""
+    return (data_por_extenso(agora) + ", " + agora.strftime("%H:%M") + " (horário de Brasília)") if agora else ""
 
 
 # Layout de 23/11 (dono: no Gmail do computador estava "bagunçado" e no Gmail escuro do iPhone a faixa e o botão
@@ -1870,7 +1921,10 @@ def enviar_jornal(j, pool, historico, cabecalhos=None, achados=None):
             editais.extend(pool.get(uf, []))
         chave = "jornal:" + str(j["id"])
         vistos = set(historico.get(chave, []))
-        novos = [e for e in filtrar_jornal(filtrar_por_publicacao_recente(editais), j["filtro"], achados) if e.get("numeroControlePNCP") not in vistos]
+        # Mesmo recorte do boletim principal (editais_do_dia): só o publicado na edição, sem o que vence em até 7 dias.
+        agora = agora_brasilia()
+        do_dia = editais_do_dia(editais, dias_da_edicao(agora.date()), agora, vistos)
+        novos = [e for e in filtrar_jornal(do_dia, j["filtro"], achados) if e.get("numeroControlePNCP") not in vistos]
         if not novos:
             log("Jornal " + j["nome"] + ": nada novo, sem e-mail.")
             return
