@@ -30,11 +30,14 @@
     }
 
     // ---------- lista ----------
+    const empresaAtiva = () => { try { return localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { return ''; } };
+    const lerEmpresas = () => sb.from('operacao_empresas').select('id,razao_social,cnpj').eq('organizacao_id', estado.orgId).eq('ativo', true).order('razao_social');
+    const cnpjTexto = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
     async function carregarLista() {
       $('lista').hidden = false; $('editor').hidden = true;
-      const { data: empresas, error: e1 } = await sb.from('operacao_empresas').select('id,razao_social').eq('organizacao_id', estado.orgId).eq('ativo', true).order('razao_social');
+      const { data: empresas, error: e1 } = await lerEmpresas();
       if (e1) { aviso('Não foi possível carregar as empresas agora. Recarregue a página em instantes.', 'erro'); return; }
-      let preferida = ''; try { preferida = localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { /* sem armazenamento */ }
+      const preferida = empresaAtiva();
       const empresaId = (empresas || []).some((e) => e.id === preferida) ? preferida : empresas?.[0]?.id || '';
       $('empresa-atual').innerHTML = (empresas || []).map((e) => `<option value="${esc(e.id)}">${esc(e.razao_social)}</option>`).join('');
       $('empresa-atual').value = empresaId;
@@ -68,6 +71,7 @@
       const { data: p, error } = await sb.from('operacao_processos').select('id,organizacao_id,empresa_id,numero,objeto,orgao,url_origem,origem_externa_id,chat_vigiar,modalidade,data_sessao,sistema').eq('id', id).maybeSingle();
       if (error || !p) { aviso('Este processo não foi encontrado ou é de outra empresa.', 'erro'); return; }
       estado.processo = p;
+      void mostrarEmpresa(p);
       $('ed-titulo').textContent = `${p.numero || 'Edital'} · ${p.orgao || ''}`.replace(/ · $/, '');
       $('ed-objeto').textContent = p.objeto || '';
       mostrarVigia();
@@ -93,6 +97,20 @@
       estado.salvoComErro = Boolean(salvo.error) && !estado.semTabela;
       desenhar();
       void buscarReferencias();
+    }
+
+    // Cliente com 2+ CNPJs: o cabeçalho diz de qual empresa é a proposta. Se a empresa ativa foi trocada em outra tela,
+    // avisa e oferece as duas saídas (nada é trocado nem salvo sozinho). Falha ao ler as empresas: segue sem a linha.
+    async function mostrarEmpresa(p) {
+      const { data: empresas } = await lerEmpresas();
+      const { dona, outraAtiva } = L.empresaDaProposta(p.empresa_id, empresas, empresaAtiva());
+      $('ed-empresa').textContent = dona ? `Empresa: ${dona.razao_social}${dona.cnpj ? ` · CNPJ ${cnpjTexto(dona.cnpj)}` : ''}` : '';
+      const troca = $('ed-troca');
+      troca.hidden = !outraAtiva;
+      if (!outraAtiva) return;
+      troca.innerHTML = `<p>Esta proposta é da <b>${esc(dona.razao_social)}</b>. A empresa ativa agora é <b>${esc(outraAtiva.razao_social)}</b>.</p>
+        <div class="acoes"><a class="btn primario" href="propostas.html">Ver propostas da ${esc(outraAtiva.razao_social)}</a><button class="btn" type="button" data-ficar>Continuar nesta proposta</button></div>`;
+      troca.querySelector('[data-ficar]').addEventListener('click', () => { try { localStorage.setItem(CHAVE_EMPRESA, dona.id); } catch { /* só nesta aba */ } troca.hidden = true; });
     }
 
     function celulaReferencia(i) {
@@ -263,6 +281,7 @@
     $('btn-salvar').addEventListener('click', () => void salvar());
     $('btn-recarregar').addEventListener('click', () => { if (!estado.sujo || window.confirm('Há mudanças não salvas. Recarregar e perder essas mudanças?')) location.reload(); });
     $('empresa-atual').addEventListener('change', (ev) => { try { localStorage.setItem(CHAVE_EMPRESA, ev.target.value); } catch { /* só nesta aba */ } void carregarLista(); });
+    window.__lpTemAlteracoes = () => estado.sujo || estado.digitado.size > 0; // casca única (casca.js): não descarta a tela com proposta não salva
     window.addEventListener('beforeunload', (ev) => { if (estado.sujo) { ev.preventDefault(); ev.returnValue = ''; } });
 
     (async () => {

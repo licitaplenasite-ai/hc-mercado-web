@@ -169,7 +169,16 @@
     return null;
   }
 
-  const api = { referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
+  // Cliente com 2+ CNPJs (ex.: HCM e RYMO): de qual empresa é a proposta aberta e se a empresa ativa (trocada em outra
+  // tela) é outra. A proposta nunca troca de empresa sozinha; a tela só deixa claro de quem ela é.
+  function empresaDaProposta(processoEmpresaId, empresas, ativaId) {
+    const lista = Array.isArray(empresas) ? empresas : [];
+    const dona = lista.find((e) => e?.id === processoEmpresaId) || null;
+    const ativa = ativaId && ativaId !== processoEmpresaId ? lista.find((e) => e?.id === ativaId) || null : null;
+    return { dona, outraAtiva: dona && ativa ? ativa : null };
+  }
+
+  const api = { empresaDaProposta, referenciaPncp, lerDigitado, MAX_ITENS, MAX_PORTAL, lerValor, canonico, reais4, reais2, deNumero, totalCentavos, marcaPortal, avisosItem, usarReferencia, montarLote, statusProposta, mesclarComPncp, decisaoVigia };
   global.LicitaPropostas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

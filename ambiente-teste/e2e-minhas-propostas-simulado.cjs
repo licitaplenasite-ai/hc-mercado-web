@@ -2,11 +2,11 @@
 // Smoke de propostas.html com Supabase e /api simulados por rota do Playwright (sem banco local). Sirva a pasta em 127.0.0.1:8897.
 //   SITE=http://127.0.0.1:8897 node ambiente-teste/e2e-minhas-propostas-simulado.cjs   (SEM_TABELA=1 testa o aviso do SQL)
 const path = require('node:path');
-const { chromium } = require('C:/Users/harre/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright-core');
+const { chromium } = (() => { try { return require('C:/Users/harre/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright-core'); } catch { return require('playwright'); } })();
 const SITE = process.env.SITE || 'http://127.0.0.1:8897';
 const PRINTS = 'C:/Users/harre/Desktop/LICITAPLENA/_historico/prints-minhas-propostas';
 require('node:fs').mkdirSync(PRINTS, { recursive: true });
-const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002', PROC = 'aaaaaaaa-0000-4000-8000-000000000004';
+const U = '11111111-1111-4111-8111-111111111111', ORG = 'aaaaaaaa-0000-4000-8000-000000000001', EMP = 'aaaaaaaa-0000-4000-8000-000000000002', PROC = 'aaaaaaaa-0000-4000-8000-000000000004', EMP2 = 'aaaaaaaa-0000-4000-8000-000000000003';
 const processo = { id: PROC, organizacao_id: ORG, empresa_id: EMP, numero: '90033/2026', objeto: 'Aquisição de material de expediente', orgao: 'Tribunal Regional Eleitoral do Amazonas', url_origem: 'https://pncp.gov.br/app/editais/05958619000129/2026/42', origem_externa_id: '05958619000129-1-000042/2026', modalidade: 'Pregão - Eletrônico', data_sessao: null, chat_vigiar: false, sistema: 'Compras.gov' };
 let emailVigia = null, patchVigia = null;
 const itensPncp = [
@@ -34,7 +34,7 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
     if (u.pathname === '/auth/v1/user') return res(route, 200, { id: U, email: 'teste@exemplo.test' });
     if (u.pathname === '/rest/v1/rpc/bootstrap_operacao') return res(route, 200, ORG);
     if (u.pathname === '/rest/v1/clientes') return res(route, 200, objeto ? { id: U, status: 'aprovado' } : [{ id: U, status: 'aprovado', plano: 'empresa' }]);
-    if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA' }]);
+    if (u.pathname === '/rest/v1/operacao_empresas') return res(route, 200, [{ id: EMP, razao_social: 'Papelaria Exemplo LTDA', cnpj: '12345678000195' }, { id: EMP2, razao_social: 'Segunda Empresa LTDA', cnpj: null }]);
     if (u.pathname === '/rest/v1/operacao_itens_resultado') return res(route, 200, [{ identificador: '3', valor_unitario_proposta: '30.00', marca: 'Kit Marca', participar: true }]);
     if (u.pathname === '/rest/v1/rpc/definir_email_aviso_chat') { emailVigia = JSON.parse(r.postData()).p_email; return res(route, 200, null); }
     if (u.pathname === '/rest/v1/operacao_processos' && m === 'PATCH') { patchVigia = JSON.parse(r.postData()); Object.assign(processo, patchVigia); return res(route, 204, null); }
@@ -82,6 +82,9 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       exigir(await p.evaluate(() => document.activeElement?.dataset?.campo) === 'marca', 'perdeu o foco');
       await p.keyboard.press('Tab');
       exigir((await p.textContent('#ed-titulo')).includes('90033/2026'), 'título');
+      exigir((await p.textContent('#ed-empresa')) === 'Empresa: Papelaria Exemplo LTDA · CNPJ 12.345.678/0001-95', 'empresa no cabeçalho: ' + await p.textContent('#ed-empresa'));
+      exigir(await p.isHidden('#ed-troca'), 'aviso de troca sem a empresa ter mudado');
+      exigir(await p.evaluate(() => window.__lpTemAlteracoes()) === true, 'casca não sabe que há marca digitada');
       await print('02-itens-carregados.png');
     });
     await passo('digitar valor com 4 casas calcula o total; acima do estimado avisa', async () => {
@@ -165,12 +168,29 @@ const exigir = (c, m) => { if (!c) throw new Error(m); };
       exigir(/Pronta para preencher/.test(t) && /3 de 3/.test(t) && /🔔 Marcado/.test(t), 'lista: ' + t);
       await print('05-lista.png');
     });
+    await passo('empresa ativa trocada em outra tela: avisa de quem é a proposta e oferece as duas saídas', async () => {
+      await p.evaluate((e) => localStorage.setItem('licitaplena_empresa_operacional_id', e), EMP2);
+      await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
+      await p.locator('#ed-troca:not([hidden])').waitFor({ timeout: 15000 });
+      const t = await p.textContent('#ed-troca');
+      exigir(/da Papelaria Exemplo LTDA/.test(t) && /ativa agora é Segunda Empresa LTDA/.test(t), 'aviso: ' + t);
+      exigir(await p.getAttribute('#ed-troca a', 'href') === 'propostas.html', 'link para a lista da empresa ativa');
+      exigir(await p.evaluate(() => window.__lpTemAlteracoes()) === false, 'recém-aberta não tem alteração');
+      await print('05b-troca-empresa.png');
+      await p.click('#ed-troca [data-ficar]');
+      exigir(await p.isHidden('#ed-troca') && await p.evaluate(() => localStorage.getItem('licitaplena_empresa_operacional_id')) === EMP, 'continuar não voltou a empresa da proposta');
+    });
     await passo('celular 375: cartões legíveis', async () => {
       await p.setViewportSize({ width: 375, height: 812 });
       await p.goto(`${SITE}/propostas.html?processo=${PROC}`);
       await p.locator('#ed-itens tr[data-item="3"]').waitFor({ timeout: 20000 });
       const larg = await p.evaluate(() => document.documentElement.scrollWidth);
       exigir(larg <= 380, 'rolagem horizontal no celular: ' + larg);
+      await p.evaluate((e) => localStorage.setItem('licitaplena_empresa_operacional_id', e), EMP2);
+      await p.reload();
+      await p.locator('#ed-troca:not([hidden])').waitFor({ timeout: 15000 });
+      exigir(await p.evaluate(() => document.documentElement.scrollWidth) <= 380, 'aviso de troca abre rolagem no celular');
+      await print('06b-celular-troca.png');
       await print('06-celular.png');
     });
   }

@@ -152,3 +152,14 @@ test('decisaoVigia: pronta + vigia desligado + pregão que faz sentido liga; nun
   assert.strictEqual(P.decisaoVigia('pronta', pregao, undefined), 'nada', 'sem o vigiar-chat-ui.js carregado: não liga');
   assert.strictEqual(P.decisaoVigia('pronta', null, fs), 'nada');
 });
+
+test('empresaDaProposta: mostra a dona e avisa só quando a ativa é outra empresa da conta', () => {
+  const empresas = [{ id: 'hcm', razao_social: 'HCM LTDA' }, { id: 'rymo', razao_social: 'RYMO LTDA' }];
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'hcm'), { dona: empresas[0], outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'rymo'), { dona: empresas[0], outraAtiva: empresas[1] });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, ''), { dona: empresas[0], outraAtiva: null });
+  // Ativa que não é desta conta (ou sumiu) não gera aviso; processo de empresa fora da lista não tem dona.
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', empresas, 'outra'), { dona: empresas[0], outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('x', empresas, 'rymo'), { dona: null, outraAtiva: null });
+  assert.deepStrictEqual(P.empresaDaProposta('hcm', null, 'rymo'), { dona: null, outraAtiva: null });
+});
