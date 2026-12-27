@@ -44,7 +44,7 @@
   function gerarCsvPortal(itens) {
     const comLote = (itens || []).some((i) => i.lote);
     const col = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
-    const lista = comLote ? [...itens].sort((a, b) => (a.lote ? 0 : 1) - (b.lote ? 0 : 1) || col.compare(a.lote || '', b.lote || '')) : itens || [];
+    const lista = comLote ? [...itens].sort((a, b) => (a.lote ? 0 : 1) - (b.lote ? 0 : 1) || col.compare(a.lote || '', b.lote || '') || ((a.lote || '') < (b.lote || '') ? -1 : (a.lote || '') > (b.lote || '') ? 1 : 0)) : itens || [];
     const linhas = [(comLote ? ['lote', ...COLUNAS_PORTAL] : COLUNAS_PORTAL).join(';')];
     for (const i of lista) {
       const t = itensUi.totalCentavos(String(i.quantidade ?? ''), String(i.valorUnitario ?? ''));

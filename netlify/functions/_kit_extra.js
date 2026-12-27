@@ -2,6 +2,9 @@
 // (dossies_editais: condições, modelo de proposta, SRP, manual) e fabricante dos itens. Leituras com o token do usuário (RLS);
 // qualquer falha vira "sem o dado" e o documento sai com o padrão, como antes.
 const {condicoesDoEdital,detectarModeloProposta,fonteModelo,limpo}=require('./_kit_modelo_edital');
+// Nome do lote num formato só: "Lote 01" = "01" = "1"; "grupo a" = "GRUPO A" (salvarLote, leitura e proposta usam esta).
+// Sem isso, "01" e "1" viram dois lotes na proposta, com total partido. null = vazio.
+const normalizarLote=v=>{if(typeof v!=='string')return null;const t=v.replace(/\s+/g,' ').trim().replace(/^lote\s*/i,'');return !t?null:/^\d+$/.test(t)?t.replace(/^0+(?=\d)/,''):t.toUpperCase();};
 const opcional=async promessa=>{try{return await promessa;}catch{return null;}};
 const SRP=/registro\s+de\s+pre[cç]os|\bSRP\b/i;
 // "Garantia" do resumo às vezes é a contratual (caução/seguro): essa não é a do produto.
@@ -27,7 +30,7 @@ async function carregarExtra(c,empresa,processo,comFabricantes=false){
   const linhas=(await ler('id,fabricante,lote'))||await ler('id,fabricante');
   for(const l of Array.isArray(linhas)?linhas:[]){
    if(typeof l?.fabricante==='string'&&l.fabricante.trim())fabricantes[l.id]=l.fabricante.trim();
-   if(typeof l?.lote==='string'&&l.lote.trim())lotes[l.id]=l.lote.trim().slice(0,40);
+   const lote=normalizarLote(l?.lote);if(lote)lotes[l.id]=lote.slice(0,40);
   }
  }
  return {perfilEmpresa,edital:editalDoDossie(dossie?.estrutura,dossie?.texto,processo),fabricantes,lotes};
@@ -44,4 +47,4 @@ function condicoesPublicas(extra){
  return {propostaEdital:{validade:e.validade,prazoEntrega:e.prazoEntrega,pagamento:e.pagamento,localEntrega:e.localEntrega,garantia:e.garantia,srp:e.srp,
   modelo:e.modelo?{origem:'edital',fonte:fonteModelo(e.modelo),declaracoes:e.modelo.declaracoes.length}:{origem:'licitaplena',fonte:fonteModelo(null)}},porte:extra.perfilEmpresa.porte||null};
 }
-module.exports={carregarExtra,lerBanco,condicoesPublicas,editalDoDossie};
+module.exports={carregarExtra,lerBanco,condicoesPublicas,editalDoDossie,normalizarLote};

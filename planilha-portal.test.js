@@ -24,3 +24,8 @@ test('arquivo do portal com lote: coluna lote na frente e linhas agrupadas pelo 
   ]);
   assert.deepEqual(csv.split('\r\n').slice(0, 4).map((l) => l.split(';').slice(0, 2).join(';')), ['\uFEFFlote;item', '2;1', '10;2', ';3']);
 });
+
+test('arquivo do portal: lotes "a" e "A" não se intercalam (desempate pelo nome exato)', () => {
+  const csv = P.gerarCsvPortal([{ identificador: '1', lote: 'a' }, { identificador: '2', lote: 'A' }, { identificador: '3', lote: 'a' }]);
+  assert.deepEqual(csv.split('\r\n').slice(1, 4).map((l) => l.split(';')[0]), ['A', 'a', 'a']);
+});

@@ -37,3 +37,12 @@ test('sem lote, a proposta sai igual a antes (mesmo hash)',()=>{
 test('texto da proposta traz o total de cada lote',()=>{
  assert.match(doc.textoDosBlocos([{t:'itens',textos:['Lote 1 · Item 1'],lotes:[{nome:'1',total:'4,00',extenso:'quatro reais'}],total:'4,00',extenso:'quatro reais'}]),/Total do Lote 1: R\$ 4,00 \(quatro reais\)/);
 });
+
+test('lotes "01", "1" e "01" saem num lote só, com o total certo (sem total partido)',()=>{
+ const itens=[item(1,'1.00'),item(2,'2.00'),item(3,'3.00')];
+ const r=preparar(ctxCom(itens,{[id(1)]:'01',[id(2)]:'1',[id(3)]:'Lote 01'}),corpo(itens));
+ const xml=new Zip(docx(r,{formato:2})).readAsText('word/document.xml');
+ assert.equal((xml.match(/>Lote 1</g)||[]).length,1);
+ assert.equal((xml.match(/Total do Lote/g)||[]).length,1);
+ assert.match(xml,/Total do Lote 1 \(doze reais\)/); // 2,00 + 4,00 + 6,00
+});

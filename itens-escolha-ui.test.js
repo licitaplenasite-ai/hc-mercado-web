@@ -155,7 +155,7 @@ test('sugestão de lote só para itens ainda sem lote', () => {
 });
 
 test('número de controle do PNCP sai do link do edital; outro site não', () => {
-  assert.equal(E.idPncpDaUrl('https://pncp.gov.br/app/editais/12345678000190/2026/45'), '12345678000190-1-45/2026');
+  assert.equal(E.idPncpDaUrl('https://pncp.gov.br/app/editais/12345678000190/2026/45'), '12345678000190-1-000045/2026'); // formato oficial, 6 dígitos
   assert.equal(E.idPncpDaUrl('https://exemplo.gov.br/app/editais/12345678000190/2026/45'), null);
   assert.equal(E.idPncpDaUrl(''), null);
 });
@@ -166,6 +166,29 @@ test('pergunta de comparação com o TR: cabe em 3000 letras, pede "não encontr
   assert.ok(p.texto.length <= 3000);
   assert.match(p.texto, /não encontrado no TR/);
   assert.match(p.texto, /Lote 1, item 1: .* \| quantidade 10 RESMA/);
-  assert.equal(p.usados + p.fora, 40);
-  assert.ok(p.fora > 0 && p.usados > 0);
+  assert.equal(p.usados, 5); // no máximo 5 por pergunta
+  assert.equal(p.fora, 35);
+  assert.deepEqual(p.itensFora.slice(0, 2).map((i) => i.identificador), ['6', '7']);
+  const longos = E.perguntaComparacao(itens.slice(0, 3).map((i) => ({ ...i, descricao: 'x'.repeat(5000) })), 600);
+  assert.ok(longos.texto.length <= 600 && longos.fora > 0);
+});
+
+test('nome do lote num formato só: "Lote 01" = "01" = "1"; letra maiúscula; espaço vazio = null', () => {
+  assert.equal(E.normalizarLote('Lote 01'), '1');
+  assert.equal(E.normalizarLote(' 007 '), '7');
+  assert.equal(E.normalizarLote('grupo a'), 'GRUPO A');
+  assert.equal(E.normalizarLote('   '), null);
+  assert.equal(E.normalizarLote('Lote '), null);
+});
+
+test('lista agrupada: lotes que o collator acha iguais ("a" e "A") não se intercalam', () => {
+  const v = [{ id: '1', lote: 'a' }, { id: '2', lote: 'A' }, { id: '3', lote: 'a' }];
+  assert.deepEqual(E.ordenarPorLote(v).map((i) => i.lote), ['A', 'a', 'a']);
+});
+
+test('marcar todos do filtro: item exclusivo ME/EPP que entra pelo lote também pede confirmação', () => {
+  const itens = [{ id: 'a', lote: '1', tipoBeneficio: 5, participar: false }, { id: 'b', lote: '1', tipoBeneficio: 1, participar: false }, { id: 'c', lote: null, tipoBeneficio: 5, participar: false }];
+  const lista = E.listaDoFiltro([itens[0]], itens, true); // filtro "Ampla concorrência" mostra só o item a
+  assert.deepEqual(lista.map((i) => i.id), ['a', 'b']);
+  assert.deepEqual(E.bloqueadosParaPorte(lista, 'demais').map((i) => i.id), ['b']);
 });

@@ -61,3 +61,24 @@ test('salvarOferta: grava preço/marca/modelo com atualizado_em; recusa abaixo d
   assert.equal((await salvarOferta({...base,body:{itemId:id(1),valorUnitario:null,marca:null,modelo:null}})).body.item.valorUnitario,null);
  }finally{s.restaurar();}
 });
+
+// ---------- Licitação por lote (operacao_itens_lote.sql) ----------
+const {salvarLote}=require('../_itens_processo');
+test('salvarLote: "Lote 01" grava "1", letra em maiúscula, null solta; nome só com espaços é recusado sem gravar',async()=>{
+ const s=simular((url,op)=>{const lote=/id=in\.\(([^)]*)\)/.exec(url)[1].split(',');return json(lote.map(i=>({id:i,organizacao_id:org,processo_id:proc,lote:JSON.parse(op.body).lote})));});
+ try{
+  assert.equal((await salvarLote({...base,body:{itemIds:[id(1)],lote:'Lote 01'}})).body.lote,'1');
+  assert.equal((await salvarLote({...base,body:{itemIds:[id(1)],lote:'grupo a'}})).body.lote,'GRUPO A');
+  assert.equal((await salvarLote({...base,body:{itemIds:[id(1)],lote:null}})).body.lote,null);
+  const antes=s.chamadas.length;
+  await assert.rejects(salvarLote({...base,body:{itemIds:[id(1)],lote:'   '}}),{status:400,message:/nome do lote/});
+  await assert.rejects(salvarLote({...base,body:{itemIds:[id(1)],lote:'Lote '}}),{status:400});
+  assert.equal(s.chamadas.length,antes);
+ }finally{s.restaurar();}
+});
+test('lerEscolha: lote "01" gravado antes da regra sai como "1"; banco sem a coluna lote segue com loteDisponivel false',async()=>{
+ let s=simular(url=>url.includes('operacao_perfil_empresa')?json([]):json([linha(1,{lote:'01'}),linha(2,{lote:'1'})],200,{'content-range':'0-1/2'}));
+ try{const r=await lerEscolha({...base,body:{}});assert.deepEqual(r.body.itens.map(i=>i.lote),['1','1']);assert.equal(r.body.loteDisponivel,true);}finally{s.restaurar();}
+ s=simular(url=>url.includes('operacao_perfil_empresa')?json([]):url.includes(',lote')?json({code:'42703'},400):json([linha(1)],200,{'content-range':'0-0/1'}));
+ try{const r=await lerEscolha({...base,body:{}});assert.equal(r.body.loteDisponivel,false);assert.equal(r.body.itens[0].lote,null);}finally{s.restaurar();}
+});

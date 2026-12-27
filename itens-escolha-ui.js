@@ -72,9 +72,15 @@
     const m = /^\s*(?:lote|grupo)\s*(?:n[º°o.]?\s*)?(\d{1,4}|[a-z])(?=$|[\s\-–—:.,;)])/i.exec(String(descricao ?? ''));
     return m ? (/^\d+$/.test(m[1]) ? String(Number(m[1])) : m[1].toUpperCase()) : null;
   }
+  // Mesmo formato do servidor (normalizarLote em _itens_processo.js): "Lote 01" = "01" = "1"; letras em maiúscula.
+  function normalizarLote(v) {
+    const t = String(v ?? '').replace(/\s+/g, ' ').trim().replace(/^lote\s*/i, '');
+    return !t ? null : /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, '') : t.toUpperCase();
+  }
   const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+  const exato = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // desempate: o collator acha "01" = "1" e "a" = "A"
   // Lotes na ordem natural ("2" antes de "10"), itens sem lote no fim; a ordem dos itens dentro do lote é mantida.
-  const ordenarPorLote = (lista) => [...lista].sort((a, b) => (a.lote ? 0 : 1) - (b.lote ? 0 : 1) || COLLATOR.compare(a.lote || '', b.lote || ''));
+  const ordenarPorLote = (lista) => [...lista].sort((a, b) => (a.lote ? 0 : 1) - (b.lote ? 0 : 1) || COLLATOR.compare(a.lote || '', b.lote || '') || exato(a.lote || '', b.lote || ''));
   // Em lote não se cota item solto: marcar/tirar um item leva o lote inteiro junto.
   function completarLotes(lista, itens) {
     const nomes = new Set(lista.map((i) => i.lote).filter(Boolean));
@@ -82,6 +88,9 @@
     const ids = new Set(lista.map((i) => i.id));
     return [...lista, ...itens.filter((i) => i.lote && nomes.has(i.lote) && !ids.has(i.id))];
   }
+  // "Marcar/Desmarcar todos do filtro": os do filtro mais os do mesmo lote que ainda mudam. É esta lista inteira
+  // que passa pela confirmação de ME/EPP (item exclusivo que entra pelo lote também pergunta).
+  const listaDoFiltro = (visiveis, itens, participar) => completarLotes(visiveis.filter((i) => i.participar !== participar), itens).filter((i) => i.participar !== participar);
   // Sugestão lida da descrição só para itens ainda sem lote: { nome: [itens] }.
   function sugestoesDeLote(itens) {
     const grupos = {};
@@ -91,25 +100,28 @@
 
   // ---------- Divergência entre sistema e Termo de Referência ----------
   // Número de controle do PNCP a partir do link do edital (pncp.gov.br/app/editais/CNPJ/ANO/SEQ), para a IA ler o edital.
+  // Formato oficial com 6 dígitos ("...-1-000045/2026"): a IA acha o edital já lido pelo texto exato.
   function idPncpDaUrl(url) {
     try {
       const u = new URL(String(url || ''));
-      const p = u.hostname === 'pncp.gov.br' ? /^\/app\/editais\/(\d{14})\/(\d{4})\/(\d+)\/?$/.exec(u.pathname) : null;
-      return p ? `${p[1]}-1-${p[3]}/${p[2]}` : null;
+      const p = u.hostname === 'pncp.gov.br' ? /^\/app\/editais\/(\d{14})\/(\d{4})\/(\d{1,6})\/?$/.exec(u.pathname) : null;
+      return p ? `${p[1]}-1-${p[3].padStart(6, '0')}/${p[2]}` : null;
     } catch { return null; }
   }
   // Pergunta à IA do edital (/api/ia-edital, até 3000 letras): itens como o sistema mostra, para o TR dizer o que vale.
   // Itens que não cabem ficam de fora e são contados (a pessoa compara o resto em outra rodada).
+  // shortcut: no máximo 5 itens por pergunta (a IA responde bem poucos de cada vez); o resto a tela lista para a próxima rodada.
+  const MAX_COMPARAR = 5;
   function perguntaComparacao(itens, limite = 3000) {
     const topo = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):';
     let texto = topo, usados = 0;
     for (const i of itens) {
       const q = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
       const linha = `\n- ${i.lote ? `Lote ${i.lote}, ` : ''}item ${i.identificador}: ${String(i.descricao || '').replace(/\s+/g, ' ').slice(0, 220)} | quantidade ${q || '?'}${i.unidade ? ` ${i.unidade}` : ''}`;
-      if (texto.length + linha.length > limite) break;
+      if (usados >= MAX_COMPARAR || texto.length + linha.length > limite) break;
       texto += linha; usados++;
     }
-    return { texto, usados, fora: itens.length - usados };
+    return { texto, usados, fora: itens.length - usados, itensFora: itens.slice(usados) };
   }
 
   // Itens que a empresa não ME/EPP estaria marcando nos exclusivos/cota: pedem confirmação.
@@ -355,7 +367,8 @@
       estado(participar ? `Lote ${nome} inteiro entra na proposta (${lista.length} ${lista.length === 1 ? 'item' : 'itens'}): em lote você cota todos os itens.` : `Lote ${nome} inteiro saiu da proposta (continua guardado).`, 'ok');
     }
     function marcarFiltro(participar) {
-      const lista = visiveis().filter((i) => i.participar !== participar);
+      // Itens que entram junto pelo lote também passam pela confirmação de ME/EPP.
+      const lista = listaDoFiltro(visiveis(), itens, participar);
       if (!lista.length || (participar && !podeMarcar(lista))) return;
       escolher(lista, participar); render();
       estado(`${lista.length} ${lista.length === 1 ? 'item' : 'itens'} ${participar ? 'marcado(s) para a proposta' : 'tirado(s) da proposta'}.`, 'ok');
@@ -433,9 +446,11 @@
       if (!soltar && !nome) { estado('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
       const lista = itens.filter((i) => f.numeros.has(chaveNumero(i.identificador)));
       if (!lista.length) { estado('Nenhum destes números existe no edital.', 'erro'); return; }
-      if (!await gravarLote(lista, soltar ? null : nome.replace(/^lote\s+/i, ''))) return;
+      const loteNome = soltar ? null : normalizarLote(nome);
+      if (!soltar && !loteNome) { estado('Digite o nome do lote como está no edital. Ex.: 1', 'erro'); form.elements.nome.focus?.(); return; }
+      if (!await gravarLote(lista, loteNome)) return;
       await recarregar();
-      estado(soltar ? `${lista.length} ${lista.length === 1 ? 'item ficou' : 'itens ficaram'} fora de lote.` : `Lote ${nome.replace(/^lote\s+/i, '')} com ${lista.length} ${lista.length === 1 ? 'item' : 'itens'}. Confira o total do lote na lista.`, 'ok');
+      estado(soltar ? `${lista.length} ${lista.length === 1 ? 'item ficou' : 'itens ficaram'} fora de lote.` : `Lote ${loteNome} com ${lista.length} ${lista.length === 1 ? 'item' : 'itens'}. Confira o total do lote na lista.`, 'ok');
     }
     async function aplicarSugestao() {
       const sug = sugestoesDeLote(itens);
@@ -471,7 +486,8 @@
           ? [h('ul', {}, ...ev.slice(0, 30).map((c) => h('li', {}, h('span', { texto: String(c.trecho || '') }), ' ',
             c.url ? h('a', { href: c.url, target: '_blank', rel: 'noopener', texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }) : h('em', { texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }))))]
           : [h('p', { classe: 'itens-comparacao-texto', texto: String(d?.resposta || 'Não encontrado no TR.').slice(0, 8000) })]),
-        h('p', { classe: 'itens-apoio', texto: `Leitura automática: confira no PDF do TR antes de cotar. Item que a leitura não achar: trate como "não encontrado no TR" e pergunte ao órgão.${p.fora ? ` ${p.fora} ${p.fora === 1 ? 'item ficou' : 'itens ficaram'} fora desta comparação (limite de tamanho): marque menos itens e compare de novo.` : ''}` }));
+        h('p', { classe: 'itens-apoio', texto: `Comparados nesta rodada: ${base.slice(0, p.usados).map((i) => i.identificador).join(', ')}. Leitura automática: confira no PDF do TR antes de cotar. Item sem trecho acima: trate como "não encontrado no TR" e pergunte ao órgão.` }),
+        ...(p.fora ? [h('p', { classe: 'itens-apoio', texto: `Ainda não comparados (até ${MAX_COMPARAR} por vez): itens ${p.itensFora.slice(0, 40).map((i) => i.identificador).join(', ')}${p.fora > 40 ? '…' : ''}. Deixe marcados só estes e compare de novo.` })] : []));
     }
 
     el('[data-escolha-busca]').addEventListener('input', (ev) => { busca = ev.target.value; pagina = 1; render(); });
@@ -511,7 +527,7 @@
     };
   }
 
-  const api = { montar, criarFila, detectarLote, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
+  const api = { montar, criarFila, normalizarLote, detectarLote, listaDoFiltro, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
   global.LicitaItensEscolha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

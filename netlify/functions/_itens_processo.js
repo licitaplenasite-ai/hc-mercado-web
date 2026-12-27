@@ -12,6 +12,7 @@ const {falhar}=require('./_empresa_identificacao');
 const {uuid,decimal,totalItem,dinheiro}=require('./_kit_documentos');
 const {selectLista,colunaInexistente,origemPncp,ordemItem}=require('./_kit_proposta_itens');
 const {randomUUID}=require('node:crypto');
+const {normalizarLote}=require('./_kit_extra');
 const planilha=require('../../planilha-itens.js');
 const URL='https://lsqjamqvmrcyrvowndiu.supabase.co';
 const ANON='sb_publishable_yH695cc52QUKYfFEgV5RwQ_0a8GLIeb';
@@ -287,7 +288,7 @@ const INDISPONIVEL_ESCOLHA='Não foi possível concluir agora. Tente de novo em 
 const MAX_ESCOLHA=1000;
 const SELECT_ESCOLHA=selectLista+',participar,tipo_beneficio';
 async function exigirOkEscolha(r){if(!r.ok&&await colunaInexistente(r))falhar(INDISPONIVEL_ESCOLHA,503);return exigirOk(r);}
-function publicoEscolha(l){return {...publicoPreco(l),participar:l.participar!==false,tipoBeneficio:Number.isInteger(l.tipo_beneficio)?l.tipo_beneficio:null,lote:typeof l.lote==='string'&&l.lote?l.lote:null};}
+function publicoEscolha(l){return {...publicoPreco(l),participar:l.participar!==false,tipoBeneficio:Number.isInteger(l.tipo_beneficio)?l.tipo_beneficio:null,lote:normalizarLote(l.lote)};}
 async function lerEscolha({token,organizacaoId,processoId,empresaId}){
  escopo(organizacaoId,processoId);if(!uuid(empresaId))falhar('Escopo inválido.',400);
  // Lote (operacao_itens_lote.sql): banco sem a coluna lê sem ela e a tela não oferece agrupar (loteDisponivel false).
@@ -323,7 +324,9 @@ async function salvarEscolha({token,organizacaoId,processoId,body}){
 // Não toca atualizado_em, como a escolha. Banco sem operacao_itens_lote.sql: 503 com a mensagem padrão.
 async function salvarLote({token,organizacaoId,processoId,body}){
  escopo(organizacaoId,processoId);exigirChaves(body,['itemIds','lote']);
- const ids=body.itemIds,lote=texto(body.lote,'o nome do lote (até 40 letras)',40,false);
+ // lote null tira do lote; texto só com espaços é erro (não solta o item sem querer).
+ if(body.lote!==null&&(typeof body.lote!=='string'||!normalizarLote(body.lote)))falhar('Digite o nome do lote como está no edital (ex.: 1).',400);
+ const ids=body.itemIds,lote=body.lote===null?null:normalizarLote(texto(body.lote,'o nome do lote (até 40 letras)',40,true));
  if(!Array.isArray(ids)||!ids.length||ids.length>MAX_ESCOLHA||ids.some(id=>!uuid(id))||new Set(ids.map(id=>id.toLowerCase())).size!==ids.length)falhar('Itens inválidos para o lote.',400);
  let gravados=0;
  for(let n=0;n<ids.length;n+=100){
@@ -354,4 +357,4 @@ async function salvarOferta({token,organizacaoId,processoId,body}){
  if(!l)falhar('O item mudou enquanto você editava. Atualize e tente de novo.',409);
  return {status:200,body:{item:publicoPreco(l)}};
 }
-module.exports={rest,salvarItemProcesso,validarItem,chaveDeLinha,publico,publicoPreco,salvarPrecoItem,salvarReferencia,salvarPremissas,lerPremissas,importarPlanilha,salvarContador,lerContador,lerEscolha,salvarEscolha,salvarLote,salvarOferta};
+module.exports={rest,salvarItemProcesso,validarItem,chaveDeLinha,publico,publicoPreco,salvarPrecoItem,salvarReferencia,salvarPremissas,lerPremissas,importarPlanilha,salvarContador,lerContador,lerEscolha,salvarEscolha,salvarLote,salvarOferta,normalizarLote};

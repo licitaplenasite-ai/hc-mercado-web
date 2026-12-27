@@ -1,5 +1,6 @@
 const {LIMITES,validarBudget}=require('./_kit_proposta_limites');
 const {ordemItem}=require('./_kit_proposta_itens');
+const {normalizarLote}=require('./_kit_extra');
 const {createHash}=require('node:crypto');
 const {falhar}=require('./_empresa_identificacao');
 const {montarDocx}=require('./gerar-checklist');
@@ -107,7 +108,7 @@ function proposta(ctx,body,fontes){
  const porExtenso=(unit,sub)=>`Valor unitário: ${valorPorExtenso(unit)} (R$ ${dinheiro(unit)}) · Valor total do item: ${valorPorExtenso(sub)} (R$ ${dinheiro(sub)})`;
  const fabricantes=ctx.extra?.fabricantes||{};
  // Licitação por lote (operacao_itens_lote.sql): o lote vai inteiro ou não vai; em lote não se cota item solto.
- const lotes=ctx.extra?.lotes||{},loteDaLinha=new Map(),subtotalDaLinha=new Map(),escolhidos=new Set(ids);
+ const lotes=Object.fromEntries(Object.entries(ctx.extra?.lotes||{}).map(([k,v])=>[k,normalizarLote(v)]).filter(([,v])=>v)),loteDaLinha=new Map(),subtotalDaLinha=new Map(),escolhidos=new Set(ids);
  for(const nome of new Set(ids.map(id=>lotes[id]).filter(Boolean))){
   const faltam=Object.keys(lotes).filter(id=>lotes[id]===nome&&!escolhidos.has(id)).length;
   if(faltam)pendente(`Lote ${nome} incompleto: em lote a proposta leva todos os itens do lote (faltam ${faltam}). Marque o lote inteiro em "Vou participar" e preencha o preço de cada item.`);
@@ -137,7 +138,7 @@ const COLLATOR_LOTE=new Intl.Collator('pt-BR',{numeric:true,sensitivity:'base'})
 function agruparPorLote(tabela,loteDaLinha,subtotalDaLinha){
  if(!tabela.some(l=>loteDaLinha.get(l)))return null;
  const nome=l=>loteDaLinha.get(l);
- const ordenada=[...tabela].sort((a,b)=>(nome(a)?0:1)-(nome(b)?0:1)||COLLATOR_LOTE.compare(nome(a)||'',nome(b)||''));
+ const ordenada=[...tabela].sort((a,b)=>(nome(a)?0:1)-(nome(b)?0:1)||COLLATOR_LOTE.compare(nome(a)||'',nome(b)||'')||((nome(a)||'')<(nome(b)||'')?-1:(nome(a)||'')>(nome(b)||'')?1:0));
  const lotes=[];
  ordenada.forEach((l,k)=>{const n=nome(l);if(!n)return;const u=lotes[lotes.length-1];
   if(u&&u.nome===n){u.ultima=k;u.soma+=subtotalDaLinha.get(l);}else lotes.push({nome:n,primeira:k,ultima:k,soma:subtotalDaLinha.get(l)});});
