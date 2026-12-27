@@ -57,3 +57,14 @@ test('nomes de item com 3 letras (SAL, OVO) da linha "Itens:" buscam como palavr
   const { fontes } = prepararFontesPergunta(texto, 'Itens: SAL; OVO\nCompare cada item abaixo com o Termo de Referência.', 400);
   assert.equal(fontes[0].pagina, '2');
 });
+
+test('página no formato do robô vai inteira: item fora de cláusula numerada não some (TR de Tabatinga, 27/12)', () => {
+  const pagina = (n, corpo) => `--- anexo.zip/tr.pdf, página ${n} ---\nPREFEITURA MUNICIPAL\n${corpo}`;
+  const texto = [pagina(1, '1. DO OBJETO\n1.1. Aquisição de gêneros. '.repeat(5)),
+    pagina(2, 'enfermidades e sujidades.\n\n    ACHOCOLATADO                   EM       PÓ\n    Composição Básica: açúcar, cacau\n3. DAS OBRIGAÇÕES\n3.1. Entregar.')].join('\n');
+  const { fontes } = prepararFontesPergunta(texto, 'Itens: ACHOCOLATADO\nCompare cada item.', 2000);
+  const achou = fontes.find((f) => /ACHOCOLATADO/.test(f.texto));
+  assert.ok(achou, 'a linha do item sumiu da busca');
+  assert.equal(achou.documento, 'anexo.zip/tr.pdf');
+  assert.equal(achou.pagina, '2');
+});

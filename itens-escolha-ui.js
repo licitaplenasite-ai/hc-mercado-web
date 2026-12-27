@@ -117,7 +117,7 @@
   // Itens que não cabem ficam de fora e são contados (a pessoa compara o resto em outra rodada).
   // shortcut: no máximo 5 itens por pergunta (a IA responde bem poucos de cada vez); o resto a tela lista para a próxima rodada.
   const MAX_COMPARAR = 5;
-  const GENERICAS_ITEM = /^(material|materiais|servico|servicos|aquisicao|contratacao|fornecimento|caixa|unidade|und|tipo|item|lote|kit de|de|da|do|para|com)$/i;
+  const GENERICAS_ITEM = /^(material|materiais|servico|servicos|aquisicao|contratacao|fornecimento|caixa|unidade|und|tipo|item|lote|formato|marca|modelo|de|da|do|para|com)$/i;
   function perguntaComparacao(itens, limite = 3000) {
     const topo = 'Compare cada item abaixo com o Termo de Referência e o edital (não com o sistema). Para cada item, cite o trecho do TR e informe: quantidade, unidade, especificação ou descrição complementar e marca exigida ou indicada. Aponte toda divergência com a descrição abaixo. Se o item não estiver no TR, responda "não encontrado no TR". Não invente dados.\nItens (como aparecem no sistema):';
     // Linha "Itens: SAL; OVO BRANCO" no começo: o servidor busca esses nomes no edital mesmo com 3 letras

@@ -38,7 +38,10 @@ function pontuarPaginas(paginas, pergunta) {
   const todos = [...nomes, ...(semAcento(pergunta.replace(NOMES_DE_ITENS, '')).match(/[\p{L}-]{4,}/gu) || [])]
     .filter((t) => !PALAVRAS_VAZIAS.has(t) && !PALAVRAS_DE_INSTRUCAO.has(t));
   const pesos = new Map();
-  for (const t of todos) { pesos.set(t, 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
+  // Nome do item pesa 3x: a descrição do item repete "casca, polpa, qualidade…", que está em toda página do TR,
+  // e o ACHOCOLATADO da pág. 2 do TR de Tabatinga ficava de fora (medido no texto real em 27/12/2026).
+  const nomesDoItem = new Set(nomes);
+  for (const t of todos) { if (!pesos.has(t)) pesos.set(t, nomesDoItem.has(t) ? 3 : 1); for (const s of SINONIMOS[t] || []) if (!pesos.has(s)) pesos.set(s, 0.6); }
   const termos = [...pesos];
   if (!termos.length) return paginas.map((p) => ({ ...p, pontos: 0, ancora: -1 }));
   const contagens = contagemPorPagina(busca, termos);
@@ -76,22 +79,32 @@ function pontuarPaginas(paginas, pergunta) {
 
 function prepararFontesPergunta(texto, pergunta, limite = 22000) {
   const paginas = texto.split(/(?=^--- .+ ---$)/m).filter((parte) => parte.trim()).flatMap((parte) => {
+    // Formato do robô: uma página por cabeçalho ("--- anexo.zip/tr.pdf, página 2 ---"), sem [Página n]. Vai
+    // inteira: o recorte por cláusula descartava o que não estava sob cláusula numerada — a tabela de itens
+    // do TR de Tabatinga (ACHOCOLATADO, pág. 2) sumia da busca — e ainda gastava CPU (27/12/2026).
+    const doRobo = parte.match(/^--- (.+), página (\d+) ---$/m);
+    if (doRobo && !/^\[Página \d+\]$/m.test(parte)) return [{ documento: doRobo[1], pagina: doRobo[2], texto: parte.replace(/^--- .+ ---$/m, '') }];
     const lidas = paginasDaFonte(parte);
     return lidas.length ? lidas : [{ documento: parte.match(/^--- (.+) ---$/m)?.[1] || 'Documento oficial', pagina: '', texto: parte.replace(/^--- .+ ---$/m, '') }];
-  }).map((p, i) => ({ ...p, id: `F${i + 1}`, texto: normalizar(p.texto), ordem: i }));
-  const candidatas = pontuarPaginas(paginas.filter((p) => p.texto), pergunta);
-  let restante = limite;
+  }).map((p, i) => ({ ...p, id: `F${i + 1}`, ordem: i })).filter((p) => p.texto.trim());
+  // Pontua no texto cru e só normaliza as páginas escolhidas: normalizar as 140 páginas custava ~5 ms de CPU à toa.
+  const candidatas = pontuarPaginas(paginas, pergunta);
+  let restante = limite, cortou = false;
   const fontes = [];
   for (const p of candidatas.sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem)) {
     if (restante < 200) break;
-    // Página maior que o espaço que sobra: recorta em volta do trecho que casou, não do começo.
-    // semAcento preserva o comprimento do texto já em NFC na grande maioria dos editais; o recorte é só aproximado.
-    const inicio = p.texto.length > restante && p.ancora > 0 ? Math.max(0, Math.min(p.ancora - 800, p.texto.length - restante)) : 0;
-    const trecho = p.texto.slice(inicio, inicio + restante);
+    const texto = normalizar(p.texto);
+    if (!texto) continue;
+    // Página maior que o espaço que sobra: recorta em volta do trecho que casou, não do começo (âncora levada
+    // do texto cru para o normalizado; semAcento preserva o comprimento na grande maioria dos editais).
+    const ancora = p.ancora > 0 ? normalizar(p.texto.slice(0, p.ancora)).length : -1;
+    const inicio = texto.length > restante && ancora > 0 ? Math.max(0, Math.min(ancora - 800, texto.length - restante)) : 0;
+    const trecho = texto.slice(inicio, inicio + restante);
+    if (trecho.length < texto.length) cortou = true;
     fontes.push({ ...p, texto: trecho }); restante -= trecho.length;
   }
   fontes.sort((a, b) => a.ordem - b.ordem);
-  return { fontes, selecaoParcial: fontes.reduce((n, p) => n + p.texto.length, 0) < paginas.reduce((n, p) => n + p.texto.length, 0) };
+  return { fontes, selecaoParcial: cortou || fontes.length < paginas.length };
 }
 
 function clausulasPagamento(texto, pergunta) {
