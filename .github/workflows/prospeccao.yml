@@ -10,7 +10,7 @@ name: Prospecção (PCA, IRP, atas para adesão, contratos vencendo)
 # (na prática 2-3 por dia, a fila do GitHub atrasa e pula agendamentos) e cada volta regravava as 2,7 M linhas: junto com
 # o resto, o orçamento de Disk IO do Supabase acabava a cada 1-2 dias e todos os robôs morriam com 57014. Fica na janela
 # quieta do banco: termina por volta de 07:20 UTC (08:20 com atraso de fila), antes do atualizar-dados (09:00 UTC) e do
-# boletim (10:07 UTC = 06:20 de Brasília); a carga retroativa não roda nesse intervalo.
+# boletim (10:00 UTC = 07:00 de Brasília); a carga retroativa não roda nesse intervalo.
 # FRESCOR_HORAS 44: cada etapa volta a cada 2 dias (com 1 rodada/dia, 36 h viraria a mesma coisa só que com alarme cedo);
 # LIMITE_HORAS_SEM_COBERTURA 96: etapa que leva 2 rodadas para fechar não acende o robô vermelho à toa.
 # Ver também supabase/escrita_sem_regravar.sql (linha que voltou igual não é regravada).

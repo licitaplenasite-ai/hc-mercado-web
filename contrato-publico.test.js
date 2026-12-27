@@ -149,3 +149,28 @@ test("fases: totais somam em centavos e o percentual nunca passa de 100", () => 
   const t = cp.totaisFases([a, b]);
   assert.deepEqual([t.potencial.valor, t.empenhado.valor, t.recebido.valor], [10030n, 30n, 15000n]);
 });
+
+test("vencedor: vários resultados (SRP) vence o ativo de menor ordem; cancelado não conta", () => {
+  const lista = [
+    res({ niFornecedor: "22222222000191", nomeRazaoSocialFornecedor: "SEGUNDA", ordemClassificacaoSrp: 2, valorTotalHomologado: 120 }),
+    res({ niFornecedor: "33333333000191", nomeRazaoSocialFornecedor: "CANCELADA", ordemClassificacaoSrp: 1, dataCancelamento: "2026-01-01" }),
+    res({ niFornecedor: "11111111000191", nomeRazaoSocialFornecedor: "PRIMEIRA", ordemClassificacaoSrp: 1, valorTotalHomologado: 100.456 }),
+  ];
+  assert.deepEqual(cp.vencedorDoItem(lista), { situacao: "vencedor", fornecedor: { cnpj: "11111111000191", nome: "PRIMEIRA" }, unitario: 8, total: 100.46 });
+});
+
+test("vencedor: item sem resultado ainda devolve null; item deserto ou fracassado vira sem_vencedor", () => {
+  assert.equal(cp.vencedorDoItem([], "Em andamento"), null);
+  assert.equal(cp.vencedorDoItem(null), null);
+  assert.deepEqual(cp.vencedorDoItem([], "Deserto"), { situacao: "sem_vencedor", motivo: "Deserto" });
+  assert.equal(cp.vencedorDoItem(null, "Fracassado").situacao, "sem_vencedor");
+  assert.equal(cp.vencedorDoItem([res({ dataCancelamento: "2026-01-01" })], "Em andamento"), null);
+});
+
+test("texto do aviso: um item numa linha; vários itens por item, até 3 linhas", () => {
+  const din = (v) => `R$ ${v}`;
+  assert.deepEqual(cp.textoVencedores([{ numero: 1, situacao: "vencedor", fornecedor: { nome: "FULANO" }, total: 90 }], din), ["Resultado: vencedor FULANO, R$ 90"]);
+  const varios = [1, 2, 3, 4, 5].map((n) => ({ numero: n, situacao: n === 2 ? "sem_vencedor" : "vencedor", motivo: "Deserto", fornecedor: { nome: `F${n}` }, total: n }));
+  assert.deepEqual(cp.textoVencedores(varios, din), ["Item 1: vencedor F1, R$ 1", "Item 2: sem vencedor (deserto)", "Item 3: vencedor F3, R$ 3", "e mais 2 itens no processo"]);
+  assert.deepEqual(cp.textoVencedores(undefined), []);
+});

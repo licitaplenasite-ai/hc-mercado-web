@@ -581,6 +581,8 @@ def edital_fora_do_pncp(dado):
         "dataPublicacaoPncp": dado.get("publicacao"),
         "dataEncerramentoProposta": dado.get("encerramento"),
         "dataSessao": dado.get("dataSessao"),
+        "situacaoCompraNome": dado.get("situacaoCompraNome"),
+        "dataAtualizacao": dado.get("dataAtualizacao"),
         "numeroControlePNCP": dado.get("numeroControlePNCP"),
         "modalidadeNome": dado.get("modalidadeNome"),
         "srp": dado.get("srp"),
@@ -1035,6 +1037,11 @@ def nome_filtro(destinatario):
     return ", ".join((destinatario.get("palavras_chave") or [])[:3]) or "Meu filtro"
 
 
+def _titulo_sem_novo(alteracoes):
+    # Rodada só com alterações: o dia pode já ter tido editais em rodadas anteriores, então não diz "nenhuma".
+    return "Atualizações nos editais que você recebeu" if alteracoes else "Nenhuma licitação nova publicada hoje"
+
+
 def _titulo_quantidade(quantidade):
     if quantidade == 1:
         return "Chegou 1 nova licitação"
@@ -1228,7 +1235,7 @@ def _botao(link, rotulo, cheio=True):
             + ';text-decoration:none;padding:13px 30px;border-radius:999px;">' + rotulo + '</a></td></tr></table>')
 
 
-def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None):
+def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None, alteracoes=None):
     esc = html.escape
     cab = cab or {}
     f = FONTE_EMAIL
@@ -1276,7 +1283,7 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
         corpo = (
             '<tr><td style="padding:22px 28px 28px 28px;">'
             '<div style="' + f + 'font-size:20px;line-height:26px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 6px 0;">'
-            'Nenhuma licitação nova publicada hoje</div>'
+            + esc(_titulo_sem_novo(alteracoes)) + '</div>'
             '<div style="' + f + 'font-size:15px;line-height:22px;color:' + COR_CORPO + ';padding:0 0 16px 0;">no filtro <b>' + esc(filtro)
             + '</b> da empresa <b>' + esc(nome_empresa) + '</b>.</div>' + _botao(URL_AJUSTAR_FILTROS, "Abrir o painel", cheio=False)
             + '</td></tr>'
@@ -1287,6 +1294,7 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
                   + str(DIAS_VENCENDO) + ' dias</div>'
                   '<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 12px 0;">' + esc(" · ".join(vencendo)) + '</div>'
                   + _botao(URL_AJUSTAR_FILTROS, "Ver as que vencem no painel", cheio=False) + '</div></td></tr>')
+    corpo += bloco_alteracoes_html(alteracoes)  # logo depois do Vencendo
     if abertas:
         corpo += ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-top:1px solid ' + COR_LINHA + ';padding:16px 0 0 0;">'
                   '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 4px 0;">Ainda abertas para você</div>'
@@ -1346,7 +1354,7 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
     )
 
 
-def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None):
+def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=None, cab=None, abertas=None, vencendo=None, alteracoes=None):
     cab = cab or {}
     topo = "LicitaPlena\n"
     if cab.get("numero"):
@@ -1360,6 +1368,7 @@ def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=No
                 + "Política de Privacidade: " + URL_PRIVACIDADE + "\nApoio: " + EMAIL_SUPORTE + "\n")
     if abertas:
         politica = "\nAinda abertas para você: " + " · ".join(abertas) + "\nVer no painel: " + link + "\n" + politica
+    politica = bloco_alteracoes_texto(alteracoes) + politica  # fica logo depois do Vencendo, que entra na frente
     if vencendo:
         politica = ("\nVENCENDO NOS PRÓXIMOS " + str(DIAS_VENCENDO) + " DIAS: " + " · ".join(vencendo) + "\nVer no painel: "
                     + URL_AJUSTAR_FILTROS + "\n" + politica)
@@ -1367,7 +1376,7 @@ def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=No
               "Ajustar meus filtros ou parar os avisos: " + URL_AJUSTAR_FILTROS + "\n"
               "Dúvidas: " + EMAIL_SUPORTE + "\nAviso automático: não responda este e-mail.\n" + RODAPE_EMPRESA + "\n")
     if not quantidade:
-        return (topo + "\nNenhuma licitação nova publicada hoje no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
+        return (topo + "\n" + _titulo_sem_novo(alteracoes) + " no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
                 "Abrir o painel: " + URL_AJUSTAR_FILTROS + "\n" + rodape)
     return (topo + "\n" + _titulo_quantidade(quantidade) + " no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
             "Edição de " + edicao.strftime("%d/%m/%Y") + ".\n"
@@ -1476,7 +1485,7 @@ def enviar_gmail(destino_email, assunto, texto, html_corpo):
 
 
 def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", filtro_id=FILTRO_ID_PADRAO, cab=None, abertas=None, vencendo=None,
-                 total_dia=None):
+                 total_dia=None, alteracoes=None):
     # Aviso curto: so a quantidade e o link do painel (a lista fica la, atras do login). cab: numero da edicao e
     # dados do cliente (carregar_cabecalhos); a hora do processamento e a de agora em Brasilia.
     quantidade = len(editais_novos)
@@ -1490,8 +1499,8 @@ def enviar_email(destino_email, nome_destinatario, editais_novos, filtro="", fil
         resumo = [str(total_dia) + " no total na edição de hoje"] + resumo
     resumo_abertas = montar_resumo_abertas(abertas, agora)
     resumo_vencendo = montar_resumo_vencendo(vencendo, agora)
-    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo)
-    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo)
+    texto = montar_email_texto(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo, alteracoes)
+    html_corpo = montar_email_html(nome_destinatario, filtro, edicao, quantidade, link, resumo, cab, resumo_abertas, resumo_vencendo, alteracoes)
     token = os.environ.get("ZEPTOMAIL_TOKEN")
     erro = RuntimeError("ZEPTOMAIL_TOKEN nao configurado (Settings > Secrets and variables > Actions no GitHub).")
     for tentativa in range(1, TENTATIVAS_ZEPTO + 1) if token else []:
@@ -1587,7 +1596,6 @@ def enviar_whatsapp(telefone, apikey, mensagem):
 # caindo no sabado, 12/12), por isso a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql) e as
 # rodadas automaticas atrasadas ou repetidas sao puladas aqui.
 INTERVALO_MINIMO_RODADAS = timedelta(minutes=150)
-HORA_AVISO_DIA_VAZIO = 17  # rodada das 17h20: dia sem nenhum edital publicado no filtro ganha 1 aviso "nenhuma"
 
 
 def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=True):
@@ -1598,7 +1606,7 @@ def motivo_para_pular(agora, nome_feriado=None, ultima_rodada=None, automatica=T
     if not automatica:
         return None
     if agora.hour < 5:
-        return "madrugada: rodada atrasada da agenda; a das 6h cobre"
+        return "madrugada: rodada atrasada da agenda; a das 7h cobre"
     if ultima_rodada and agora - ultima_rodada < INTERVALO_MINIMO_RODADAS:
         return "ja houve rodada as " + ultima_rodada.astimezone(FUSO_BRASILIA).strftime("%H:%M")
     return None
@@ -1728,20 +1736,30 @@ def main():
             abertas = ainda_abertas(_sem_repetidos(do_filtro), agora_rodada) if deve_mandar_abertas(chave_hist not in historico, agora_rodada) else None
             novos = [e for e in filtrados if e.get("numeroControlePNCP") not in set(ja_hoje or [])]
             uniao = list(ja_hoje or []) + [e.get("numeroControlePNCP") for e in novos if e.get("numeroControlePNCP")]
+            alteracoes, retrato = alteracoes_do_cliente(do_filtro, {e.get("numeroControlePNCP") for e in editais},
+                set(historico.get(chave_hist, [])) | set(uniao), historico.get(PREFIXO_RETRATO + chave_hist), agora_rodada,
+                ler_estado_fora_do_pool)
 
             log(d["nome"] + ": " + str(len(filtrados)) + " publicado(s) no dia (" + str(len(novos)) + " novo(s)), "
                 + str(len(vencendo)) + " vencendo.")
 
-            # Sem novidade: um aviso por dia no máximo, e só se o dia inteiro ficou vazio (última rodada) ou para o resumo
-            # "Ainda abertas" do 1º boletim e da segunda de manhã.
-            if teste or novos or (ja_hoje is None and (abertas or agora_rodada.hour >= HORA_AVISO_DIA_VAZIO)):
+            # Sem edital novo nem alteração não há e-mail (26/12: boletim 3x ao dia, nunca aviso vazio). Exceção: o resumo
+            # "Ainda abertas" do 1º boletim e da segunda de manhã, uma vez no dia.
+            if teste or novos or alteracoes or (ja_hoje is None and abertas):
                 filtro_id = d.get("chave_historico") or FILTRO_ID_PADRAO
                 # Antes do aviso: o link já abre a edição. Quantidade gravada = publicados no dia (o "· N" do painel).
                 numero = registrar_edicao(d, dia, [{"numeroControlePNCP": n} for n in uniao], filtro_id)
                 cab = dict(cabecalhos.get(d.get("id")) or {}, numero=numero)
-                enviar_email(d["email"], d["nome"], novos, nome_filtro(d), filtro_id, cab, abertas, vencendo, len(uniao))
+                enviar_email(d["email"], d["nome"], novos, nome_filtro(d), filtro_id, cab, abertas, vencendo, len(uniao), alteracoes)
                 if not teste:
                     historico[chave_envio] = {"dia": dia.isoformat(), "numeros": uniao}
+                    historico[chave_hist] = list(set(historico.get(chave_hist, [])) | {e.get("numeroControlePNCP") for e in filtrados})
+                    historico[PREFIXO_RETRATO + chave_hist] = retrato
+                    # Grava já, antes de log, WhatsApp e Prospecta: se o job cair depois daqui, a rodada seguinte não repete o e-mail.
+                    try:
+                        salvar_historico(historico)
+                    except Exception as e:
+                        log("AVISO: historico nao gravado apos o envio (" + str(e) + "); tenta de novo no fim da rodada.")
                 log("E-mail enviado para " + d["email"] + " com " + str(len(novos)) + " edital(is) novo(s).")
                 registrar_log_boletim(d, "enviado" if novos else "sem_novidades", len(novos))
 
@@ -1770,6 +1788,7 @@ def main():
             for e in filtrados:
                 vistos_deste.add(e.get("numeroControlePNCP"))
             historico[chave_hist] = list(vistos_deste)
+            historico[PREFIXO_RETRATO + chave_hist] = retrato  # só aqui, depois do envio: a alteração avisada não volta
         except Exception as e:
             log("ERRO ao processar destinatario " + d["nome"] + ": " + str(e))
             registrar_log_boletim(d, "erro", 0, mensagem_erro=str(e))
@@ -1865,6 +1884,189 @@ def enviar_jornal(j, pool, historico, cabecalhos=None, achados=None):
     except Exception as e:
         log("ERRO no jornal " + j["nome"] + ": " + str(e))
         registrar_log_boletim(destino, "erro", 0, mensagem_erro=str(e))
+
+
+# ---- Bloco "Alterações" (pedido do dono 26/12, como o ConLicitação) ----
+# Edital que o cliente já recebeu, que ainda bate no filtro dele e que mudou depois: prorrogado, suspenso, retificado,
+# revogado ou anulado. O histórico guarda por cliente o último estado já avisado (chave "retrato:<chave do histórico>",
+# {numero: [prazo, situação, data de atualização, fonte da data de atualização]}). Cada rodada compara o estado de agora com esse retrato; o retrato
+# novo só é gravado quando a rodada termina sem erro (depois do envio), então a mesma alteração não volta no boletim
+# seguinte e uma falha de envio não perde a alteração. Fontes: o próprio pool do PNCP (situacaoCompraNome,
+# dataEncerramentoProposta, dataAtualizacao) e, para edital que saiu do pool, o monitor de processos.
+PREFIXO_RETRATO = "retrato:"
+DIAS_RETRATO = 7  # depois de 7 dias do prazo vencido a alteração não interessa mais: o retrato esquece o edital
+LIMITE_ALTERACOES = 20
+LOTE_FORA_DO_POOL = 100  # números por consulta ao Supabase (tamanho da URL)
+NUMERO_PNCP = re.compile(r"\d{14}-\d-\d{6}/\d{4}")  # use fullmatch: com match, "numero\n" passaria
+SITUACOES_PARADAS = [(re.compile("revog", re.I), "Revogado"), (re.compile("anulad", re.I), "Anulado"),
+                     (re.compile("suspens", re.I), "Suspenso")]
+
+
+def estado_do_edital(e, fonte="pncp"):
+    # fonte: de onde veio a data de atualização. O pool traz dataAtualizacao; o monitor grava dataAtualizacaoGlobal,
+    # outro campo, então as duas não se comparam (a troca de fonte viraria "Retificado" falso).
+    return [e.get("dataEncerramentoProposta") or e.get("dataSessao") or None,
+            e.get("situacaoCompraNome") or None, e.get("dataAtualizacao") or None, fonte]
+
+
+def _estado4(estado):
+    # Retrato gravado antes da fonte (3 campos) era sempre do pool do PNCP.
+    return list(estado) + ["pncp"] if len(estado) == 3 else list(estado)
+
+
+def mesclar_estado(antes, agora):
+    # Campo que veio vazio (coleta de reserva sem situação nem atualização) mantém o valor já avisado: senão a
+    # revogação seguinte não teria com o que comparar. A data de atualização anda junto com a fonte dela.
+    if not (isinstance(antes, list) and len(antes) in (3, 4)):
+        return agora
+    antes, agora = _estado4(antes), _estado4(agora)
+    atu = agora[2:4] if agora[2] else antes[2:4]
+    return [agora[0] or antes[0], agora[1] or antes[1]] + atu
+
+
+def _situacao_parada(texto):
+    return next((rotulo for padrao, rotulo in SITUACOES_PARADAS if padrao.search(texto or "")), None)
+
+
+SITUACAO_FINAL = re.compile(r"revogad|anulad|homologad|fracassad|desert|cancelad|encerrad", re.I)
+
+
+def tipo_da_alteracao(antes, agora):
+    # Só compara o campo que existe nos dois lados: a coleta de reserva (abertas_da_coleta) não traz situação nem
+    # data de atualização, e isso não pode virar alteração. Uma linha por edital, a mudança mais forte primeiro.
+    if not (isinstance(antes, list) and len(antes) in (3, 4)):
+        return None
+    (fim_a, sit_a, atu_a, fonte_a), (fim_b, sit_b, atu_b, fonte_b) = _estado4(antes), _estado4(agora)
+    parada = _situacao_parada(sit_b)
+    if sit_a and parada and parada != _situacao_parada(sit_a):
+        return parada
+    prazo_a = _instante_prazo({"dataEncerramentoProposta": fim_a})
+    prazo_b = _instante_prazo({"dataEncerramentoProposta": fim_b})
+    if prazo_a and prazo_b and prazo_a != prazo_b:
+        return "Prorrogado" if prazo_b > prazo_a else "Data alterada"
+    # No PNCP toda edição da contratação pelo órgão é uma retificação e muda dataAtualizacao. Só no pool: o monitor grava
+    # dataAtualizacaoGlobal, que muda também com resultado e homologação (não é retificação).
+    if atu_a and atu_b and fonte_a == fonte_b == "pncp" and atu_a != atu_b:
+        return "Retificado"
+    return None
+
+
+def _data_curta(valor):
+    prazo = _instante_prazo({"dataEncerramentoProposta": valor})
+    return prazo.astimezone(FUSO_BRASILIA).strftime("%d/%m/%Y") if prazo else ""
+
+
+def ler_estado_fora_do_pool(numeros):
+    # Edital que saiu do pool do PNCP (prazo vencido, revogado) e virou processo de algum cliente: o monitor de
+    # processos (operacao_monitor_processos) segue conferindo a compra no PNCP. Órgão e objeto vêm da coleta gravada.
+    numeros = [n for n in numeros if NUMERO_PNCP.fullmatch(n or "")]
+    saida = {}
+    for i in range(0, len(numeros), LOTE_FORA_DO_POOL):
+        lista = ",".join(urllib.parse.quote(n, safe="") for n in numeros[i:i + LOTE_FORA_DO_POOL])
+        # Só o retrato da consulta ao PNCP: encerramento_propostas pode ter sido digitado à mão por outra empresa.
+        processos = _get_json("operacao_monitor_processos?select=numero_controle_pncp,situacao:retrato->compra->>situacao,"
+                              "encerramento:retrato->compra->>encerramento,verificado_em,atualizacao:retrato->compra->>atualizacao"
+                              "&verificado_em=not.is.null"
+                              "&numero_controle_pncp=in.(" + lista + ")")
+        if not processos:
+            continue
+        coleta = {c.get("chave"): c for c in _get_json("oportunidades_abertas?select=chave,objeto,orgao:dado->>orgao"
+                                                        "&chave=in.(" + lista + ")")}
+        # Mesmo edital em duas empresas: vale o processo verificado por último.
+        for p in sorted(processos, key=lambda p: str(p.get("verificado_em") or "")):
+            n = p.get("numero_controle_pncp")
+            c = coleta.get(n) or {}
+            saida[n] = {"numeroControlePNCP": n, "dataEncerramentoProposta": p.get("encerramento"),
+                        "situacaoCompraNome": p.get("situacao"), "dataAtualizacao": p.get("atualizacao"),
+                        "objetoCompra": c.get("objeto") or "", "orgaoEntidade": {"razaoSocial": c.get("orgao") or ""}}
+    return saida
+
+
+def alteracoes_do_cliente(do_filtro, no_pool, recebidos, retrato, agora, ler_fora=None):
+    # do_filtro: editais de agora que batem no filtro; no_pool: números de tudo que veio da UF (com ou sem filtro);
+    # recebidos: números já mandados ao cliente (com os desta rodada). Devolve (alterações, retrato novo).
+    retrato = retrato if isinstance(retrato, dict) else {}
+    atuais = {e.get("numeroControlePNCP"): e for e in do_filtro if e.get("numeroControlePNCP") in recebidos}
+    # Edital ainda no pool mas fora do filtro (o cliente mudou o filtro) não entra: só o que sumiu do pool vai ao monitor.
+    sumidos = [n for n in retrato if n not in no_pool]
+    fora = {}
+    if sumidos and ler_fora:
+        try:
+            fora = ler_fora(sumidos)
+        except Exception as e:  # fonte extra: sem ela o bloco sai só com o que está no pool
+            log("AVISO: monitor de processos indisponível para o bloco Alterações (" + str(e) + ").")
+    alteracoes, novo = [], {}
+    for n, antes in retrato.items():
+        e, fonte = atuais.get(n), "pncp"
+        if e is None:
+            e, fonte = fora.get(n), "monitor"
+        if e is None:
+            prazo = _instante_prazo({"dataEncerramentoProposta": (antes or [None])[0]}) if isinstance(antes, list) else None
+            if n not in no_pool and prazo and prazo >= agora - timedelta(days=DIAS_RETRATO):
+                novo[n] = antes  # sumiu e ninguém confere: guarda até o prazo ficar velho
+            continue
+        estado = estado_do_edital(e, fonte)
+        mesclado = mesclar_estado(antes, estado)
+        # Avisa antes de decidir se esquece: a revogação é justamente o que tira o edital do pool.
+        tipo = tipo_da_alteracao(antes, estado)
+        if tipo:
+            datas = tipo in ("Prorrogado", "Data alterada")
+            alteracoes.append({"tipo": tipo, "orgao": ((e.get("orgaoEntidade") or {}).get("razaoSocial") or "").strip(),
+                               "objeto": " ".join(str(e.get("objetoCompra") or "").split())[:90],
+                               "de": _data_curta(antes[0]) if datas else "", "para": _data_curta(estado[0]) if datas else "",
+                               "link": montar_link_pncp(e)})
+        if fonte == "monitor":
+            prazo = _instante_prazo({"dataEncerramentoProposta": mesclado[0]})
+            if prazo and prazo < agora - timedelta(days=DIAS_RETRATO):
+                continue  # fora do pool e vencido há mais de 7 dias: o retrato esquece (não cresce sem limite)
+            if not prazo and SITUACAO_FINAL.search(str(mesclado[1] or "")):
+                continue  # sem prazo: fica enquanto o monitor confere; sai quando a situação é final
+        novo[n] = mesclado
+    for n, e in atuais.items():
+        novo.setdefault(n, estado_do_edital(e))
+    # Todas contam como avisadas: o e-mail mostra LIMITE_ALTERACOES e diz quantas ficaram de fora, com o link do painel.
+    return alteracoes, novo
+
+
+def _linha_alteracao_texto(a):
+    datas = (": de " + a["de"] + " para " + a["para"]) if a.get("de") and a.get("para") else ""
+    return a["tipo"] + datas + " · " + (a["orgao"] or "Órgão não informado") + " · " + a["objeto"]
+
+
+def _resto_alteracoes(resto):
+    # O painel não lista alterações: o aviso diz quantas ficaram de fora e pede para conferir cada edital.
+    return ("E mais " + str(resto) + (" alteração" if resto == 1 else " alterações")
+            + " em editais que você recebeu; confira cada edital no painel.")
+
+
+def bloco_alteracoes_html(alteracoes):
+    if not alteracoes:
+        return ""
+    esc, f = html.escape, FONTE_EMAIL
+    linhas = "".join(
+        '<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 10px 0;">'
+        '<b style="color:' + COR_TEXTO + ';">' + esc(a["tipo"]) + '</b>'
+        + (' de ' + esc(a["de"]) + ' para <b>' + esc(a["para"]) + '</b>' if a.get("de") and a.get("para") else '')
+        + '<br>' + esc(a["orgao"] or "Órgão não informado") + ' · ' + esc(a["objeto"])
+        + '<br><a href="' + esc(a["link"], quote=True) + '" style="color:' + ROYAL + ';text-decoration:underline;">Ver o edital</a></div>'
+        for a in alteracoes[:LIMITE_ALTERACOES])
+    resto = len(alteracoes) - LIMITE_ALTERACOES
+    if resto > 0:
+        linhas += ('<div style="' + f + 'font-size:14px;line-height:20px;color:' + COR_CORPO + ';padding:0 0 10px 0;">'
+                   + esc(_resto_alteracoes(resto)) + ' <a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="color:' + ROYAL
+                   + ';text-decoration:underline;">Abrir o painel</a></div>')
+    return ('<tr><td style="padding:0 28px 24px 28px;"><div style="border-left:4px solid ' + ROYAL + ';padding:4px 0 4px 14px;">'
+            '<div style="' + f + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR_TEXTO + ';padding:0 0 8px 0;">'
+            'Alterações em editais que você já recebeu</div>' + linhas + '</div></td></tr>')
+
+
+def bloco_alteracoes_texto(alteracoes):
+    if not alteracoes:
+        return ""
+    return ("\nALTERAÇÕES EM EDITAIS QUE VOCÊ JÁ RECEBEU:\n"
+            + "".join("- " + _linha_alteracao_texto(a) + "\n  " + a["link"] + "\n" for a in alteracoes[:LIMITE_ALTERACOES])
+            + (_resto_alteracoes(len(alteracoes) - LIMITE_ALTERACOES) + " Painel: " + URL_AJUSTAR_FILTROS + "\n"
+               if len(alteracoes) > LIMITE_ALTERACOES else ""))
 
 
 if __name__ == "__main__":

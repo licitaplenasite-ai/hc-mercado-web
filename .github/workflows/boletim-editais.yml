@@ -3,13 +3,13 @@ name: Boletim diario de editais
 on:
   schedule:
     # Reserva: a agenda principal e o pg_cron do Supabase (supabase/boletim_agenda.sql), que dispara este workflow
-    # com origem=agenda as 06:20, 12:20 e 17:20 de Brasilia (UTC-3). Em 11-12/12 o cron do GitHub atrasou 13-17 h;
+    # com origem=agenda as 07:00, 13:00 e 18:00 de Brasilia (UTC-3); o vigia do chat (boletim_pontual.js) cobre as faltas. Em 11-12/12 o cron do GitHub atrasou 13-17 h;
     # o robo pula rodada automatica no fim de semana, de madrugada ou a menos de 2h30 da anterior.
     # 23/11: fora do minuto 00 (o GitHub descartou todas as rodadas das 10:00, 16:00 e 21:00 UTC de 21 a 23/11).
-    - cron: "7 10 * * 1-5"  # 06:00 Brasilia (antecipado para chegar por volta das 7h-8h, ja compensando o atraso normal de fila do GitHub Actions)
-    - cron: "13 16 * * 1-5"  # 12:00 Brasilia
-    - cron: "17 21 * * 1-5"  # 17:00 Brasilia
-    - cron: "20 1 * * 2-6"  # 22:20 Brasilia (seg-sex): pega o publicado depois das 17h; sem novidade nao manda nada. Folga de 1h40 para o atraso do GitHub: depois da meia-noite motivo_para_pular corta (madrugada); o que ela perder entra na edicao seguinte (editais_do_dia recupera D-1 nao avisado, 26/12)
+    - cron: "7 10 * * 1-5"  # 07:07 Brasilia (manha; se o pg_cron das 07:00 ja rodou, esta e pulada)
+    - cron: "13 16 * * 1-5"  # 13:13 Brasilia (tarde)
+    - cron: "17 21 * * 1-5"  # 18:17 Brasilia (noite)
+    - cron: "20 1 * * 2-6"  # 22:20 Brasilia (seg-sex): pega o publicado depois das 18h; sem novidade nao manda nada. Folga de 1h40 para o atraso do GitHub: depois da meia-noite motivo_para_pular corta (madrugada); o que ela perder entra na edicao seguinte (editais_do_dia recupera D-1 nao avisado, 26/12)
   workflow_dispatch:
     inputs:
       somente_email:
@@ -21,8 +21,8 @@ on:
         required: false
         default: ""
 
-# Uma rodada por vez: pg_cron, cron do GitHub e o vigia do chat podem disparar juntos, e a marca "ja enviado" so e gravada
-# no fim. A segunda espera e o robo a pula (menos de 2h30). O teste de um cliente so tem fila propria.
+# Uma rodada por vez: pg_cron, cron do GitHub e o vigia do chat podem disparar juntos, e a marca "ja enviado" e gravada
+# logo apos cada e-mail. A segunda espera e o robo a pula (menos de 2h30). O teste de um cliente so tem fila propria.
 concurrency:
   group: boletim-editais${{ inputs.somente_email && '-teste' || '' }}
   cancel-in-progress: false

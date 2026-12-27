@@ -131,7 +131,7 @@
         .map(([v, r]) => `<option value="${esc(v)}" ${pref.modelo_tarefas === v ? 'selected' : ''}>${esc(r)}</option>`).join('');
       return `<form class="fm-form" data-fm-automacao>
           <label class="fm-check"><input type="checkbox" name="prospecta_ativo" ${pref.prospecta_ativo ? 'checked' : ''}> Ligar o Prospecta nesta empresa</label>
-          <p class="funil-fraco">Todo dia, junto com o boletim das 6h, o LicitaPlena põe no Funil (primeira etapa, selo "Sugerida") as melhores licitações do boletim desta empresa. Nunca repete uma licitação que já está no Funil ou que você dispensou. Precisa do filtro do Boletim desta empresa salvo.</p>
+          <p class="funil-fraco">A cada boletim com edital novo (às 7h, 13h, 18h e 22h20 dos dias úteis), o LicitaPlena põe no Funil (primeira etapa, selo "Sugerida") as melhores licitações do boletim desta empresa. Nunca repete uma licitação que já está no Funil ou que você dispensou. Precisa do filtro do Boletim desta empresa salvo.</p>
           <label>Até quantas por dia<input type="number" min="1" max="10" name="prospecta_limite" value="${esc(pref.prospecta_limite)}"></label>
           <label>Nota mínima (0 a 100)<input type="number" min="0" max="100" name="prospecta_nota_minima" value="${esc(pref.prospecta_nota_minima)}"></label>
           <p class="funil-fraco">A nota soma: palavras do seu filtro achadas no objeto (até 60), valor acima do mínimo da sua meta (25) e prazo de pelo menos 3 dias para preparar a proposta (15).</p>

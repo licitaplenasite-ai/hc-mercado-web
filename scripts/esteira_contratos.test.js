@@ -58,10 +58,39 @@ test("resultado: fonte fora do ar vira erro (a tarefa tenta de novo com backoff)
 
 test("resultado: sugestão já feita e compra sem mudança não repete as chamadas por item", async () => {
   const db = restFalso({ itens: [ITEM(1)] });
-  const antes = { situacao: "sugestao", compraAtualizadaEm: "X", sugestao: { itens: [{ numero: 1, situacao: "ganho" }] } };
+  const antes = { situacao: "sugestao", compraAtualizadaEm: "X", sugestao: { itens: [{ numero: 1, situacao: "ganho" }] }, vencedores: [] };
   const f = async (url) => { if (url.includes("/consulta/v1/")) return json({ existeResultado: true, dataAtualizacaoGlobal: "X" }); throw new Error(`chamou ${url}`); };
   const r = await etapaResultado(tarefa("resultado", antes), deps(db, f));
   assert.deepEqual(r.detalhe.sugestao, antes.sugestao);
+});
+
+test("resultado: guarda vencedor e valor de cada item (aviso do Funil), inclusive item deserto", async () => {
+  const db = restFalso({ itens: [ITEM(1), ITEM(2), ITEM(3)] });
+  const f = async (url) => {
+    if (url.includes("/consulta/v1/")) return json({ existeResultado: true, dataAtualizacaoGlobal: "Y" });
+    if (url.endsWith("/itens/1/resultados")) return json(RES("11111111000191", "FULANO LTDA", 90));
+    if (url.endsWith("/itens/2/resultados") || url.endsWith("/itens/3/resultados")) return json(null, 204);
+    if (url.endsWith("/itens/2")) return json({ situacaoCompraItemNome: "Deserto" });
+    if (url.endsWith("/itens/3")) return json({ situacaoCompraItemNome: "Em andamento" });
+    throw new Error(url);
+  };
+  const antes = { vencedores: [{ numero: 9, situacao: "vencedor", fornecedor: { nome: "ANTIGO" }, total: 1 }] };
+  const r = await etapaResultado(tarefa("resultado", antes), deps(db, f));
+  assert.deepEqual(r.detalhe.vencedores.map((v) => [v.numero, v.situacao, v.fornecedor?.nome ?? v.motivo, v.total ?? null]),
+    [[1, "vencedor", "FULANO LTDA", 90], [2, "sem_vencedor", "Deserto", null], [9, "vencedor", "ANTIGO", 1]]);
+  assert.ok(r.detalhe.sugestao.itens.every((i) => !("vencedor" in i)));
+});
+
+test("resultado: sugestão antiga sem vencedores coleta de novo uma vez", async () => {
+  const db = restFalso({ itens: [ITEM(1)] });
+  const antes = { situacao: "sugestao", compraAtualizadaEm: "X", sugestao: { itens: [{ numero: 1, situacao: "ganho" }] } };
+  const f = async (url) => {
+    if (url.includes("/consulta/v1/")) return json({ existeResultado: true, dataAtualizacaoGlobal: "X" });
+    if (url.endsWith("/itens/1/resultados")) return json(RES(NOSSO, "BMS", 1000));
+    throw new Error(url);
+  };
+  const r = await etapaResultado(tarefa("resultado", antes), deps(db, f));
+  assert.equal(r.detalhe.vencedores[0].fornecedor.nome, "BMS");
 });
 
 const CONTRATO_PNCP = { anoContrato: 2026, sequencialContrato: 1, numeroContratoEmpenho: "00001", numeroControlePNCP: "04378626000197-2-000001/2026", tipoContrato: { id: 1, nome: "Contrato (termo inicial)" },

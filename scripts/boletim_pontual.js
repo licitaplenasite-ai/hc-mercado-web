@@ -1,10 +1,10 @@
 // Reserva da agenda do boletim: o vigia do chat (chat_portais.js --vigia) passa aqui a cada volta de 3 min e dispara o
-// boletim-editais.yml quando a rodada das 6h20, 12h20, 17h20 ou 22h20 (Brasília, seg-sex) não aconteceu.
+// boletim-editais.yml quando a rodada das 7h, 13h, 18h ou 22h20 (Brasília, seg-sex) não aconteceu.
 // Por quê: o cron do GitHub atrasa horas. Em 17 e 18/12/2026 a rodada das 7h07 UTC chegou de madrugada, foi pulada e
 // não houve boletim de manhã. O vigia está sempre ligado e o GITHUB_TOKEN dele já pode disparar workflow.
 // Quem decide se envia é o próprio boletim (motivo_para_pular): fim de semana, feriado e rodada repetida são pulados lá.
 // Env: SUPABASE_SERVICE_ROLE_KEY, GITHUB_TOKEN (actions: write) e GITHUB_REPOSITORY; sem os dois últimos não faz nada.
-const JANELAS = [[6, 20], [12, 20], [17, 20], [22, 20]];
+const JANELAS = [[7, 0], [13, 0], [18, 0], [22, 20]]; // = supabase/boletim_agenda.sql + 22h20 do cron do GitHub
 const INTERVALO_MINIMO_MS = 150 * 60000; // INTERVALO_MINIMO_RODADAS do boletim_editais.py: antes disso ele pularia
 const FOLGA_MS = 30 * 60000; // rodada que saiu até 30 min antes do horário já vale por ele
 const ENTRE_TENTATIVAS_MS = 20 * 60000;

@@ -64,7 +64,8 @@ async function etapaResultado(tarefa, { rest, fetchPncp, esperar, agora, prazoFi
       : depois(REVERIFICAR_RESULTADO_MS, { ...base, situacao: "sem_resultado_publicado", sugestao: null });
   }
   // Compra sem mudança desde a última sugestão e com ela ainda pendente: não repete as chamadas por item.
-  if (detalhe0.sugestao && detalhe0.compraAtualizadaEm === atualizado && !detalhe0.coletados) return depois(REVERIFICAR_RESULTADO_MS, { ...detalhe0, verificadoEm: base.verificadoEm });
+  // Sugestão gravada antes do aviso de resultado (sem vencedores) coleta uma vez de novo.
+  if (detalhe0.sugestao && detalhe0.vencedores && detalhe0.compraAtualizadaEm === atualizado && !detalhe0.coletados) return depois(REVERIFICAR_RESULTADO_MS, { ...detalhe0, verificadoEm: base.verificadoEm });
   const coletados = detalhe0.coletados || {};
   for (const it of pendentes.slice(0, TETO_ITENS_RESULTADO)) {
     const n = Number(it.identificador);
@@ -72,12 +73,16 @@ async function etapaResultado(tarefa, { rest, fetchPncp, esperar, agora, prazoFi
     if (agora() >= prazoFinal) return { estado: "pendente", proximo_em: iso(agora()), detalhe: { ...detalhe0, ...base, situacao: "coletando", coletados }, erro: null };
     const resultados = await pegar(fetchPncp, `${PNCP}/${ref.cnpj}/compras/${ref.ano}/${ref.seq}/itens/${n}/resultados`);
     const situacaoItem = resultados?.length ? null : (await pegar(fetchPncp, `${PNCP}/${ref.cnpj}/compras/${ref.ano}/${ref.seq}/itens/${n}`))?.situacaoCompraItemNome;
-    coletados[n] = cp.classificarItem(resultados, cnpj, situacaoItem) || { situacao: null };
+    coletados[n] = { ...(cp.classificarItem(resultados, cnpj, situacaoItem) || { situacao: null }), vencedor: cp.vencedorDoItem(resultados, situacaoItem) };
     await esperar(pausaMs);
   }
   const fonte = `https://pncp.gov.br/app/editais/${ref.cnpj}/${ref.ano}/${ref.seq}`;
-  const sugeridos = Object.entries(coletados).filter(([, s]) => s.situacao).map(([n, s]) => ({ numero: Number(n), ...s, fonte }));
-  return depois(REVERIFICAR_RESULTADO_MS, { ...base, situacao: sugeridos.length ? "sugestao" : "sem_resultado_nos_itens", sugestao: sugeridos.length ? { itens: sugeridos } : null });
+  const sugeridos = Object.entries(coletados).filter(([, s]) => s.situacao).map(([n, { vencedor, ...s }]) => ({ numero: Number(n), ...s, fonte }));
+  // Aviso de resultado no cartão do Funil: soma aos vencedores já guardados (itens confirmados saem de "pendentes").
+  const vencedores = new Map((detalhe0.vencedores || []).map((v) => [v.numero, v]));
+  for (const [n, s] of Object.entries(coletados)) if (s.vencedor) vencedores.set(Number(n), { numero: Number(n), ...s.vencedor, fonte });
+  return depois(REVERIFICAR_RESULTADO_MS, { ...base, situacao: sugeridos.length ? "sugestao" : "sem_resultado_nos_itens", sugestao: sugeridos.length ? { itens: sugeridos } : null,
+    vencedores: [...vencedores.values()].sort((a, b) => a.numero - b.numero) });
 }
 
 // ---- contrato ------------------------------------------------------------------------------------------------
