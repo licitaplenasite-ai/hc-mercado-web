@@ -34,3 +34,9 @@ test("vitória geral sem itens detalhados fica explicitamente pendente", () => {
   const html = gerarHtml({ processo: { objeto: "Compra" }, resultado: { situacao: "vitoria_total", valor: null } });
   assert.match(html, /Vitória informada, mas os itens\/lotes ganhos ainda não foram detalhados/);
 });
+
+test("fonte oficial abre em nova aba (dentro do quadro a CSP do PNCP bloqueia)", () => {
+  const html = gerarHtml({ processo: { objeto: "Compra" }, resultado: { situacao: "vitoria_total", valor: 10 },
+    itens: [{ situacao: "ganho", fonte_oficial: "https://pncp.gov.br/app/editais/1/2026/2" }] });
+  assert.match(html, /<a href="https:\/\/pncp\.gov\.br\/app\/editais\/1\/2026\/2" target="_blank" rel="noopener noreferrer">/);
+});

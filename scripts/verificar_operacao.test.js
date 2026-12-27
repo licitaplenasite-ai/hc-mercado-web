@@ -133,8 +133,9 @@ test("?aba= abre qualquer aba existente e ignora valor fora da lista", () => {
   for (const busca of ["", "?aba=", "?aba=inexistente", '?aba=agenda"]', "?aba=AGENDA", "?outra=agenda"]) assert.equal(contexto.abaDaUrl(busca, abas), null, busca);
 });
 
-test("login da central volta para /operacao", () => {
+test("login da central volta para a mesma tela de /operacao", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "operacao.html"), "utf8");
   assert.doesNotMatch(html, /location\.replace\("login\.html"\)/);
-  assert.equal((html.match(/location\.replace\("login\.html\?voltar=\/operacao"\)/g) || []).length, 2);
+  // Volta à mesma tela com a busca (?processo=&aba=), não só /operacao.
+  assert.equal((html.match(/location\.replace\("login\.html\?voltar=" \+ encodeURIComponent\(location\.pathname \+ location\.search\)\)/g) || []).length, 2);
 });

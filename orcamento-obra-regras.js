@@ -120,12 +120,12 @@
   // Onde estão as tabelas de referência e como citar (Lei 14.133/2021 art. 23 §2º, II: "data e hora de acesso").
   const TABELAS = [
     { sigla: 'SINAPI', nome: 'Sistema Nacional de Pesquisa de Custos e Índices da Construção Civil (CAIXA/IBGE)', uso: 'Edificações e obras em geral', link: 'https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/', citar: 'SINAPI, UF, mês/ano, desonerado ou não, código' },
-    { sigla: 'SICRO', nome: 'Sistema de Custos Referenciais de Obras (DNIT)', uso: 'Rodovias, ferrovias e infraestrutura de transportes (Decreto 7.983/2013 art. 4º)', link: 'https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-e-pagamentos', citar: 'SICRO, UF, mês/ano, código da composição' },
+    { sigla: 'SICRO', nome: 'Sistema de Custos Referenciais de Obras (DNIT)', uso: 'Rodovias, ferrovias e infraestrutura de transportes (Decreto 7.983/2013 art. 4º)', link: 'https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais', citar: 'SICRO, UF, mês/ano, código da composição' },
     { sigla: 'ORSE', nome: 'Orçamento de Obras de Sergipe (CEHOP-SE)', uso: 'Itens que o SINAPI não tem', link: 'https://orse.cehop.se.gov.br/', citar: 'ORSE, mês/ano, código' },
-    { sigla: 'SEINFRA', nome: 'Tabela de Custos da SEINFRA (Ceará)', uso: 'Itens que o SINAPI não tem', link: 'https://sites.seinfra.ce.gov.br/siproce/', citar: 'SEINFRA-CE, versão da tabela, código' },
+    { sigla: 'SEINFRA', nome: 'Tabela de Custos da SEINFRA (Ceará)', uso: 'Itens que o SINAPI não tem', link: 'https://www.ce.gov.br/seinfra/tabela-de-custos/', citar: 'SEINFRA-CE, versão da tabela, código' },
     { sigla: 'EMOP', nome: 'Empresa de Obras Públicas do Rio de Janeiro', uso: 'Itens que o SINAPI não tem', link: 'http://www.emop.rj.gov.br/', citar: 'EMOP-RJ, mês/ano, código' },
     { sigla: 'SETOP', nome: 'Planilha de preços da SEINFRA-MG (antiga SETOP)', uso: 'Itens que o SINAPI não tem', link: 'https://www.infraestrutura.mg.gov.br/', citar: 'SETOP/SEINFRA-MG, região, mês/ano, código' },
-    { sigla: 'CPOS', nome: 'Companhia Paulista de Obras e Serviços (CPOS/CDHU)', uso: 'Itens que o SINAPI não tem', link: 'https://www.cpos.sp.gov.br/', citar: 'CPOS, boletim nº, código' },
+    { sigla: 'CPOS', nome: 'Companhia Paulista de Obras e Serviços (CPOS/CDHU)', uso: 'Itens que o SINAPI não tem', link: 'https://www.cdhu.sp.gov.br/', citar: 'CPOS, boletim nº, código' },
   ];
 
   const api = { REGRAS, TABELAS, ENCARGOS_SINAPI, encargosDeReferencia };

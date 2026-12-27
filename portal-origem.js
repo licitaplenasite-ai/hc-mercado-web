@@ -94,7 +94,7 @@
     ComprasBR: { home: "https://comprasbr.com.br/" },
     "Licita+Brasil": { home: "https://licitamaisbrasil.com.br/" },
     "AMM Licita": { home: "https://www.ammlicita.org.br/" },
-    "Pregão Banrisul": { home: "https://www.pregaobanrisul.com.br/" },
+    "Pregão Banrisul": { home: "https://pregaobanrisul.com.br/" },
   };
 
   const linkPncpDe = (controle) => {
@@ -146,6 +146,9 @@
     if (!/^https?:\/\//i.test(texto) && /^(www\.[\w-]+(\.[\w-]+)+|[\w-]+(\.[\w-]+)*\.(br|com|net|org|gov))(:\d+)?([/?#]|$)/i.test(texto)) texto = `https://${texto}`;
     try {
       const u = new URL(texto);
+      // Guarda: o Compras.gov só abre a compra com id de 17 dígitos (UASG6+modalidade2+número5+ano4). Id de outro
+      // tamanho (cadastro malfeito do órgão) devolve null e cai na pesquisa/página inicial válida.
+      if (/(^|\.)serpro\.gov\.br$/i.test(u.hostname) && u.searchParams.has("compra") && !/^\d{17}$/.test(u.searchParams.get("compra"))) return null;
       return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.href : null;
     } catch {
       return null;
@@ -195,7 +198,9 @@
     const { nome, link } = destino ? { nome: destino.nome, link: destino.url } : portalDe(r);
     if (!nome && !link) return "";
     const selo = nome ? `<span class="portal-selo">Portal: ${esc(nome)}</span>` : "";
-    const a = link ? `<a class="portal-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="Acessar local da disputa (abre em nova aba)">Acessar local da disputa</a>` : "";
+    // Página do PNCP não é a sala da disputa: o rótulo diz o que abre.
+    const rotulo = link && /^https?:\/\/([^/]+\.)?pncp\.gov\.br(\/|$)/i.test(link) ? "Ver edital no PNCP" : "Acessar local da disputa";
+    const a = link ? `<a class="portal-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${rotulo} (abre em nova aba)">${rotulo}</a>` : "";
     const nota = destino && destino.nota ? `<span class="portal-nota">${esc(destino.nota)}</span>` : "";
     return `<div class="portal-origem">${selo}${a}${nota}</div>`;
   }

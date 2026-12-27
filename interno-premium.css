@@ -7,13 +7,23 @@
   --fonte-titulo: "Fraunces", Georgia, "Times New Roman", serif;
   /* Cantos um pouco mais macios que o DS de 18/11: campo 8px, cartão 14px, janela 18px. */
   --radius-control: 8px; --radius-card: 14px; --radius-modal: 18px;
-  /* Atenção usada por orcamento-obra/sinapi com reserva laranja: aponta para o token de status (amarelo). */
+  /* Atenção usada por orcamento-obra/sinapi com reserva laranja: aponta para o token de status (ciano, ver abaixo). */
   --warning-text: var(--attention-text); --warning-bg: var(--attention-bg); --warning-border: var(--attention-border);
   --anel: 0 0 0 3px rgba(var(--medio-rgb), 0.18);
   --zebra: rgba(var(--medio-rgb), 0.025);
   --menu-fundo: radial-gradient(circle at 0% 0%, rgba(var(--destaque-rgb), 0.14), transparent 42%), linear-gradient(180deg, #0a1b4f 0%, #0c2063 100%);
   --menu-texto: #dbe6ff; /* 12:1 sobre o marinho */
   --menu-icone: #a9bbec;
+}
+/* Paleta só azul + ciano (27/12, dono viu chips âmbar "Falta:" e caixa verde "Itens Pronto" no processo): pendência
+   (atenção) = ciano com texto marinho; pronto (sucesso) = royal. Vermelho fica só para erro real (--error-*). */
+:root, [data-theme="light"] {
+  --attention-text: #071b70; --attention-bg: #e3f9fd; --attention-border: #0891b2; /* marinho sobre ciano claro ≈ 15:1; borda ≈ 3,7:1 */
+  --success-text: #1a42b8; --success-bg: #e8effe; --success-border: #3772f8; /* royal sobre azul claro ≈ 7:1; borda ≈ 4:1 */
+}
+[data-theme="dark"] {
+  --attention-text: #67e8f9; --attention-bg: #0b2540; --attention-border: #1597b5; /* ≈ 10:1, fundo azulado (o petróleo puxava para verde) */
+  --success-text: #8db0ff; --success-bg: #17264a; --success-border: #5e8bff; /* ≈ 7:1; borda ≈ 5:1 */
 }
 [data-theme="dark"] { --anel: 0 0 0 3px rgba(var(--destaque-rgb), 0.22); --zebra: rgba(255, 255, 255, 0.022); --menu-fundo: radial-gradient(circle at 0% 0%, rgba(var(--destaque-rgb), 0.12), transparent 42%), linear-gradient(180deg, #0a1638 0%, #0b1a4a 100%); }
 

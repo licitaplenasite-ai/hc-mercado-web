@@ -14,7 +14,7 @@
   }
   function fonte(valor) {
     if (!/^https?:\/\//i.test(String(valor || ""))) return "Não vinculada";
-    return `<a href="${esc(valor)}">${esc(valor)}</a>`;
+    return `<a href="${esc(valor)}" target="_blank" rel="noopener noreferrer">${esc(valor)}</a>`;
   }
   function campo(nome, valor) { return `<div class="campo"><span>${esc(nome)}</span><strong>${valor}</strong></div>`; }
   function gerarHtml({ processo: p, empresa, itens = [], resultado, emitidoEm = new Date() }) {

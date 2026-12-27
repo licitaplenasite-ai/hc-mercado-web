@@ -123,6 +123,8 @@
     const daMensagem = [...(lista || [])].reverse().map((m) => linkSeguro(m.link)).find(Boolean);
     return daMensagem || linkSeguro(processo?.url_origem) || linkSeguro(monitor?.link_portal);
   }
+  // Página do PNCP é o edital, não a sala da disputa (auditoria 27/12).
+  const rotuloSala = (url) => (/^https?:\/\/([^/]+\.)?pncp\.gov\.br(\/|$)/i.test(url) ? 'Ver edital no PNCP' : 'Abrir sala no portal');
   // Selo de cobertura: mesma regra do dossiê (vigiar-chat-ui.js portalDe).
   function cobertura(processo, monitor, portalDe) {
     const p = portalDe ? portalDe(processo, monitor) : { nuvem: false, portal: null };
@@ -155,7 +157,7 @@
     return { processos, monitores, lista: mensagens(mu.data), empresa: em.error ? null : em.data };
   }
 
-  const api = { carregar, JANELA_MS, grupoDe, paraMensagem, mensagens, agrupar, naoLida, contarNaoLidas, marcarPregao, pedacosComCnpj, linkSeguro, linkDaSala, cobertura, nomeDoPregao, SEM_ITEM };
+  const api = { carregar, JANELA_MS, grupoDe, paraMensagem, mensagens, agrupar, naoLida, contarNaoLidas, marcarPregao, pedacosComCnpj, linkSeguro, linkDaSala, rotuloSala, cobertura, nomeDoPregao, SEM_ITEM };
   raiz.LicitaChatCentral = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.head) return;
@@ -266,7 +268,7 @@ button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
       lida.addEventListener('click', marcarLidas);
       acoes.append(lida);
       const sala = linkDaSala(processo, monitor, lista);
-      if (sala) acoes.append(criar('a', { className: 'lpcc-btn', href: sala, target: '_blank', rel: 'noopener noreferrer', textContent: 'Abrir sala no portal' }));
+      if (sala) acoes.append(criar('a', { className: 'lpcc-btn', href: sala, target: '_blank', rel: 'noopener noreferrer', textContent: rotuloSala(sala) }));
       const ligar = linkProcesso || raiz.LicitaAvisoChat?.linkChat;
       const ver = ligar ? ligar({ processoId: processo.id, empresaId: processo.empresa_id }) : null;
       if (ver) acoes.append(criar('a', { className: 'lpcc-btn', href: ver, textContent: 'Ver processo' }));

@@ -86,5 +86,6 @@ test("dossiê leva a proposta para o sistema (D1) e esconde o vínculo com o por
   assert.match(html, /id="d-vinculo-compra" hidden/);
   assert.doesNotMatch(html, /^\s*void montarVinculoCompra\(p\);/m);
   assert.doesNotMatch(html, /location\.replace\("login\.html"\)/);
-  assert.equal((html.match(/location\.replace\("login\.html\?voltar=\/processos"\)/g) || []).length, 2);
+  // Volta à mesma tela com a busca (?processo=&aba=), não só /processos.
+  assert.equal((html.match(/location\.replace\("login\.html\?voltar="\+encodeURIComponent\(location\.pathname\+location\.search\)\)/g) || []).length, 2);
 });

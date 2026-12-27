@@ -270,13 +270,13 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   function statusDoc(d) { if (!d.vencimento) return ["pendente", "Sem vencimento"]; const dias = Math.ceil((new Date(`${d.vencimento}T12:00:00`) - hoje()) / 86400000); if (dias < 0) return ["vencido", "Vencido"]; if (dias <= 30) return ["proximo", `Vence em ${dias} dia${dias === 1 ? "" : "s"}`]; return ["valido", "Válido"]; }
   async function autenticar() {
     const { data: { session } } = await sb.auth.getSession();
-    if (!session) { location.replace("login.html?voltar=/operacao"); return false; }
+    if (!session) { location.replace("login.html?voltar=" + encodeURIComponent(location.pathname + location.search)); return false; }
     usuarioIdentificacao = session.user.id;
     // A trava de sessão (trava-sessao.js) confere o cadastro em toda tela e guarda a marca nesta aba; com a marca deste
     // usuário valendo, a tela não repete a mesma consulta (bootstrap_operacao também recusa cadastro não aprovado).
     try { const m = JSON.parse(sessionStorage.getItem("lp_trava_aprovado") || "null"); if (m && m.usuario === session.user.id && Date.now() < m.ate) return true; } catch (_) {}
     const { data: cliente } = await sb.from("clientes").select("status").eq("id", session.user.id).maybeSingle();
-    if (!cliente || cliente.status !== "aprovado") { await sb.auth.signOut(); location.replace("login.html?voltar=/operacao"); return false; }
+    if (!cliente || cliente.status !== "aprovado") { await sb.auth.signOut(); location.replace("login.html?voltar=" + encodeURIComponent(location.pathname + location.search)); return false; }
     return true;
   }
   // Volta à tela (dono, 03/12 e 07/12: "abre na hora com o que eu vi da última vez"): a última carga desta conta e empresa
