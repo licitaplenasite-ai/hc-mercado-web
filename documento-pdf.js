@@ -116,10 +116,11 @@
         y -= h;
       };
       // Linha mais alta que o espaço da página (descrição longa): divide e continua na página seguinte, com o cabeçalho repetido.
-      const desenharLinha = (valores, estilo, reserva = 0) => {
+      const desenharLinha = (valores, estilo, reservaPedida = 0) => {
         let conteudos = valores.map((v, i) => celula(v, i, estilo.fonte(i)));
         const proxima = () => { novaPagina(); if (cabecalhoLinha && estilo !== estiloCabecalho) desenharLinha(cabecalhoLinha, estiloCabecalho); };
         const capacidade = A4[1] - MARGEM.topo - MARGEM.base - (cabecalhoLinha ? altura(cabecalhoLinha.map((v, i) => celula(v, i, negrito))) : 0);
+        const reserva = reservaPedida > capacidade ? 0 : reservaPedida; // nota maior que a página não pode gerar páginas sem fim
         while (y - altura(conteudos) - reserva < MARGEM.base) {
           const cabem = Math.floor((y - MARGEM.base - 2 * pad) / lh);
           if (altura(conteudos) + reserva <= capacidade || cabem < 3) { proxima(); continue; }

@@ -451,7 +451,7 @@
 
     function estado(t, tipo) { el('[data-item-estado]').textContent = t || ''; el('[data-item-estado]').dataset.itemEstado = tipo || ''; }
     function atualizarTotal() {
-      const c = campos(), t = totalCentavos(normalizar(c.quantidade, 3), normalizar(c.valorUnitario, 2));
+      const c = campos(), t = totalCentavos(normalizar(milharQuantidade(c.quantidade), 3), normalizar(c.valorUnitario, 2));
       el('[data-item-total]').textContent = t === null ? 'Total do item: informe quantidade e valor válidos.' : `Total do item: ${reais(t)}`;
     }
     function bloquear(v) { ocupado = v; for (const s of ['[data-item-salvar]', '[data-item-atualizar]', '[data-item-mais]', '[data-item-importar-enviar]', '[data-item-importar-todos]', '[data-planilha-baixar]', '[data-portal-baixar]', '[data-planilha-importar]']) el(s).disabled = v; }
