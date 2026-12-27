@@ -146,6 +146,26 @@
   const canonico = (n, casas) => P().formatarDecimal(n, casas).replace(',', '.');
   const pct = (t) => (t === null || t === undefined || t === '' ? 0n : P().lerPercentual(String(t)) ?? 0n);
   const virgula = (t) => (t === null || t === undefined ? '' : String(t).replace('.', ','));
+  // Quantidade do servidor para o campo: "10.500" → "10,5".
+  const quantidadeCampo = (t) => String(t ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
+  // Proposta salva na antiga tela "Minhas propostas" (operacao_propostas.itens, jsonb): traz valor, marca e modelo para o
+  // item do processo que ainda está sem valor. Fabricante vai junto da marca, como a extensão monta. Valor com mais de
+  // 2 casas não cabe no item: volta em "conferir" para a pessoa ajustar à mão. Nada é apagado da proposta antiga.
+  function valoresDaPropostaAntiga(itensAtuais, antigos) {
+    const chave = (t) => String(t ?? '').trim().replace(/^0+(?=\d)/, '');
+    const porItem = new Map((Array.isArray(itensAtuais) ? itensAtuais : []).map((i) => [chave(i.identificador), i]));
+    const trazer = [], conferir = [];
+    for (const a of Array.isArray(antigos) ? antigos : []) {
+      const atual = porItem.get(chave(a?.item)), valor = String(a?.valorUnitario ?? '').trim();
+      if (!atual || !valor || atual.valorUnitario) continue;
+      const marca = [a.marca, a.fabricante].map((t) => String(t ?? '').trim())
+        .filter((t, k, l) => t && l.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === k).join(' / ');
+      const v = validarItemCampos({ identificador: atual.identificador, descricao: atual.descricao, marca: atual.marca || marca,
+        modelo: atual.modelo || String(a.modelo ?? '').trim(), quantidade: quantidadeCampo(atual.quantidade), valorUnitario: virgula(valor) });
+      if (v.ok) trazer.push({ id: atual.id, dados: v.dados }); else conferir.push(atual.identificador);
+    }
+    return { trazer, conferir };
+  }
   // Premissa do servidor para exibir no campo: "8.500" → "8,5"; frete "150.00" → "150,00".
   function premissaParaCampo(chave, valor) {
     if (valor === null || valor === undefined || valor === '') return '';
@@ -332,7 +352,9 @@
 
   // carregarCatalogo(empresaId) -> produtos ativos do catálogo (CatalogoUsar.listarAtivos), chamado uma vez por processo.
   // buscarMercado: fetch da busca pública "Buscar no mercado" (sem sessão; padrão fetch global).
-  function montar({ alvo, contexto, requisitar = global.fetch.bind(global), aoSalvar = null, carregarCatalogo = null, buscarMercado = null }) {
+  // importarSeVazio: processo sem item e com edital no PNCP importa todos os itens sozinho ao abrir.
+  // propostaAntiga(processoId) -> itens salvos em operacao_propostas (ou []), oferecidos com "Trazer".
+  function montar({ alvo, contexto, requisitar = global.fetch.bind(global), aoSalvar = null, carregarCatalogo = null, buscarMercado = null, importarSeVazio = false, propostaAntiga = null }) {
     if (!alvo || !contexto || !UUID.test(contexto.empresaId || '') || !UUID.test(contexto.processoId || '')) throw new Error('Contexto de itens inválido');
     let vivo = true, ocupado = false, edicao = null, tentativa = null, itens = [], cursor = null, maisItens = false, geracao = 0, pagina = 1, tamanho = 10;
     const PG = global.LicitaPaginacao;
@@ -387,6 +409,11 @@
         <p data-item-importar-estado role="status" aria-live="polite"></p>
         <div class="itens-acoes"><button type="submit" class="app-primario" data-item-importar-enviar>Importar este item</button><button type="button" data-item-importar-todos>Importar todos os itens do edital</button></div>
       </form>
+      <section data-proposta-antiga class="itens-importar" hidden>
+        <p data-proposta-antiga-texto></p>
+        <div class="itens-acoes"><button type="button" class="app-primario" data-proposta-antiga-trazer>Trazer os valores salvos</button></div>
+        <p data-proposta-antiga-estado role="status" aria-live="polite"></p>
+      </section>
       <section data-item-escolha></section>
       <div data-item-lista></div>
       <div data-item-paginas></div>
@@ -839,7 +866,7 @@
         precoDisponivel = j.precoDisponivel === true;
         if (reiniciar && escolha) await escolha.recarregar();
         if (!vivo || g !== geracao) return;
-        renderLista(); estado(mensagemFinal, mensagemFinal ? 'ok' : '');
+        renderLista(); renderAntiga(); estado(mensagemFinal, mensagemFinal ? 'ok' : '');
         if (primeiraVez && precoDisponivel) void carregarPremissas();
       } catch (e) {
         if (vivo && g === geracao) estado(e.message || MSG.erroCarregar, 'erro');
@@ -965,7 +992,7 @@
       if (!i || ocupado) return;
       edicao = id; tentativa = null;
       for (const n of ['identificador', 'descricao', 'marca', 'modelo']) form.elements[n].value = i[n] ?? '';
-      form.elements.quantidade.value = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
+      form.elements.quantidade.value = quantidadeCampo(i.quantidade);
       form.elements.valorUnitario.value = escolhaMod() ? escolhaMod().campoReais(i.valorUnitario) : virgula(i.valorUnitario);
       el('[data-item-cancelar]').hidden = false; mostrarSinapi(); atualizarTotal(); estado(MSG.editando, 'vazio');
       abrirDialogo();
@@ -1018,6 +1045,34 @@
         if (vivo && resultado.soma.importados && escolha) avisoImportar(`${resultado.texto} Os itens novos chegam desmarcados: escolha abaixo em quais você vai participar.`, 'ok');
       }
     }
+    // ---------- proposta da tela antiga (operacao_propostas) ----------
+    let antigos = [];
+    function renderAntiga() {
+      const caixa = el('[data-proposta-antiga]'), { trazer, conferir } = valoresDaPropostaAntiga(itens, antigos);
+      caixa.hidden = !trazer.length && !conferir.length;
+      if (caixa.hidden) return;
+      el('[data-proposta-antiga-texto]').textContent = [trazer.length ? `Você já tinha preenchido valor, marca e modelo de ${trazer.length} ${trazer.length === 1 ? 'item' : 'itens'} na proposta salva antes. Traga para os itens abaixo e confira.` : '',
+        conferir.length ? `${conferir.length === 1 ? "Item" : "Itens"} ${conferir.join(', ')}: o valor salvo tem mais de 2 casas ou falta dado; edite o item e digite o valor em reais com 2 casas.` : ''].filter(Boolean).join(' ');
+      el('[data-proposta-antiga-trazer]').hidden = !trazer.length;
+    }
+    async function trazerAntiga() {
+      if (ocupado || !vivo) return;
+      const { trazer } = valoresDaPropostaAntiga(itens, antigos), aviso = el('[data-proposta-antiga-estado]');
+      const g = geracao; bloquear(true); el('[data-proposta-antiga-trazer]').disabled = true; marcar(aviso, 'Trazendo os valores…', 'carregando');
+      let ok = 0;
+      for (const t of trazer) {
+        const { r, j } = await chamar({ acao: 'salvarItem', modo: 'editar', item: { id: t.id, ...t.dados } });
+        if (!vivo || g !== geracao) return;
+        if (r && (r.status === 200 || r.status === 201) && j?.item) ok++;
+      }
+      bloquear(false); el('[data-proposta-antiga-trazer]').disabled = false;
+      if (ok && typeof aoSalvar === 'function') { try { aoSalvar(); } catch { /* sem efeito nos itens */ } }
+      const falhou = trazer.length - ok;
+      await carregar({ reiniciar: true, mensagemFinal: `${ok} ${ok === 1 ? 'item recebeu' : 'itens receberam'} os valores salvos.${falhou ? ` ${falhou} não ${falhou === 1 ? 'foi gravado' : 'foram gravados'}: tente de novo.` : ''}` });
+      marcar(aviso, falhou ? 'Alguns valores não foram gravados. Tente de novo.' : '', falhou ? 'erro' : '');
+    }
+    el('[data-proposta-antiga-trazer]').addEventListener('click', () => { void trazerAntiga(); });
+
     function cancelarEdicao() { edicao = null; tentativa = null; form.reset(); el('[data-item-cancelar]').hidden = true; atualizarTotal(); estado('', ''); fecharDialogo(); }
     // Formulário do item numa janela: abre em "Adicionar item", "Editar" e nos "Usar …" que preenchem o valor; fechar não apaga o que foi digitado.
     function abrirDialogo() {
@@ -1076,7 +1131,15 @@
     mostrarSinapi();
     montarReforma();
     atualizarTotal();
-    void carregar({ reiniciar: true });
+    void carregar({ reiniciar: true }).then(async () => {
+      if (!vivo || precoDisponivel === null) return; // primeira leitura falhou: a pessoa usa Atualizar itens
+      const temEdital = contexto.numeroControlePncp || escolhaMod()?.idPncpDaUrl?.(contexto.urlOrigem);
+      if (importarSeVazio && !itens.length && temEdital) {
+        formImportar.hidden = false; el('[data-item-importar-abrir]').setAttribute('aria-expanded', 'true');
+        await importarTodos();
+      }
+      if (vivo && propostaAntiga) { try { antigos = (await propostaAntiga(contexto.processoId)) || []; } catch { antigos = []; } if (vivo) renderAntiga(); }
+    });
     // Catálogo da empresa: uma leitura por processo; falha só deixa a lista de sugestões vazia.
     if (carregarCatalogo) Promise.resolve().then(() => carregarCatalogo(contexto.empresaId)).then((l) => { if (vivo) catalogoProdutos = Array.isArray(l) ? l : []; }, () => { catalogoProdutos = []; });
 
@@ -1086,7 +1149,7 @@
     };
   }
 
-  const api = { montar, validarItemCampos, abaixoDoMinimo, totalCentavos, reais, linhaQuantidade, decimalPositivo, numeroItemImportacao, respostaImportacao, importarTodosItens, resumoImportacaoLote, MSG,
+  const api = { montar, valoresDaPropostaAntiga, validarItemCampos, abaixoDoMinimo, totalCentavos, reais, linhaQuantidade, decimalPositivo, numeroItemImportacao, respostaImportacao, importarTodosItens, resumoImportacaoLote, MSG,
     premissaDoCampo, premissaParaCampo, precoSinapi, calcularPrecos, simularLance, cenariosMargem, linhaReforma, corpoUsarLimite, unidadeCompras, referenciaDeResposta, decodificarPlanilha, previaPlanilha, recursosPreco };
   global.LicitaItensProcesso = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

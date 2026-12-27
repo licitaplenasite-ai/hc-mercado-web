@@ -37,7 +37,6 @@ const TELAS = [
   { id: 'orgaos', url: '/app#/orgao' },
   { id: 'precos', url: '/app#/painel#precos' },
   { id: 'obra', url: '/app#/orcamento-obra' },
-  { id: 'minhas-propostas', url: '/app#/propostas' },
   { id: 'chat-pregoeiro', url: '/app#/painel#chat-pregoeiro' },
   { id: 'admin', url: '/admin.html', clique: 'Clientes e assinaturas' },
   { id: 'painel-solto', url: '/painel.html#oportunidades' }, // painel aberto fora da casca (link antigo /painel)

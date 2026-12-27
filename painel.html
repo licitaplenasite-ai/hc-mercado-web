@@ -1702,7 +1702,6 @@
   <button data-alvo="boletim" title="Boletim"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-clipboard-text'></use></svg></span><span class="nav-label">Boletim</span></button>
   <button data-alvo="oportunidades" title="Encontrar Licitações"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg></span><span class="nav-label">Encontrar Licitações</span></button>
   <button data-alvo="chat-pregoeiro" title="Chat do pregoeiro"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-chat-circle'></use></svg></span><span class="nav-label">Chat do pregoeiro</span></button>
-  <a href="propostas.html" title="Minhas propostas"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-file-text'></use></svg></span><span class="nav-label">Minhas propostas</span></a>
   <button data-alvo="diagnostico" title="Inteligência de Mercado"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-chart-bar'></use></svg></span><span class="nav-label">Inteligência de Mercado</span></button>
   <a href="prospeccao.html" title="Prospecção"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-target'></use></svg></span><span class="nav-label">Prospecção</span></a>
   <button data-alvo="minha-empresa" title="Minha empresa"><span class="nav-ico"><svg class='icone-ph'><use href='#ph-trophy'></use></svg></span><span class="nav-label">Minha empresa</span></button>
@@ -7158,7 +7157,8 @@
     if (!processoId) throw new Error("O processo deste edital ainda não foi criado. Tente de novo em instantes.");
     return processoId;
   }
-  // "Cadastrar proposta" no cartão: mesmo processo do "Vigiar chat" e abre Minhas propostas com os itens do PNCP.
+  // "Cadastrar proposta" no cartão: mesmo processo do "Vigiar chat" e abre a tela única da proposta (/sistema, aba Itens),
+  // que importa os itens do PNCP sozinha quando o processo ainda não tem nenhum.
   async function cadastrarPropostaPeloCartao(id, edital, botao) {
     if (semEmpresaCadastrada) {
       avisarSincronizacaoOperacional("Para cadastrar a proposta, cadastre sua empresa em Minhas empresas e documentos.");
@@ -7166,7 +7166,8 @@
     }
     botao.disabled = true;
     try {
-      location.assign("propostas.html?processo=" + encodeURIComponent(await processoDoCartao(id, edital, "cadastrar a proposta")));
+      const processoId = await processoDoCartao(id, edital, "cadastrar a proposta");
+      location.assign(`/sistema?empresa=${encodeURIComponent(empresaOperacionalId)}&processo=${encodeURIComponent(processoId)}#aba=itens`);
     } catch (erro) {
       console.warn("Proposta não aberta:", textoErroTecnico(erro));
       avisarSincronizacaoOperacional("Não foi possível abrir a proposta: " + mensagemErroAcompanhamento(erro), true);

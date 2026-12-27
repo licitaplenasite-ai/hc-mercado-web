@@ -4,157 +4,28 @@
 <meta charset="UTF-8">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Minhas propostas — LicitaPlena</title>
+<title>Abrindo a proposta — LicitaPlena</title>
 <link rel="icon" type="image/png" href="favicon.png?v=3"><link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
-<link rel="stylesheet" href="ds-tokens.css"><link rel="stylesheet" href="menu-lateral.css">
-<!-- Tema: mesma chave do painel; claro é o padrão, só quem escolheu "escuro" fica no escuro. -->
-<script>(function(){var t=null;try{t=localStorage.getItem("licitaplena_tema");}catch(e){}if(t!=="escuro")document.documentElement.classList.add("tema-claro");document.documentElement.dataset.theme=t==="escuro"?"dark":"light";})();</script>
-<style>
-/* Design System (ds-tokens.css): mesmas regras de componentes de quadros.html/processos.html; destaque ciano da marca. */
-*{box-sizing:border-box}
-[data-theme="dark"]{color-scheme:dark}[data-theme="light"]{color-scheme:light}
-body{margin:0;background:var(--surface-page);color:var(--text-primary);font:var(--text-body);font-family:var(--font-sans)}
-button,input,select{font-family:var(--font-sans)}
-:is(button,a,input,select,[tabindex]):focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 24px;background:var(--surface-default);border-bottom:1px solid var(--border-default)}
-.topo-marca-linha{display:flex;align-items:center;gap:8px;min-width:0}
-header .marca{display:flex;align-items:center;gap:8px;color:var(--text-primary);text-decoration:none;font:600 16px/24px var(--font-sans)}
-.marca-placa{display:inline-grid;place-content:center;width:32px;height:32px;flex:none}.marca-placa img{width:24px;height:24px;display:block}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:500 14px/16px var(--font-sans);cursor:pointer;text-decoration:none;white-space:nowrap}
-.btn:hover{background:var(--surface-sunken)}
-.btn:disabled{color:var(--text-disabled);cursor:not-allowed}
-.btn.primario{background:var(--action-strong);border-color:transparent;color:var(--action-on)}
-.btn.primario:hover{background:var(--action-strong-hover)}
-.btn.primario:disabled{background:var(--surface-sunken);color:var(--text-disabled);border-color:var(--border-default)}
-.btn.mini{min-height:28px;padding:0 10px;margin-top:4px;font-size:13px;border-color:#22D3EE;color:var(--text-primary)}
-.tema-icone{width:40px;padding:0;font-size:16px}
-main{padding:24px 24px 56px;min-width:0;max-width:1440px;margin:0 auto}
-.topo{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
-.topo h1{font:var(--text-title);margin:0 0 4px}
-.topo p,.vazio,.sub{color:var(--text-secondary);line-height:1.5;margin:0}
-.sub{display:block;font-size:12px;line-height:16px}
-label{display:block;font:var(--text-label);margin:0 0 6px}
-select,input{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--surface-default);color:var(--text-primary);font:var(--text-body)}
-input:focus{border-color:#22D3EE}
-.empresa{min-width:260px}
-.aviso{display:none;margin:0 0 16px;border:1px solid;border-radius:var(--radius-card);padding:12px 16px;line-height:1.5}
-.aviso.erro{display:block;color:var(--error-text);border-color:var(--error-border);background:var(--error-bg)}
-.aviso.info{display:block;color:var(--info-text);border-color:var(--info-border);background:var(--info-bg)}
-.vazio{padding:32px 16px;text-align:center}.vazio p{margin-bottom:12px}
-.card{background:var(--surface-default);border:1px solid var(--border-default);border-radius:var(--radius-card);padding:16px}
-.tabela-rolagem{overflow-x:auto}
-.tabela{width:100%;border-collapse:collapse;font-size:14px}
-.tabela th{text-align:left;font:var(--text-label);color:var(--text-secondary);padding:8px;border-bottom:1px solid var(--border-default);white-space:nowrap}
-.tabela td{padding:8px;border-bottom:1px solid var(--border-default);vertical-align:top}
-.tabela td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.itens td input{min-width:96px}.itens td[data-rotulo="Valor unitário (R$)"] input{min-width:120px;font-variant-numeric:tabular-nums;text-align:right}
-.itens td.desc{min-width:220px;max-width:340px}.desc-texto{display:block;overflow-wrap:anywhere}
-tr.com-aviso td{border-bottom:0}
-tr.linha-aviso td{color:var(--error-text);background:var(--error-bg);font-size:13px;padding:6px 8px}
-.selo{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border:1px solid var(--border-default);border-radius:999px;background:var(--surface-sunken);font:var(--text-label);white-space:nowrap}
-.selo.ok{background:var(--success-bg);border-color:var(--success-border);color:var(--success-text)}
-.erro-texto{color:var(--error-text)}
-.vigia-proposta{margin:8px 0 0;font:var(--text-label)}
-.empresa-proposta{margin:6px 0 0;font:var(--text-label)}.empresa-proposta:empty{display:none}
-.troca-empresa{margin:0 0 16px;border:1px solid #22D3EE;border-radius:var(--radius-card);padding:12px 16px;background:var(--info-bg);color:var(--info-text);line-height:1.5}.troca-empresa p{margin:0 0 8px}.troca-empresa .acoes{display:flex;gap:8px;flex-wrap:wrap}.troca-empresa .btn{white-space:normal;text-align:center}
-/* Janela do "Vigiar chat" (vigiar-chat-ui.js), aberta quando a proposta fica pronta. Mesmo visual do painel. */
-.lp-vigia-janela{border:1px solid var(--border-default);border-radius:12px;padding:20px;width:min(420px,calc(100vw - 32px));background:var(--surface-default);color:var(--text-primary)}
-.lp-vigia-janela::backdrop{background:rgba(10,22,40,.55)}
-.lp-vigia-janela h2{margin:0 0 12px;font-size:18px}
-.lp-vigia-janela label{display:flex;flex-direction:column;gap:4px;margin:10px 0 4px;font-size:13px;font-weight:600}
-.lp-vigia-janela input{padding:9px 10px;border:1px solid var(--border-default);border-radius:6px;font:inherit;font-weight:400;background:var(--surface-sunken);color:var(--text-primary)}
-.lp-vigia-janela .nota{margin:4px 0;font-size:13px;color:var(--text-secondary,inherit)}
-.lp-vigia-janela .acoes-dossie{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
-.barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:0 0 12px}
-.barra .acoes{display:flex;gap:8px;flex-wrap:wrap}
-#ed-resumo{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
-.cabeca-edital{border-left:3px solid #22D3EE;padding-left:12px;margin-bottom:16px}
-.cabeca-edital h2{font:var(--text-section);margin:0 0 4px}
-.regras{font-size:13px;color:var(--text-secondary);margin:12px 0 0;line-height:1.5}
-/* Celular: cada item vira um cartão com rótulo em cada campo. */
-@media(max-width:760px){
-  header{padding:8px 12px}main{padding:16px}.empresa{min-width:0;flex:1 1 100%}
-  .tabela thead{display:none}.tabela,.tabela tbody,.tabela tr,.tabela td{display:block;width:100%}
-  .tabela tr[data-item],.tabela tbody tr:not(.linha-aviso){border:1px solid var(--border-default);border-radius:var(--radius-card);margin:0 0 4px;padding:8px}
-  .tabela td{border:0;padding:4px 0}.tabela td.num{text-align:left}
-  .tabela td[data-rotulo]::before{content:attr(data-rotulo);display:block;font:var(--text-label);color:var(--text-secondary)}
-  .itens td.desc{max-width:none}tr.linha-aviso{margin:0 0 12px;border-radius:var(--radius-card)}
-}
-</style>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script><script src="supabase-config.js"></script><script src="trava-sessao.js"></script>
 </head>
 <body>
-<header><div class="topo-marca-linha"><button id="nav-gaveta-btn" type="button" aria-controls="menu-principal" aria-expanded="false">Menu</button><a class="marca" href="painel.html" title="Voltar ao painel principal"><span class="marca-placa"><img src="logo-icone.svg" alt=""></span>LicitaPlena</a></div><div class="acoes"><button class="btn tema-icone" id="btn-tema" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">☾</button><button class="btn primario" id="btn-novo-processo">+ Processo</button></div></header>
-<div class="shell">
-<!-- Menu lateral: mesma estrutura e itens do menu do painel.html (duplicação intencional entre páginas). Comportamento em menu-lateral.js. -->
-<nav id="menu-principal" aria-label="Menu principal">
-  <button id="nav-colapsar-btn" type="button" title="Recolher menu" aria-controls="menu-principal">
-    <span class="nav-ico" aria-hidden="true">&#171;</span><span class="nav-label">Recolher</span>
-  </button>
-  <a href="/sistema" title="Hoje"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-house"></use></svg></span><span class="nav-label">Hoje</span></a>
-  <a href="painel.html#dashboard" title="Dashboard"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-squares-four"></use></svg></span><span class="nav-label">Dashboard</span></a>
-  <a href="painel.html#boletim" title="Boletim"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-clipboard-text"></use></svg></span><span class="nav-label">Boletim</span></a>
-  <a href="painel.html#oportunidades" title="Encontrar Licitações"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-magnifying-glass"></use></svg></span><span class="nav-label">Encontrar Licitações</span></a>
-  <a href="painel.html#chat-pregoeiro" title="Chat do pregoeiro"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-chat-circle"></use></svg></span><span class="nav-label">Chat do pregoeiro</span></a>
-  <a href="propostas.html" class="ativo" aria-current="page" title="Minhas propostas"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-file-text"></use></svg></span><span class="nav-label">Minhas propostas</span></a>
-  <a href="painel.html#diagnostico" title="Inteligência de Mercado"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-chart-bar"></use></svg></span><span class="nav-label">Inteligência de Mercado</span></a>
-  <a href="prospeccao.html" title="Prospecção"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-target"></use></svg></span><span class="nav-label">Prospecção</span></a>
-  <a href="painel.html#minha-empresa" title="Minha empresa"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-trophy"></use></svg></span><span class="nav-label">Minha empresa</span></a>
-  <a href="painel.html#empresa" title="Analisar concorrente"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-buildings"></use></svg></span><span class="nav-label">Analisar concorrente</span></a>
-  <a href="orgao.html" title="Órgãos"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-bank"></use></svg></span><span class="nav-label">Órgãos</span></a>
-  <a href="painel.html#transparencia" title="Convênios e Emendas Federais"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-handshake"></use></svg></span><span class="nav-label">Convênios e Emendas Federais</span></a>
-  <a href="painel.html#precos" title="Pesquisa de Preços"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-coins"></use></svg></span><span class="nav-label">Pesquisa de Preços</span></a>
-  <a href="orcamento-obra.html" title="Orçamento de obra"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-toolbox"></use></svg></span><span class="nav-label">Orçamento de obra</span></a>
-  <a href="painel.html#kanban" title="Funil"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-funnel"></use></svg></span><span class="nav-label">Funil</span></a>
-  <a href="quadros.html" title="Quadros"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-kanban"></use></svg></span><span class="nav-label">Quadros</span></a>
-  <a href="processos.html" title="Processos"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-folder-open"></use></svg></span><span class="nav-label">Processos</span></a>
-  <a href="operacao.html" title="Minhas empresas e documentos"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-files"></use></svg></span><span class="nav-label">Minhas empresas e documentos</span></a>
-  <a href="extensao.html" target="_blank" rel="noopener" class="nav-externo" title="Extensão (abre em nova guia)" aria-label="Extensão (abre em nova guia)"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-puzzle-piece"></use></svg></span><span class="nav-label">Extensão</span><svg class="icone-ph nav-externo-ico" aria-hidden="true"><use href="menu-icones.svg#ph-arrow-square-out"></use></svg></a>
-  <a href="painel.html#juridico" title="Jurídico &amp; Dúvidas"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-scales"></use></svg></span><span class="nav-label">Jurídico &amp; Dúvidas</span></a>
-  <a href="hc.html" target="_blank" rel="noopener" data-hc-site title="Consultoria"><span class="nav-ico"><svg class="icone-ph" aria-hidden="true"><use href="menu-icones.svg#ph-briefcase"></use></svg></span><span class="nav-label">Consultoria</span></a>
-</nav>
-<div class="nav-gaveta-fundo" id="nav-gaveta-fundo" hidden></div>
-<main id="propostas-tela">
-  <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
-
-  <section id="lista">
-    <div class="topo"><div><h1>Minhas propostas</h1><p>As propostas que você montou a partir dos editais. Quando ficar pronta, a extensão preenche o cadastro no Compras.gov; você confere e clica Salvar no portal.</p></div><div class="empresa"><label for="empresa-atual">Empresa ativa</label><select id="empresa-atual"></select></div></div>
-    <div class="card" id="lista-corpo"><p class="vazio">Carregando…</p></div>
-  </section>
-
-  <section id="editor" hidden>
-    <div class="topo"><div><h1>Cadastrar proposta</h1><p>Preencha o valor unitário (até 4 casas), a marca e o modelo de cada item que vai cotar. Item sem valor fica de fora.</p></div></div>
-    <div class="cabeca-edital"><h2 id="ed-titulo">Edital</h2><p class="sub" id="ed-objeto"></p><p class="empresa-proposta" id="ed-empresa"></p><p class="empresa-proposta" hidden><a id="ed-edital" href="#" target="_blank" rel="noopener noreferrer">Abrir o edital e o termo de referência no PNCP</a></p><p id="ed-vigia" class="vigia-proposta" role="status" hidden></p></div>
-    <div class="troca-empresa" id="ed-troca" role="status" hidden></div>
-    <div class="barra">
-      <div id="ed-resumo"></div>
-      <div class="acoes"><button class="btn" id="btn-escolha" type="button" hidden></button><button class="btn" id="btn-recarregar" type="button">Recarregar</button><button class="btn" id="btn-usar-todos" type="button" disabled>Usar todas as referências</button><button class="btn primario" id="btn-salvar" type="button" disabled>Salvar proposta</button></div>
-    </div>
-    <div class="card" id="ed-itens"><p class="vazio">Carregando…</p></div>
-    <p class="regras"><b>Confira cada item no termo de referência do edital.</b> A descrição que vem do sistema é a do catálogo padrão e muitas vezes não é a mesma do termo de referência (que pode ter uma descrição complementar maior). Vale o que o edital pede. "Usar" só preenche itens com o valor vazio: nada do que você digitou é trocado. O sistema avisa valor acima do estimado do edital, abaixo do seu piso e texto maior do que o portal aceita (50 caracteres em marca/fabricante e em modelo); nada é cortado. A extensão confere tudo de novo no portal, nunca clica em Salvar e nunca marca termo nem declaração por você.</p>
-  </section>
-</main>
-</div>
-
-<script src="propostas-cadastro.js"></script>
-<script src="precificacao-item.js"></script>
-<script src="itens-processo-ui.js"></script>
-<script src="vigiar-chat-ui.js"></script>
-<script src="propostas-ui.js"></script>
+<!-- 27/12 (dono): uma só tela de proposta. A antiga "Minhas propostas" saiu; links antigos (favoritos, e-mails,
+     propostas.html?processo=<id>) caem na aba Itens do processo no /sistema, que também lê o que foi salvo aqui antes. -->
+<p>Abrindo a proposta… Se não abrir, <a href="/sistema">clique aqui</a>.</p>
 <script>
-(() => {
-  const btn = document.getElementById("btn-tema");
-  const atualizar = () => { const claro = document.documentElement.classList.contains("tema-claro"); btn.textContent = claro ? "☀" : "☾"; btn.title = claro ? "Mudar para tema escuro" : "Mudar para tema claro"; };
-  btn.addEventListener("click", () => { const claro = document.documentElement.classList.toggle("tema-claro"); document.documentElement.dataset.theme = claro ? "light" : "dark"; try { localStorage.setItem("licitaplena_tema", claro ? "claro" : "escuro"); } catch (_) {} atualizar(); });
-  atualizar();
+(async () => {
+  const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  const id = new URLSearchParams(location.search).get("processo");
+  let destino = "/sistema";
+  try {
+    if (id && UUID.test(id) && window.supabase) {
+      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      const { data } = await sb.from("operacao_processos").select("empresa_id").eq("id", id).maybeSingle();
+      if (data && UUID.test(data.empresa_id || "")) destino = "/sistema?empresa=" + encodeURIComponent(data.empresa_id) + "&processo=" + encodeURIComponent(id) + "#aba=itens";
+    }
+  } catch { /* sem sessão ou sem rede: o /sistema pede login e abre o Hoje */ }
+  location.replace(destino);
 })();
 </script>
-<script src="menu-lateral.js"></script>
-<script src="ajuda-ui.js" defer></script>
-<script src="avisos-celular.js" defer></script>
-<script src="aviso-chat.js" defer></script>
 </body>
 </html>

@@ -21,9 +21,10 @@ function mesmoNumero(texto, numero, ano) {
   return Boolean(m) && Number(m[1]) === numero && Number(m[2]) === ano;
 }
 
-// Fonte principal: a tela "Minhas propostas" (operacao_propostas.sql). Banco sem a tabela (404), processo sem proposta
-// salva ou proposta sem nenhum item pronto: null, e o handler segue com os itens do processo, como antes. O jsonb veio do navegador: montarLote confere tudo
-// de novo e só manda item sem problema.
+// Reserva: a antiga tela "Minhas propostas" (operacao_propostas.sql), que saiu em 27/12 (tela única no /sistema). Só vale
+// quando os itens do processo não têm nenhum valor, para a proposta salva antes continuar chegando à extensão.
+// Banco sem a tabela (404), processo sem proposta salva ou sem item pronto: null. O jsonb veio do navegador: montarLote
+// confere tudo de novo e só manda item sem problema.
 async function loteDaProposta(request, escolhido) {
   const r = await request(`/rest/v1/operacao_propostas?processo_id=eq.${escolhido.id}&organizacao_id=eq.${escolhido.organizacao_id}&select=processo_id,organizacao_id,status,itens&limit=1`);
   if (!r.ok && r.status !== 404) falhar("Proposta indisponível.", 503);
@@ -60,9 +61,6 @@ exports.handler = async (event) => {
     if (!candidatos.length || (q.processo && !escolhido)) return resposta(200, { ok: true, compra, processo: null });
     if (!escolhido) return resposta(200, { ok: true, compra, empresasNaCompra, escolher: candidatos.map((p) => ({ processoId: p.id, numero: p.numero, objeto: p.objeto })) });
 
-    const daProposta = await loteDaProposta(request, escolhido);
-    if (daProposta) return resposta(200, { ok: true, compra, empresasNaCompra, ...daProposta, processo: { processoId: escolhido.id, numero: escolhido.numero, objeto: escolhido.objeto } });
-
     const itens = [];
     let afterId;
     do {
@@ -71,6 +69,9 @@ exports.handler = async (event) => {
       afterId = pagina.hasMore ? pagina.nextCursor : null;
     } while (afterId && itens.length < MAX_ITENS);
     if (afterId) falhar("Processo com itens demais para uma leitura.", 422);
+    // Fonte principal: os itens do processo (aba Itens do /sistema). Nenhum com valor: a proposta antiga, se houver.
+    const daProposta = itens.some((i) => i.valor_unitario_proposta) ? null : await loteDaProposta(request, escolhido);
+    if (daProposta) return resposta(200, { ok: true, compra, empresasNaCompra, ...daProposta, processo: { processoId: escolhido.id, numero: escolhido.numero, objeto: escolhido.objeto } });
     return resposta(200, {
       ok: true, compra, empresasNaCompra,
       processo: { processoId: escolhido.id, numero: escolhido.numero, objeto: escolhido.objeto },

@@ -38,7 +38,12 @@
     identificacao: globalThis.OperacaoIdentificacao,
     // Com cliente supabase: "Usar do catálogo" lê o catálogo da empresa (RLS do usuário) uma vez por processo.
     itens: globalThis.LicitaItensProcesso && cliente && globalThis.CatalogoUsar
-      ? { ...globalThis.LicitaItensProcesso, montar: (o) => globalThis.LicitaItensProcesso.montar({ ...o, carregarCatalogo: (empresaId) => globalThis.CatalogoUsar.listarAtivos(cliente, empresaId) }) }
+      ? { ...globalThis.LicitaItensProcesso, montar: (o) => globalThis.LicitaItensProcesso.montar({ ...o, carregarCatalogo: (empresaId) => globalThis.CatalogoUsar.listarAtivos(cliente, empresaId),
+        // Tela única de proposta (27/12, dono): itens do edital entram sozinhos e o que foi salvo na antiga "Minhas
+        // propostas" (operacao_propostas) é oferecido para trazer. Sem a tabela ou com erro: segue sem.
+        importarSeVazio: true,
+        propostaAntiga: (processoId) => cliente.from('operacao_propostas').select('itens').eq('processo_id', processoId).maybeSingle()
+          .then(({ data, error }) => (error || !Array.isArray(data?.itens) ? [] : data.itens)) }) }
       : globalThis.LicitaItensProcesso,
     // Sem cliente supabase (harness QA): sem checklist.
     esteira: cliente && globalThis.LicitaChecklistEsteira ? { montar: (o) => globalThis.LicitaChecklistEsteira.montar({ ...o, cliente }) } : null,
