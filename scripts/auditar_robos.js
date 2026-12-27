@@ -35,6 +35,8 @@ const IGNORAR = new Set(["cancelled", "skipped"]);
 const CRITICOS = {
   editais: { nome: "Busca de editais (PNCP)", workflows: ["atualizar-dados.yml", "recuperar-oportunidades-pncp.yml"], batimentos: ["pncp"], oportunidades: true },
   boletim: { nome: "Boletim diário", workflows: ["boletim-editais.yml"], batimentos: ["boletim"] },
+  // Aviso de prazo ao cliente: ficava 4-7 h sem rodar e ninguém sabia (o log mostrava "alertou": false sempre).
+  lembretes: { nome: "Lembretes de prazo", workflows: ["lembretes-licitacoes.yml"], batimentos: ["lembretes"] },
 };
 const LOG = "[auditoria]";
 
@@ -77,7 +79,12 @@ function ultimosHorarios(crons, agora, quantos = 2, diasMax = 40) {
   return achados;
 }
 
-const REDISPARO_SEGURO = new Set(["monitor-processos.yml"]);
+// Redisparo seguro mesmo mandando mensagem, porque cada envio é reservado no banco antes de sair (não repete):
+//   - monitor-processos: push/WhatsApp reservam em avisos_celular_enviados;
+//   - lembretes-licitacoes: lembrete (enviado=eq.false), mudança de edital (avisado_em=is.null) e push, todos com PATCH
+//     condicional; o GitHub rodava o cron de hora em hora só a cada 4-7 h (dez/2026);
+//   - vigia-chat-alarme: no máximo 1 e-mail por hora (dados_robo.vigia_chat_alarme) e só religa o chat sem disparo pendente.
+const REDISPARO_SEGURO = new Set(["monitor-processos.yml", "lembretes-licitacoes.yml", "vigia-chat-alarme.yml"]);
 
 // ---------- workflows locais ----------
 function lerWorkflows(pasta = PASTA) {
@@ -119,13 +126,15 @@ function classificarEstado({ crons, runs = [], agora, ativo = true }) {
 }
 
 // anterior = item do mesmo workflow na auditoria passada (pode ter redisparado_em).
-function decidirRedisparo({ estado, aceitaDispatch, enviaMensagem, emAndamento, anterior, agora }) {
+// penultimo = penúltimo horário do cron: robô de hora em hora redisparado há 2 h e ainda atrasado ganha outra
+// tentativa sem esperar REDISPARO_HORAS (senão ficava até 6 h parado).
+function decidirRedisparo({ estado, aceitaDispatch, enviaMensagem, emAndamento, anterior, agora, penultimo }) {
   if (estado !== "falhando" && estado !== "atrasado") return { dispara: false, motivo: "" };
   if (enviaMensagem) return { dispara: false, motivo: "manda mensagem a cliente: não redispara" };
   if (!aceitaDispatch) return { dispara: false, motivo: "não aceita workflow_dispatch" };
   if (emAndamento) return { dispara: false, motivo: "já tem rodada em andamento" };
   const ultimo = Date.parse(anterior?.redisparado_em || "");
-  if (agora - ultimo < REDISPARO_MS) return { dispara: false, motivo: "já redisparado há pouco" };
+  if (agora - ultimo < REDISPARO_MS && !(ultimo < penultimo)) return { dispara: false, motivo: "já redisparado há pouco" };
   return { dispara: true, motivo: "" };
 }
 
@@ -195,7 +204,7 @@ async function auditarWorkflow({ w, gh, ativo, anterior, agora, ref }) {
   } catch (e) {
     return { arquivo: w.arquivo, nome: w.nome || w.arquivo, estado: "erro", motivo: String(e.message).slice(0, 120), emAndamento: false, ultima: null };
   }
-  const d = decidirRedisparo({ ...item, aceitaDispatch: w.aceitaDispatch, enviaMensagem: w.enviaMensagem, anterior, agora });
+  const d = decidirRedisparo({ ...item, aceitaDispatch: w.aceitaDispatch, enviaMensagem: w.enviaMensagem, anterior, agora, penultimo: ultimosHorarios(w.crons, agora)[1] });
   if (!d.dispara) {
     if (d.motivo) item.redisparo = d.motivo;
     if (anterior?.redisparado_em && item.estado !== "ok") item.redisparado_em = anterior.redisparado_em;

@@ -74,6 +74,9 @@ test("redisparo: só falhando/atrasado, com dispatch, sem rodada em andamento e 
   assert.equal(decidirRedisparo({ ...base, enviaMensagem: true }).dispara, false);
   assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(1) } }).dispara, false);
   assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(7) } }).dispara, true);
+  // Robô de hora em hora: redisparado antes do penúltimo horário do cron e ainda atrasado, tenta de novo.
+  assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(3) }, penultimo: AGORA - 2 * 3600000 }).dispara, true);
+  assert.equal(decidirRedisparo({ ...base, anterior: { redisparado_em: ha(1) }, penultimo: AGORA - 2 * 3600000 }).dispara, false);
 });
 
 test("críticos vermelhos e alerta só na 2ª auditoria seguida, no máximo 1 a cada 6 h", () => {
@@ -85,6 +88,12 @@ test("críticos vermelhos e alerta só na 2ª auditoria seguida, no máximo 1 a 
   assert.deepEqual(decidirAlerta({ vermelhos: v, anterior: { vermelhos: { boletim: ["x"] } }, agora: AGORA }), { manda: true, repetidos: ["boletim"] });
   assert.equal(decidirAlerta({ vermelhos: v, anterior: { vermelhos: { boletim: ["x"] }, alertado_em: ha(1) }, agora: AGORA }).manda, false);
   assert.equal(decidirAlerta({ vermelhos: {}, anterior: { vermelhos: { boletim: ["x"] } }, agora: AGORA }).manda, false);
+});
+
+test("lembretes atrasado em 2 auditorias seguidas alerta o dono", () => {
+  const v = vermelhosCriticos([{ arquivo: "lembretes-licitacoes.yml", estado: "atrasado" }], {});
+  assert.deepEqual(v, { lembretes: ["lembretes-licitacoes.yml atrasado"] });
+  assert.deepEqual(decidirAlerta({ vermelhos: v, anterior: { vermelhos: v }, agora: AGORA }), { manda: true, repetidos: ["lembretes"] });
 });
 
 test("rodar: redispara o que falhou, grava o estado e alerta o dono na 2ª auditoria vermelha", async () => {
@@ -126,7 +135,9 @@ test("workflows que mandam e-mail a cliente são marcados para nunca redisparar"
   const ws = lerWorkflows();
   const por = (a) => ws.find((w) => w.arquivo === a);
   assert.equal(por("boletim-editais.yml").enviaMensagem, true);
-  assert.equal(por("lembretes-licitacoes.yml").enviaMensagem, true);
+  // Lembretes e alarme do vigia reservam cada envio no banco: redisparar não repete (o GitHub atrasava 4-7 h).
+  assert.equal(por("lembretes-licitacoes.yml").enviaMensagem, false);
+  assert.equal(por("vigia-chat-alarme.yml").enviaMensagem, false);
   assert.equal(por("coletar-fontes-extras.yml").enviaMensagem, false);
   assert.equal(por("monitor-processos.yml").enviaMensagem, false); // push/WhatsApp não repetem: pode redisparar
 });
