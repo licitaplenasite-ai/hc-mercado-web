@@ -1177,7 +1177,7 @@
       const colaborador = c.titular_id && c.titular_id !== c.id;
       const plano = colaborador ? `<span class="sub">Colaborador de ${escapeHtml(c.titular_nome || "-")}</span>`
         : `${escapeHtml(e.nome || "-")}${e.plano !== e.plano_contratado && e.nome_contratado ? `<br><span class="sub">contratado: ${escapeHtml(e.nome_contratado)}</span>` : ""}${c.assinatura?.plano_solicitado ? `<br><span class="sub">pediu: ${escapeHtml(nomePlano(c.assinatura.plano_solicitado))}</span>` : ""}`;
-      const situacao = `<span class="badge ${cat}">${NOMES_CATEGORIA[cat]}</span>${cat === "teste" && e.teste_ate ? `<br><span class="sub">até ${dataBr(e.teste_ate)}</span>` : ""}${c.assinatura?.vence_em ? `<br><span class="sub">vence ${dataBr(c.assinatura.vence_em)}</span>` : ""}`;
+      const situacao = `<span class="badge ${cat}">${NOMES_CATEGORIA[cat]}</span>${cat === "teste" && e.teste_ate ? `<br><span class="sub">até ${dataBr(e.teste_ate)}</span>` : ""}${c.assinatura?.vence_em ? `<br><span class="sub">vence ${dataBr(c.assinatura.vence_em)}</span>` : ""}${c.criado_em ? `<br><span class="sub">cadastro ${dataBr(c.criado_em)}</span>` : ""}`;
       html += `<tr>
         <td><strong>${escapeHtml(c.nome)}</strong><br><span class="sub">${escapeHtml(c.empresa || "-")}${c.cnpj ? " · " + escapeHtml(c.cnpj) : ""}</span>${c.codigo != null ? `<br><span class="sub">Identificação do cliente: ${escapeHtml(String(c.codigo))}</span>` : ""}</td>
         <td>${escapeHtml(c.email)}<br><span class="sub">${escapeHtml(c.telefone || "-")}</span></td>
