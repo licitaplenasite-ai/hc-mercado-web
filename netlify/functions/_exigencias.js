@@ -315,9 +315,24 @@ function coberturaPorDocumento({ documentos, exigencias = [], textoPorDocumento 
     if (nome) registro(nome).pendencias.push(String(r).slice(nome.length).replace(/^[:,]\s*/, "") || String(r));
     else pendenciasGerais.push(String(r));
   }
+  // ZIP do PNCP: o cabeçalho "Edital.zip (#1)" vem vazio e o texto fica nos arquivos de dentro, listados logo
+  // depois sem "(#n)" ("anexo.zip/tr.pdf, página 3"). Sem isso o ZIP lido aparecia como "Não consegui ler o anexo".
+  const nomesTexto = Object.keys(textos);
+  const arquivosInternos = (documento) => {
+    const internos = new Set();
+    for (let k = nomesTexto.indexOf(documento) + 1; k > 0 && k < nomesTexto.length && !/\(#\d+\)/.test(nomesTexto[k]); k++) {
+      if (typeof textos[nomesTexto[k]] === "string" && textos[nomesTexto[k]].trim()) internos.add(nomesTexto[k].replace(/, página \d+$/, ""));
+    }
+    return internos.size;
+  };
   const alertas = [];
   const lista = [...registros].map(([documento, { lido, pendencias }]) => {
     const texto = textos[documento];
+    const internos = lido && (typeof texto !== "string" || !texto.trim()) ? arquivosInternos(documento) : 0;
+    if (internos) {
+      const motivo = `texto extraído de ${internos} arquivo(s) de dentro do anexo compactado`;
+      return pendencias.length ? { documento, estado: "parcial", motivo: pendencias.join("; "), exigencias: 0 } : { documento, estado: "lido", motivo, exigencias: 0 };
+    }
     if (typeof texto !== "string" || !texto.trim()) {
       return { documento, estado: "nao_lido", motivo: pendencias.join("; ") || (lido ? "listado como lido, mas sem texto disponível para conferência" : "sem texto extraído") };
     }

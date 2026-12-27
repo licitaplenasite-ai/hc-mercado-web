@@ -108,6 +108,11 @@
       return p ? `${p[1]}-1-${p[3].padStart(6, '0')}/${p[2]}` : null;
     } catch { return null; }
   }
+  // Caminho inverso de idPncpDaUrl: página pública do edital no PNCP, onde ficam o edital e o TR.
+  function linkPncp(id) {
+    const m = /^(\d{14})-\d+-(\d+)\/(\d{4})$/.exec(String(id || ''));
+    return m ? `https://pncp.gov.br/app/editais/${m[1]}/${m[3]}/${Number(m[2])}` : null;
+  }
   // Pergunta à IA do edital (/api/ia-edital, até 3000 letras): itens como o sistema mostra, para o TR dizer o que vale.
   // Itens que não cabem ficam de fora e são contados (a pessoa compara o resto em outra rodada).
   // shortcut: no máximo 5 itens por pergunta (a IA responde bem poucos de cada vez); o resto a tela lista para a próxima rodada.
@@ -473,16 +478,18 @@
         const r = await requisitar('/api/ia-edital', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', signal: ctrl?.signal,
           body: JSON.stringify({ modo: 'pergunta', edital: { numeroControlePNCP: idPncp }, pergunta: p.texto }) });
         d = await r.json().catch(() => null);
-        if (!r.ok) erro = d?.erro || 'Não foi possível ler o edital agora.';
+        // 502/503 do Cloudflare vem em HTML (sem JSON): mensagem própria em vez de "não foi possível".
+        if (!r.ok || !d) erro = d?.erro || 'A leitura automática do edital não respondeu agora. Tente de novo em 1 minuto ou abra o termo de referência pelo link abaixo.';
       } catch { erro = 'A leitura do edital demorou ou falhou. Tente de novo em instantes.'; }
       global.clearTimeout(relogio);
       if (!vivo) return;
       botao.disabled = false;
       const ev = Array.isArray(d?.evidencias) ? d.evidencias : [];
       saida.dataset.situacao = erro ? 'erro' : 'ok';
+      const linkEdital = linkPncp(idPncp);
       saida.replaceChildren(
         h('p', { texto: erro || (ev.length ? 'Trechos do edital/TR sobre estes itens. Compare com a descrição da lista:' : 'Resposta da leitura do edital:') }),
-        ...(erro ? [] : ev.length
+        ...(erro ? (linkEdital ? [h('p', {}, h('a', { href: linkEdital, target: '_blank', rel: 'noopener', texto: 'Abrir o edital e o termo de referência no PNCP' }))] : []) : ev.length
           ? [h('ul', {}, ...ev.slice(0, 30).map((c) => h('li', {}, h('span', { texto: String(c.trecho || '') }), ' ',
             c.url ? h('a', { href: c.url, target: '_blank', rel: 'noopener', texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }) : h('em', { texto: `[${c.documento || 'documento'}${c.pagina ? `, página ${c.pagina}` : ''}]` }))))]
           : [h('p', { classe: 'itens-comparacao-texto', texto: String(d?.resposta || 'Não encontrado no TR.').slice(0, 8000) })]),
@@ -527,7 +534,7 @@
     };
   }
 
-  const api = { montar, criarFila, normalizarLote, detectarLote, listaDoFiltro, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
+  const api = { montar, criarFila, normalizarLote, detectarLote, listaDoFiltro, ordenarPorLote, completarLotes, sugestoesDeLote, idPncpDaUrl, linkPncp, perguntaComparacao, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
   global.LicitaItensEscolha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

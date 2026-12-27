@@ -286,3 +286,18 @@ test("B7: padrão da 14.133 e regra de sessão não são incomuns; pedido fora d
   for (const texto of ["A licitante deverá apresentar certificado ISO 9001 vigente", "Apresentar alvará sanitário expedido pela vigilância municipal"])
     assert.match(marcarIncomuns([{ texto }])[0].motivoIncomum, /fora da lista padrão/, texto);
 });
+
+test("ZIP lido: o cabeçalho do ZIP vem vazio e o texto está nos arquivos de dentro (Tabatinga 026/2026)", () => {
+  const textoFonte = "--- 211311_editais.zip (#1) ---\n\n--- anexo.zip/edital.pdf, página 1 ---\nEdital do pregão.\n" +
+    "--- anexo.zip/edital.pdf, página 2 ---\nHabilitação.\n--- anexo.zip/3 tr.pdf, página 1 ---\nTermo de referência.";
+  const cobertura = coberturaPorDocumento({ textoPorDocumento: separarPorDocumento(textoFonte),
+    documentos: { documentosLidos: ["211311_editais.zip (#1)"], documentosNaoLidos: [] } });
+  const zip = cobertura.documentos.find((d) => d.documento === "211311_editais.zip (#1)");
+  assert.equal(zip.estado, "lido");
+  assert.match(zip.motivo, /2 arquivo\(s\) de dentro/);
+  assert.equal(estadoDaEtapa(cobertura).naoLidos.length, 0);
+  // Pendência do robô no ZIP continua bloqueando.
+  const parcial = coberturaPorDocumento({ textoPorDocumento: separarPorDocumento(textoFonte),
+    documentos: { documentosLidos: ["211311_editais.zip (#1)"], documentosNaoLidos: ["211311_editais.zip (#1): anexo.zip/planilha.xlsx não lido"] } });
+  assert.equal(parcial.documentos.find((d) => d.documento === "211311_editais.zip (#1)").estado, "parcial");
+});

@@ -193,3 +193,9 @@ test('marcar todos do filtro: item exclusivo ME/EPP que entra pelo lote também 
   assert.deepEqual(lista.map((i) => i.id), ['a', 'b']);
   assert.deepEqual(E.bloqueadosParaPorte(lista, 'demais').map((i) => i.id), ['b']);
 });
+
+test('link do edital no PNCP a partir do número de controle (caminho inverso de idPncpDaUrl)', () => {
+  assert.equal(E.linkPncp('04011805000191-1-000067/2026'), 'https://pncp.gov.br/app/editais/04011805000191/2026/67');
+  assert.equal(E.idPncpDaUrl(E.linkPncp('12345678000190-1-000045/2026')), '12345678000190-1-000045/2026');
+  assert.equal(E.linkPncp('fonte:x:1'), null);
+});

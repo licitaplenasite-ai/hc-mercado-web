@@ -17,9 +17,11 @@ const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 // O Gemini aceita PDF de até 50 MB, mas copiar mais que ~15 MB na memória já pesa na CPU do Cloudflare
 // grátis; o arquivo maior é pulado e a resposta avisa qual ficou de fora.
 const MAX_BYTES_PDF = 15 * 1024 * 1024;
-// ZIP: entrada sem compressão sempre serve (é só um recorte); comprimida só até 2 MB compactados e 10 MB
+// ZIP: entrada sem compressão sempre serve (é só um recorte); comprimida só até 512 KB compactados e 10 MB
 // descomprimidos, porque descompactar gasta CPU. O tamanho declarado no ZIP não vale: o teto é medido.
-const MAX_COMPACTADO_ZIP = 2 * 1024 * 1024;
+// Medido em 27/12/2026 com o edital de Tabatinga 026/2026 (PDF de 1,19 MB comprimido): 7 ms de CPU com o
+// motor aquecido e 40 ms a frio, acima dos 10 ms do Cloudflare grátis. Maior que isso: a leitura do robô responde.
+const MAX_COMPACTADO_ZIP = 512 * 1024;
 const MAX_DESCOMPRIMIDO = 10 * 1024 * 1024;
 const MAX_ENTRADAS_ZIP = 200;
 const MAX_REDIRECIONAMENTOS = 3;
