@@ -71,6 +71,7 @@ def _rodar_main(reserva, envio_falha=False):
         liberar_envio=lambda i: chamadas.append("liberar"),
         enviar_email=enviar,
         avisar_mudancas_edital=lambda *a, **k: 0,
+        avisar_cadastros_novos=lambda *a, **k: 0,
     ), patch.dict(os.environ, {"LEMBRETES_SO_REGISTRAR": "0"}):
         lic.main()
     return chamadas
@@ -339,3 +340,63 @@ def test_avisar_vigia_encerrado_desligado_por_padrao_nao_toca_em_nada():
                 os.environ.pop("VIGIA_ENCERRAR_EMAIL", None)
             assert lic.avisar_vigia_encerrado(agora=AGORA_FIM, enviar=lambda *a: None) == 0
         req.assert_not_called()
+
+
+# ---------- Cadastro novo: aviso ao dono ----------
+CLIENTE_NOVO = {"id": "C1", "nome": "Maria <Silva>", "empresa": "ACME Ltda", "cnpj": "11.222.333/0001-81", "email": "maria@exemplo.com",
+                "telefone": "(92) 98193-7781", "plano": "empresa", "criado_em": "2026-12-27T13:05:00+00:00"}
+
+
+def test_aviso_cadastro_tem_todos_os_campos_hora_de_brasilia_e_escapa_html():
+    assunto, texto, html_corpo = lic.montar_aviso_cadastro(CLIENTE_NOVO, "essencial")
+    assert assunto == "Novo cadastro: ACME Ltda"
+    for trecho in ("Nome: Maria <Silva>", "Empresa: ACME Ltda", "CNPJ: 11.222.333/0001-81", "E-mail: maria@exemplo.com",
+                   "Telefone: (92) 98193-7781", "Plano: Essencial (testando Empresa)", "Cadastro em: 27/12/2026 às 10:05 (Brasília)"):
+        assert trecho in texto
+    assert "<Silva>" not in html_corpo and "Maria &lt;Silva&gt;" in html_corpo
+
+
+def test_aviso_cadastro_sem_campos_opcionais_mostra_traco():
+    _, texto, _ = lic.montar_aviso_cadastro({"id": "C2", "nome": "Ana", "plano": "assessoria", "criado_em": "2026-12-27T13:05:00Z"})
+    assert "CNPJ: -" in texto and "Telefone: -" in texto and "Plano: Assessoria" in texto
+
+
+def test_aviso_cadastro_assunto_sem_quebra_de_linha():
+    # empresa vem do signUp (cliente controla): CRLF no assunto quebraria o envio e vazaria no log público
+    assunto, _, _ = lic.montar_aviso_cadastro({"id": "C3", "nome": "Ana", "empresa": "ACME\r\nBcc: x@y.z", "criado_em": "2026-12-27T13:05:00Z"})
+    assert "\r" not in assunto and "\n" not in assunto and assunto == "Novo cadastro: ACME Bcc: x@y.z"
+
+
+def _avisar_cadastros(marcados, envio_falha=False):
+    chamadas, enviados = [], []
+
+    def req(caminho, metodo="GET", corpo=None, headers_extra=None):
+        chamadas.append((metodo, caminho.split("?")[0]))
+        if caminho.startswith("/rest/v1/clientes?"):
+            return [CLIENTE_NOVO, {**CLIENTE_NOVO, "id": "C2"}]
+        if metodo == "POST":  # insert ... on conflict do nothing devolve só as linhas que esta rodada gravou
+            return [{"cliente_id": c["cliente_id"]} for c in corpo if c["cliente_id"] not in marcados]
+        return []
+
+    def enviar(email, nome, assunto, texto, html_corpo):
+        enviados.append(email)
+        if envio_falha:
+            raise RuntimeError("zepto")
+    with patch.object(lic, "_requisicao_supabase", req):
+        n = lic.avisar_cadastros_novos(agora=utc(2026, 12, 27, 14), enviar=enviar)
+    return n, enviados, chamadas
+
+
+def test_cadastro_novo_avisa_so_o_dono_e_nao_repete_o_ja_marcado():
+    n, enviados, chamadas = _avisar_cadastros(marcados={"C2"})
+    assert n == 1 and enviados == [lic.RESPONDER_PARA]
+    assert ("DELETE", "/rest/v1/avisos_cadastro_dono") not in chamadas
+
+
+def test_todos_ja_marcados_nao_envia_nada():
+    assert _avisar_cadastros(marcados={"C1", "C2"})[:2] == (0, [])
+
+
+def test_envio_falho_apaga_a_marca_para_tentar_de_novo():
+    n, _, chamadas = _avisar_cadastros(marcados=set(), envio_falha=True)
+    assert n == 0 and chamadas.count(("DELETE", "/rest/v1/avisos_cadastro_dono")) == 2

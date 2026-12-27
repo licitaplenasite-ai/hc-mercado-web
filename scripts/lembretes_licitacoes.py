@@ -14,6 +14,8 @@
 # Reserva antes de enviar (chat_encerrado_avisado_em) = nunca repete. VIGIA_ENCERRAR_EMAIL=0 (padrão: desligado até o OK
 # do dono; o pregão encerrado sai do vigia do mesmo jeito, só não manda e-mail nem marca como avisado; 1 liga),
 # VIGIA_ENCERRAR_EMAIL_MAX_DIA=30 (teto de empresas avisadas por dia; o resto fica para o dia seguinte).
+# Cadastro novo (rodada de hora em hora): e-mail ao dono (RESPONDER_PARA) com nome, empresa, CNPJ, e-mail, telefone, plano
+# e data/hora de Brasília. Marca em avisos_cadastro_dono (supabase/aviso_cadastro_dono_20261227.sql) = nunca repete.
 # Modo auditoria: AUDITORIA_ROBOS_ALERTA so manda ao dono (RESPONDER_PARA) o alerta de robo vermelho (scripts/auditar_robos.js).
 # Local/teste: LEMBRETES_SO_REGISTRAR=1 nao envia nem marca nada, so registra no log;
 # SUPABASE_URL aponta para o banco de teste (o padrao e producao).
@@ -680,6 +682,79 @@ def avisar_auditoria_robos(alerta, agora=None):
     log("Alerta da auditoria dos robôs enviado ao dono.")
 
 
+NOMES_PLANO = {"essencial": "Essencial", "empresa": "Empresa", "assessoria": "Assessoria"}
+# Só olha cadastros recentes: aplicar o SQL não dispara aviso de todas as contas antigas de uma vez.
+CADASTRO_JANELA_HORAS = 48
+
+
+def montar_aviso_cadastro(cliente, plano_pedido=None):
+    # E-mail ao dono (RESPONDER_PARA) de um cadastro novo. plano_pedido = assinaturas.plano_solicitado (o que a
+    # pessoa escolheu quando difere do plano do teste); sem ele vale clientes.plano.
+    def campo(chave):
+        return " ".join(str(cliente.get(chave) or "").split()) or "-"  # sem quebra de linha: o valor vai para o assunto (cabeçalho)
+    plano = plano_pedido or cliente.get("plano")
+    plano_txt = NOMES_PLANO.get(plano, plano or "-")
+    if plano_pedido and cliente.get("plano") and plano_pedido != cliente.get("plano"):
+        plano_txt += " (testando " + NOMES_PLANO.get(cliente["plano"], cliente["plano"]) + ")"
+    try:
+        criado = datetime.fromisoformat(str(cliente.get("criado_em")).replace("Z", "+00:00"))
+        quando = (criado if criado.tzinfo else criado.replace(tzinfo=timezone.utc)).astimezone(BRASILIA).strftime("%d/%m/%Y às %H:%M")
+    except ValueError:
+        quando = "-"
+    linhas = [("Nome", campo("nome")), ("Empresa", campo("empresa")), ("CNPJ", campo("cnpj")), ("E-mail", campo("email")),
+              ("Telefone", campo("telefone")), ("Plano", plano_txt), ("Cadastro em", quando + " (Brasília)")]
+    texto = "Novo cadastro no LicitaPlena.\n\n" + "\n".join(r + ": " + v for r, v in linhas) + "\n\nVer no admin: " + SITE_URL.rstrip("/") + "/admin.html\n"
+    corpo = (email_paragrafo("Alguém acabou de se cadastrar no LicitaPlena.")
+             + email_destaque("<br>".join("<strong>" + r + ":</strong> " + html.escape(v) for r, v in linhas))
+             + email_botao(SITE_URL.rstrip("/") + "/admin.html", "Abrir o admin"))
+    html_corpo = moldura_email("Cadastro", "Novo cadastro", corpo, "Você recebe este aviso porque é o dono do LicitaPlena.")
+    assunto = "Novo cadastro: " + (campo("empresa") if cliente.get("empresa") else campo("nome"))
+    return assunto, texto, html_corpo
+
+
+def avisar_cadastros_novos(so_registrar=False, agora=None, enviar=None):
+    # Cadastro é direto no Supabase (cadastro.html -> signUp), sem function no meio: o robô de hora em hora avisa.
+    # A marca em avisos_cadastro_dono (supabase/aviso_cadastro_dono_20261227.sql) é gravada ANTES de enviar e só a
+    # rodada que gravou envia = nunca repete. Envio que falha apaga a marca e a próxima rodada tenta de novo.
+    # Log público (repositório aberto): só contagens, nunca nome, e-mail ou CNPJ.
+    enviar = enviar or enviar_mensagem
+    agora = agora or datetime.now(timezone.utc)
+    desde = urllib.parse.quote((agora - timedelta(hours=CADASTRO_JANELA_HORAS)).isoformat())
+    clientes = _requisicao_supabase("/rest/v1/clientes?criado_em=gte." + desde + "&order=criado_em.asc&limit=200"  # shortcut: >200 cadastros em 48 h deixam o excesso sem aviso; paginar se acontecer
+                                    "&select=id,nome,empresa,cnpj,email,telefone,plano,criado_em") or []
+    if not clientes:
+        return 0
+    ids = ",".join(c["id"] for c in clientes)
+    if so_registrar:
+        ja = {m["cliente_id"] for m in (_requisicao_supabase("/rest/v1/avisos_cadastro_dono?cliente_id=in.(" + ids + ")&select=cliente_id") or [])}
+        log("[SO REGISTRAR] cadastros novos: " + str(len([c for c in clientes if c["id"] not in ja])) + " aviso(s) ao dono.")
+        return 0
+    ganhos = _requisicao_supabase("/rest/v1/avisos_cadastro_dono?on_conflict=cliente_id", metodo="POST",
+                                  corpo=[{"cliente_id": c["id"]} for c in clientes],
+                                  headers_extra={"Prefer": "resolution=ignore-duplicates,return=representation"}) or []
+    ganhos = {m["cliente_id"] for m in ganhos}
+    novos = [c for c in clientes if c["id"] in ganhos]
+    if not novos:
+        return 0
+    pedidos = {a["usuario_id"]: a.get("plano_solicitado") for a in (_requisicao_supabase(
+        "/rest/v1/assinaturas?usuario_id=in.(" + ",".join(c["id"] for c in novos) + ")&select=usuario_id,plano_solicitado") or [])}
+    enviados = 0
+    for c in novos:
+        assunto, texto, html_corpo = montar_aviso_cadastro(c, pedidos.get(c["id"]))
+        try:
+            enviar(RESPONDER_PARA, "Dono LicitaPlena", assunto, texto, html_corpo)
+            enviados += 1
+        except Exception as e:
+            log("ERRO ao avisar o dono de 1 cadastro novo: " + type(e).__name__)  # só o tipo: mensagem de biblioteca pode trazer dado do cliente (log público)
+            try:
+                _requisicao_supabase("/rest/v1/avisos_cadastro_dono?cliente_id=eq." + urllib.parse.quote(c["id"]), metodo="DELETE",
+                                     headers_extra={"Prefer": "return=minimal"})
+            except Exception as e2:
+                log("ERRO ao devolver 1 cadastro novo para a fila: " + str(e2))
+    log("Cadastros novos: " + str(enviados) + " aviso(s) ao dono.")
+    return enviados
+
+
 def main():
     alerta_auditoria = os.environ.get("AUDITORIA_ROBOS_ALERTA")
     if alerta_auditoria:
@@ -750,6 +825,11 @@ def main():
         avisar_vigia_encerrado(so_registrar)
     except Exception as e:
         log("ERRO no aviso de pregão encerrado: " + str(e))
+    # Sem o SQL (tabela avisos_cadastro_dono) a gravação falha aqui e nada mais é afetado.
+    try:
+        avisar_cadastros_novos(so_registrar)
+    except Exception as e:
+        log("ERRO no aviso de cadastros novos: " + str(e))
 
 
 if __name__ == "__main__":
