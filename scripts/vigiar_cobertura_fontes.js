@@ -61,6 +61,10 @@ const FONTES = [
   { id: "fiems", nome: "FIEMS", nomes: /\bFIEMS\b/i, hosts: ["fiems.com.br"], adaptadores: ["fiems"] },
   { id: "fiemg", nome: "FIEMG", nomes: /\bFIEMG\b/i, hosts: ["fiemg.com.br"], adaptadores: ["fiemg"] },
   { id: "fiec", nome: "FIEC", nomes: /\bS?FIEC\b|Ind[uú]strias do Estado do Cear/i, hosts: ["sfiec.org.br"], adaptadores: ["sfiec"] },
+  // 27/12: Sistema Indústria do ES, SENAI CETIQT (RJ) e PI ligados (scripts/fontes/README.md).
+  { id: "findes", nome: "FINDES", nomes: /\bFINDES\b/i, hosts: ["findes.org.br"], adaptadores: ["findes"] },
+  { id: "cetiqt", nome: "SENAI CETIQT", nomes: /CETIQT/i, hosts: ["cetiqt.senai.br"], adaptadores: ["cetiqt"] },
+  { id: "fiepi", nome: "FIEPI", nomes: /\bFIEPI\b/i, hosts: ["fiepi.com.br"], adaptadores: ["fiepi"] },
   { id: "tce_ce", nome: "TCE-CE (municípios)", nomes: /TCE[- ]?CE\b|Contas do Estado do Cear/i, hosts: ["tce.ce.gov.br"], adaptadores: ["tce_ce"] },
   // 26/12: fontes ligadas no mesmo dia (scripts/fontes/README.md); sem estas linhas o quadro as mostrava como "a fazer".
   { id: "tce_se", nome: "TCE-SE (municípios)", nomes: /TCE[- ]?SE\b|Contas do Estado de Sergipe/i, hosts: ["tce.se.gov.br"], adaptadores: ["tce_se"] },
@@ -72,6 +76,7 @@ const FONTES = [
   { id: "dom_manaus", nome: "DOM Manaus", adaptadores: ["diario-dom-manaus"] },
   // Bloqueadas: não coletar.
   { id: "compras_mg", nome: "Portal de Compras MG", nomes: /Compras (MG|Minas)|Portal de Compras MG/i, hosts: ["compras.mg.gov.br"], bloqueio: "robots.txt proíbe tudo" },
+  { id: "fiergs_fiep", nome: "FIERGS e FIEP (portais Paradigma do RS e do PR)", nomes: /FIERGS|\bFIEP\b/i, hosts: ["sistemafiergs.org.br", "sistemafiep.org.br"], bloqueio: "anti-robô (HTTP 403 com desafio JavaScript) no portal de compras; não forjamos navegador" },
   { id: "licitanet", nome: "Licitanet", nomes: /Licitanet/i, hosts: ["licitanet.com.br"], bloqueio: "recusa robô (HTTP 403); os editais já chegam pelo PNCP" },
   { id: "licitar_digital", nome: "Licitar Digital", nomes: /Licitar Digital/i, hosts: ["licitardigital.com.br"], bloqueio: "recusa robô (HTTP 403); os editais já chegam pelo PNCP" },
   { id: "bnc", nome: "BNC - Bolsa Nacional de Compras", nomes: /\bBNC\b|Bolsa Nacional de Compras/i, hosts: ["bnc.org.br", "bnccompras.com"], bloqueio: "reCAPTCHA no filtro de busca" },
@@ -87,7 +92,7 @@ const FONTES = [
   { id: "tces", nome: "Tribunais de Contas ainda não avaliados (AC, AP)", nomes: /^TC[EM]|Tribunal de Cont/i, prioridade: "media", acao: "Conferir se o TCE publica a lista de licitações dos municípios em aberto (modelo scripts/fontes/tce_ce.js) e o robots.txt." },
   { id: "bbmnet", nome: "BBMNET (área pública)", nomes: /BBMNet/i, hosts: ["bbmnet.com.br"], prioridade: "media", acao: "O robots.txt libera: ler a vitrine pública." },
   { id: "estaduais_principais", nome: "Portais estaduais (SIGA RJ/ES, Compras RS, ComprasNet GO, SEPLAG MT, e-Compras Curitiba)", nomes: /SIGA|ComprasRS|Procergs|ComprasNet Goi|SISLOG|SEPLAG|Compras Curitiba/i, prioridade: "media", acao: "Medir quanto já chega pelo PNCP antes de construir." },
-  { id: "sistema_s", nome: "Sistema S que faltam (SESC, SESI/SENAI, Senac nacional, FIERGS, FIEP, FIEMT, SENAI CETIQT)", nomes: /\bSESC\b|\bSESI\b|SENAI|FIERGS|\bFIEP\b|FIEMT|^Senac$/i, prioridade: "media", acao: "Muitos usam o motor Paradigma: conferir e somar em scripts/fontes/paradigma_wbc.js." },
+  { id: "sistema_s", nome: "Sistema S que faltam (SESC, SESI/SENAI das outras UFs, Senac nacional, FIEMT)", nomes: /\bSESC\b|\bSESI\b|SENAI|FIEMT|^Senac$/i, prioridade: "media", acao: "Muitos usam o motor Paradigma: conferir e somar em scripts/fontes/paradigma_wbc.js." },
   { id: "estatais_federais", nome: "Estatais federais (Eletrobras, Eletronorte, Chesf, Infraero, EPE, Grupo Hospitalar Conceição)", nomes: /Eletrobras|Eletronorte|Chesf|Hidrel[eé]trica do S[aã]o Francisco|Infraero|\bEPE\b|Hospitalar Concei/i, prioridade: "media", acao: "Conferir o portal de compras de cada uma e o que fica fora do PNCP." },
   { id: "estatais_estaduais", nome: "Estatais estaduais (Sabesp, Copasa, CASAN, Cesan, CETESB, EMTU-SP, DER-SP, CEB)", nomes: /Sabesp|Copasa|CASAN|Cesan|CETESB|Ambiental do Estado de S[aã]o Paulo|EMTU|DER-?SP|\bCEB\b/i, prioridade: "media", acao: "Sabesp e Copasa primeiro." },
   { id: "marketplace_comprasgov", nome: "Cotação / Marketplace do Compras.gov", prioridade: "media", acao: "Dispensas pequenas que não aparecem como edital. Ver se a API de dados abertos traz." },

@@ -91,6 +91,21 @@ test("FIEAM: API em andamento vira itens do SESI/SENAI no AM com sessão e edita
   await assert.rejects(fieam.listar({ cliente: { json: async () => ({}) } }), /FIEAM: API de licitações sem lista/);
 });
 
+test("FIEPI: mesma API da FIEAM, data da sessão em dd/mm/aaaa e órgão do Piauí", async () => {
+  const urls = [];
+  const cliente = { json: async (url) => { urls.push(url); return JSON.parse(ler("fiepi/licitacoes-andamento.json")); } };
+  const itens = await fieam.fiepi.listar({ cliente });
+  assert.deepEqual(urls, ["https://licitacao.fiepi.com.br/api/licitacoes/?status=A&current=1&page=1"]);
+  const senai = itens.find((i) => i.idExterno === "465");
+  assert.deepEqual([senai.orgao.nome, senai.orgao.uf, senai.numero, senai.ano, senai.aberto], ["SENAI - Piauí", "PI", "047", 2026, true]);
+  assert.equal(senai.encerramento, "2026-12-23T00:00:00");
+  assert.match(senai.linkEdital, /^https:\/\/licitacao\.fiepi\.com\.br\/media\/.+\.pdf$/);
+  assert.equal(paraLinha(fieam.fiepi.FONTE, senai).chave, "fonte:fiepi:465");
+  assert.equal(fieam.dataDaSessao("2026-12-17"), "2026-12-17T00:00:00");
+  assert.equal(fieam.dataDaSessao("17/12/2026 10:00"), null, "formato desconhecido fica sem prazo, não vira data errada");
+  await assert.rejects(fieam.fiepi.listar({ cliente: { json: async () => ({}) } }), /FIEPI: API de licitações sem lista/);
+});
+
 test("Robô: publicação achada no detalhe fica a da primeira leitura nas rodadas seguintes", async () => {
   const adaptador = {
     FONTE: { id: "teste", portal: "Teste" },
