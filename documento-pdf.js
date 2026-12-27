@@ -1,7 +1,7 @@
 /* global module */
 // PDF da proposta, da ficha técnica e das declarações, desenhado no navegador a partir dos mesmos blocos do DOCX
 // (netlify/functions/_kit_proposta_doc.js). Biblioteca pdf-lib carregada só no clique, do cdnjs, com SRI (CSP já permite).
-// Fonte Helvetica padrão (WinAnsi): cobre o português; caractere fora dela vira "?" em vez de quebrar o arquivo.
+// Fonte Helvetica padrão (WinAnsi): cobre o português; ≥ ≤ Ω etc. viram equivalentes (>=, <=, ohm); o resto fora dela vira "?".
 (function (global) {
   'use strict';
   const PDF_LIB = { src: 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', integrity: 'sha512-z8IYLHO8bTgFqj+yrPyIJnzBDf7DDhWwiEsk4sY+Oe6J2M+WQequeGS7qioI5vT6rXgVRb4K1UVQC5ER7MKzKQ==' };
@@ -19,11 +19,13 @@
   }
 
   const EXTRA_WINANSI = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
-  const seguro = (t) => Array.from(String(t ?? '')).map((c) => { const n = c.codePointAt(0); return (n >= 32 && n <= 126) || (n >= 160 && n <= 255) || EXTRA_WINANSI.includes(c) ? c : n === 9 ? ' ' : '?'; }).join('');
+  // Símbolos comuns em descrição técnica fora do WinAnsi: equivalente legível em vez de "?" (± µ ² ³ já existem na fonte).
+  const TROCAS = { '\u2265': '>=', '\u2264': '<=', '\u2260': '!=', '\u2248': '~', '\u03a9': 'ohm', '\u2126': 'ohm', '\u03bc': 'u', '\u2192': '->', '\u2190': '<-', '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2212': '-', '\u2032': "'", '\u2033': '"', '\u2009': ' ', '\u202f': ' ', '\u200b': '' };
+  const seguro = (t) => Array.from(String(t ?? '').normalize('NFC').replace(/\r/g, '')).flatMap((c) => Array.from(TROCAS[c] ?? c)).map((c) => { const n = c.codePointAt(0); return (n >= 32 && n <= 126) || (n >= 160 && n <= 255) || EXTRA_WINANSI.includes(c) ? c : n === 9 ? ' ' : '?'; }).join('');
   // Quebra em linhas que cabem em `largura` (palavra maior que a linha é cortada por caractere).
   function quebrar(texto, fonte, tamanho, largura) {
     const saida = [];
-    for (const paragrafo of String(texto ?? '').split('\n').map(seguro)) {
+    for (const paragrafo of String(texto ?? '').replace(/\r\n?/g, '\n').split('\n').map(seguro)) {
       let linha = '';
       for (const palavra of paragrafo.split(/ +/)) {
         const tentativa = linha ? `${linha} ${palavra}` : palavra;
@@ -43,7 +45,8 @@
 
   const A4 = [595.28, 841.89], MARGEM = { esq: 65, dir: 57, topo: 112, base: 62 };
   const LARGURA = A4[0] - MARGEM.esq - MARGEM.dir;
-  const COLUNAS_ITENS = [700, 3288, 700, 1000, 1560, 1110, 1110], DIREITA_ITENS = [false, false, true, false, false, true, true];
+  // Colunas de valor largas para R$ 1.000.000,00 ou mais sem quebrar o número (mesma proporção do Word, _kit_proposta_doc.js).
+  const COLUNAS_ITENS = [700, 2708, 700, 1000, 1560, 1400, 1400], DIREITA_ITENS = [false, false, true, false, false, true, true];
 
   async function gerarPdf(PDFLib, documento, logo) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -96,18 +99,35 @@
         l.forEach((s, k) => pagina.drawText(s, { x: MARGEM.esq + pad, y: y - pad - tNota * (k + 1) * 1.3 + tNota * 0.3, size: tNota, font: italico, color: SUAVE }));
         y -= h;
       };
-      const desenharLinha = (valores, estilo, reserva = 0) => {
-        const conteudos = valores.map((v, i) => quebrar(v, estilo.fonte(i), tamanho, ws[i] - 2 * pad));
-        const h = Math.max(...conteudos.map((c) => c.length)) * tamanho * 1.3 + 2 * pad;
-        if (y - h - reserva < MARGEM.base) { novaPagina(); if (cabecalhoLinha && estilo !== estiloCabecalho) desenharLinha(cabecalhoLinha, estiloCabecalho); }
+      const lh = tamanho * 1.3, altura = (cs) => Math.max(...cs.map((c) => c.length)) * lh + 2 * pad;
+      // Coluna à direita (número/valor) nunca quebra: sem espaço, a fonte diminui até caber.
+      const celula = (v, i, f) => {
+        const t = seguro(v), livre = ws[i] - 2 * pad, w = f.widthOfTextAtSize(t, tamanho);
+        return direita[i] && !/\s/.test(t) ? [{ t, tam: w > livre ? tamanho * livre / w : tamanho }] : quebrar(v, f, tamanho, livre).map((l) => ({ t: l, tam: tamanho }));
+      };
+      const desenhar = (conteudos, estilo, h) => {
         let x = MARGEM.esq;
         conteudos.forEach((c, i) => {
-          const fundo = estilo.fundo(i);
+          const fundo = estilo.fundo(i), f = estilo.fonte(i);
           pagina.drawRectangle({ x, y: y - h, width: ws[i], height: h, color: fundo || undefined, borderColor: LINHA, borderWidth: 0.5 });
-          c.forEach((l, k) => { const f = estilo.fonte(i), w = f.widthOfTextAtSize(l, tamanho); pagina.drawText(l, { x: direita[i] ? x + ws[i] - pad - w : x + pad, y: y - pad - tamanho * (k + 1) * 1.3 + tamanho * 0.3, size: tamanho, font: f, color: estilo.cor(i) }); });
+          c.forEach(({ t, tam }, k) => { const w = f.widthOfTextAtSize(t, tam); pagina.drawText(t, { x: direita[i] ? x + ws[i] - pad - w : x + pad, y: y - pad - lh * (k + 1) + tamanho * 0.3, size: tam, font: f, color: estilo.cor(i) }); });
           x += ws[i];
         });
         y -= h;
+      };
+      // Linha mais alta que o espaço da página (descrição longa): divide e continua na página seguinte, com o cabeçalho repetido.
+      const desenharLinha = (valores, estilo, reserva = 0) => {
+        let conteudos = valores.map((v, i) => celula(v, i, estilo.fonte(i)));
+        const proxima = () => { novaPagina(); if (cabecalhoLinha && estilo !== estiloCabecalho) desenharLinha(cabecalhoLinha, estiloCabecalho); };
+        const capacidade = A4[1] - MARGEM.topo - MARGEM.base - (cabecalhoLinha ? altura(cabecalhoLinha.map((v, i) => celula(v, i, negrito))) : 0);
+        while (y - altura(conteudos) - reserva < MARGEM.base) {
+          const cabem = Math.floor((y - MARGEM.base - 2 * pad) / lh);
+          if (altura(conteudos) + reserva <= capacidade || cabem < 3) { proxima(); continue; }
+          desenhar(conteudos.map((c) => c.slice(0, cabem)), estilo, cabem * lh + 2 * pad);
+          conteudos = conteudos.map((c) => c.slice(cabem));
+          proxima();
+        }
+        desenhar(conteudos, estilo, altura(conteudos));
       };
       const estiloCabecalho = { fonte: () => negrito, fundo: () => FAIXA, cor: () => BRANCO };
       const estiloCorpo = { fonte: (i) => (rotulo && i === 0 ? negrito : normal), fundo: (i) => (rotulo && i === 0 ? CLARO : null), cor: (i) => (rotulo && i === 0 ? SUAVE : COR) };

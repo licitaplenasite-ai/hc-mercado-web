@@ -89,19 +89,29 @@ const bordas=(cor,int=true)=>`<w:tblBorders>${['top','left','bottom','right',...
 function celula(conteudo,largura,{fundo,span}={}){return `<w:tc><w:tcPr><w:tcW w:w="${largura}" w:type="dxa"/>${span?`<w:gridSpan w:val="${span}"/>`:''}${fundo?`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`:''}<w:tcMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/></w:tcMar></w:tcPr>${conteudo}</w:tc>`;}
 const tabela=(larguras,linhas,borda)=>`<w:tbl><w:tblPr><w:tblW w:w="${LARGURA}" w:type="dxa"/><w:tblLayout w:type="fixed"/>${borda}<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${larguras.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${linhas}</w:tbl>`;
 // Unid. larga o bastante para "UNIDADE" sem quebrar; mesma proporção em documento-pdf.js (COLUNAS_ITENS).
-const COLUNAS=[['Item',700,'left'],['Descrição',3288,'left'],['Qtd.',700,'right'],['Unid.',1000,'left'],['Marca / modelo',1560,'left'],['Unitário (R$)',1110,'right'],['Total (R$)',1110,'right']];
+// Valores com largura para "1.016.333,40" em 9 pt; número maior ganha fonte menor (tamanhoNumero), nunca quebra.
+const W_VALOR=1400;
+const COLUNAS=[['Item',700,'left'],['Descrição',3288-2*(W_VALOR-1110),'left'],['Qtd.',700,'right'],['Unid.',1000,'left'],['Marca / modelo',1560,'left'],['Unitário (R$)',W_VALOR,'right'],['Total (R$)',W_VALOR,'right']];
+// Meio-pontos que cabem em `largura` twips (menos 160 de margem da célula): Arial, dígito 0,556 em, ponto/vírgula 0,278 em.
+function tamanhoNumero(t,largura,tamanho){
+ const em=[...String(t??'')].reduce((a,c)=>a+(/[.,]/.test(c)?0.278:0.556),0);
+ return em?Math.min(tamanho,Math.floor((largura-160)/20*2/em)):tamanho;
+}
+// Linha de item muito alta (descrição longa) pode quebrar entre páginas; com cantSplit o Word pula a linha inteira e deixa a página quase em branco.
+const LINHA_LONGA=600;
 function tabelaItens(b){
  const cab=`<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${COLUNAS.map(([n,w,a])=>celula(par(n,{alinhar:a,depois:0,negrito:true,tamanho:17,cor:'FFFFFF'}),w,{fundo:COR_FAIXA})).join('')}</w:tr>`;
  // Logo abaixo de cada item, linha da largura da tabela com unitário e total por extenso (keepNext: não separa do item).
  const linhas=b.linhas.map((l,k)=>{const fundo=k%2?'F4F7FA':null,ext=b.extensos?.[k];
-  return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${l.map((v,i)=>celula(par(v,{alinhar:COLUNAS[i][2],depois:0,tamanho:17,keep:Boolean(ext)}),COLUNAS[i][1],{fundo})).join('')}</w:tr>`
+  const longa=l.some(v=>String(v??'').length>LINHA_LONGA);
+  return `<w:tr>${longa?'':'<w:trPr><w:cantSplit/></w:trPr>'}${l.map((v,i)=>celula(par(v,{alinhar:COLUNAS[i][2],depois:0,tamanho:i>=5?tamanhoNumero(v,COLUNAS[i][1],17):17,keep:Boolean(ext)}),COLUNAS[i][1],{fundo})).join('')}</w:tr>`
    +(ext?`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(ext,{depois:0,tamanho:15,italico:true,cor:COR_SUAVE}),LARGURA,{span:7,fundo})}</w:tr>`:'');});
  // Licitação por lote: faixa "Lote X" antes do primeiro item e "Total do Lote X" depois do último.
  for(const l of [...(b.lotes||[])].reverse()){
-  linhas.splice(l.ultima+1,0,`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(`Total do Lote ${l.nome} (${l.extenso})`,{alinhar:'right',depois:0,negrito:true,tamanho:17}),LARGURA-1110,{span:6,fundo:'EEF3F8'})}${celula(par(l.total,{alinhar:'right',depois:0,negrito:true,tamanho:17}),1110,{fundo:'EEF3F8'})}</w:tr>`);
+  linhas.splice(l.ultima+1,0,`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(`Total do Lote ${l.nome} (${l.extenso})`,{alinhar:'right',depois:0,negrito:true,tamanho:17}),LARGURA-W_VALOR,{span:6,fundo:'EEF3F8'})}${celula(par(l.total,{alinhar:'right',depois:0,negrito:true,tamanho:tamanhoNumero(l.total,W_VALOR,17)}),W_VALOR,{fundo:'EEF3F8'})}</w:tr>`);
   linhas.splice(l.primeira,0,`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par(`Lote ${l.nome}`,{depois:0,negrito:true,tamanho:18,keep:true}),LARGURA,{span:7,fundo:'EEF3F8'})}</w:tr>`);
  }
- const total=`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par('Valor global da proposta',{alinhar:'right',depois:0,negrito:true,tamanho:18}),LARGURA-1110,{span:6,fundo:'EEF3F8'})}${celula(par(b.total,{alinhar:'right',depois:0,negrito:true,tamanho:18}),1110,{fundo:'EEF3F8'})}</w:tr>`;
+ const total=`<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(par('Valor global da proposta',{alinhar:'right',depois:0,negrito:true,tamanho:18}),LARGURA-W_VALOR,{span:6,fundo:'EEF3F8'})}${celula(par(b.total,{alinhar:'right',depois:0,negrito:true,tamanho:tamanhoNumero(b.total,W_VALOR,18)}),W_VALOR,{fundo:'EEF3F8'})}</w:tr>`;
  return tabela(COLUNAS.map(c=>c[1]),cab+linhas.join('')+total,bordas(COR_LINHA))+par(`Valor global da proposta por extenso: ${b.extenso}.`,{antes:120,depois:200,italico:true});
 }
 function tabelaCampos(linhas){
@@ -166,4 +176,4 @@ function blocosDeTexto(texto){
  const [titulo,...resto]=String(texto).split(/\n{2,}/);
  return [{t:'titulo',texto:titulo.trim()},...(resto.length?[{t:'texto',texto:resto.join('\n\n')}]:[])];
 }
-module.exports={telefoneFormatado,numeroEdital,modalidadeTexto,orgaoCurto,nomeArquivo,dataPorExtenso,localDoEndereco,textoDosBlocos,docxDosBlocos,blocosDeTexto};
+module.exports={tamanhoNumero,COLUNAS,telefoneFormatado,numeroEdital,modalidadeTexto,orgaoCurto,nomeArquivo,dataPorExtenso,localDoEndereco,textoDosBlocos,docxDosBlocos,blocosDeTexto};
