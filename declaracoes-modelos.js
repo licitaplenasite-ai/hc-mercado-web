@@ -32,8 +32,9 @@
     m('PROP_INDEPENDENTE', 'Declaração de elaboração independente de proposta', 'proposta', 'Lei 14.133/2021 (proposta)',
       'que a proposta apresentada foi elaborada de maneira independente e que seu conteúdo não foi, no todo ou em parte, direta ou indiretamente, informado, discutido ou recebido de qualquer outro participante potencial ou de fato do presente certame, por qualquer meio ou pessoa.',
       [/elaboracao independente/, /elaborad[ao]\W+de\W+(maneira|forma)\W+independente/, /proposta independente/]),
-    m('ME_EPP_ENQUADRAMENTO', 'Declaração de enquadramento como ME/EPP', 'me_epp', 'LC 123/2006',
-      'que se enquadra na condição de {{porte}}, nos termos da Lei Complementar nº 123/2006, que não se inclui em nenhuma das hipóteses de exclusão previstas nessa Lei Complementar e que está apta a usufruir do tratamento diferenciado e favorecido nela estabelecido.',
+    // Lei 14.133/2021, art. 4º, § 2º: o órgão deve exigir a declaração de observância do limite de contratos no ano-calendário.
+    m('ME_EPP_ENQUADRAMENTO', 'Declaração de enquadramento como ME/EPP', 'me_epp', 'LC 123/2006; Lei 14.133/2021, art. 4º, § 2º',
+      'que se enquadra na condição de {{porte}}, nos termos da Lei Complementar nº 123/2006, que não se inclui em nenhuma das hipóteses de exclusão previstas nessa Lei Complementar e que está apta a usufruir do tratamento diferenciado e favorecido nela estabelecido; e que, no ano-calendário de realização desta licitação, não celebrou contratos com a Administração Pública cujos valores somados extrapolem a receita bruta máxima admitida para fins de enquadramento como empresa de pequeno porte, nos termos do art. 4º, § 2º, da Lei nº 14.133/2021.',
       [/microempresa|empresa de pequeno porte/, /\bme\s*\/\s*epp\b/, /(lei complementar|\blc)\W*(n\W*)?123/, /\benquadra/, /tratamento (diferenciado|favorecido)/]),
     // conferir artigo: hipótese de desenquadramento/exclusão dentro da LC 123/2006.
     m('ME_EPP_DESENQUADRAMENTO', 'Declaração de desenquadramento da condição de ME/EPP', 'me_epp', 'LC 123/2006',

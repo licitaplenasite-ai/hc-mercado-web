@@ -8,10 +8,20 @@ function validarArquivo(nome,base64){
  const bytes=Buffer.from(base64,'base64');if(bytes.length>LIMITES.upload)falhar('Arquivo maior que 4 MiB.',413);
  if(bytes.subarray(0,5).toString()!=='%PDF-')falhar('Envie um PDF válido.');return bytes;
 }
+// CNPJ alfanumérico (IN RFB 2.229/2024, em vigor desde julho/2026): 12 caracteres [A-Z0-9] + 2 DV numéricos.
+// DV pelo módulo 11 da Receita com o valor ASCII − 48 de cada caractere (dígito vale ele mesmo; A=17 … Z=42).
+const cnpjNormalizado=c=>String(c??'').toUpperCase().replace(/[^0-9A-Z]/g,'');
+function cnpjValido(c){
+ const t=cnpjNormalizado(c);if(!/^[0-9A-Z]{12}\d{2}$/.test(t)||/^(\d)\1{13}$/.test(t))return false;
+ const dv=base=>{const r=[...base].reduce((a,ch,i)=>a+(ch.charCodeAt(0)-48)*[6,5,4,3,2,9,8,7,6,5,4,3,2].slice(13-base.length)[i],0)%11;return r<2?0:11-r;};
+ const d1=dv(t.slice(0,12));return d1===Number(t[12])&&dv(t.slice(0,12)+d1)===Number(t[13]);
+}
+// "12ABC34501DE35" -> "12.ABC.345/01DE-35"; fora do formato volta como veio.
+const cnpjFormatado=c=>{const t=cnpjNormalizado(c);return /^[0-9A-Z]{12}\d{2}$/.test(t)?`${t.slice(0,2)}.${t.slice(2,5)}.${t.slice(5,8)}/${t.slice(8,12)}-${t.slice(12)}`:String(c??'');};
 function validarConfirmacao(body,empresa){
  if(body.revisado!==true)falhar('Confirme a revisão dos dados.');
  const normal=s=>String(s||'').normalize('NFKC').trim().replace(/\s+/g,' ');
- if(normal(body.razaoSocial)!==normal(empresa.razao_social)||String(body.cnpj||'').replace(/\D/g,'')!==String(empresa.cnpj||'').replace(/\D/g,''))falhar('Os dados divergem do cadastro da empresa. Corrija ou confira o cadastro.',409);
+ if(normal(body.razaoSocial)!==normal(empresa.razao_social)||cnpjNormalizado(body.cnpj)!==cnpjNormalizado(empresa.cnpj))falhar('Os dados divergem do cadastro da empresa. Corrija ou confira o cadastro.',409);
  const dados=body.dados;if(!dados||typeof dados!=='object'||Array.isArray(dados))falhar('Dados inválidos.');
  const limites={endereco:500,representante:180,cargo:120};for(const key of Object.keys(dados))if(!(key in limites))falhar('Campo não permitido.');
  const validados={};for(const [key,max] of Object.entries(limites)){if(typeof dados[key]!=='string'||!dados[key].trim()||dados[key].length>max)falhar(`Confira o campo ${key}.`);validados[key]=normal(dados[key]);}
@@ -129,4 +139,4 @@ async function lerAte(r,max){
  try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>max)falhar('A logo deve ter no máximo 512 KB.',422,'logo');chunks.push(Buffer.from(value));}}finally{await reader.cancel();}
  return Buffer.concat(chunks);
 }
-module.exports={lerAte,LIMITES,LOGO,UFS,ufDoEndereco,falhar,caminhoPermitido,validarArquivo,validarConfirmacao,cpfValido,mascararCpf,validarPerfilEmpresa,validarPremissas,validarPremissasRemover,tipoCaminhoLogo,dimensoesImagem,validarLogo};
+module.exports={cnpjNormalizado,cnpjValido,cnpjFormatado,lerAte,LIMITES,LOGO,UFS,ufDoEndereco,falhar,caminhoPermitido,validarArquivo,validarConfirmacao,cpfValido,mascararCpf,validarPerfilEmpresa,validarPremissas,validarPremissasRemover,tipoCaminhoLogo,dimensoesImagem,validarLogo};

@@ -2600,7 +2600,7 @@
       <h3 style="margin:0;"><svg class='icone-ph'><use href='#ph-folder-open'></use></svg> Arquivos do Edital</h3>
       <button type="button" id="modal-arquivos-fechar" title="Fechar" style="background:none;border:none;color:var(--texto-fraco);font-size:22px;cursor:pointer;line-height:1;">✕</button>
     </div>
-    <p class="dica-clique" style="margin:0 0 10px;">Essa licitação tem mais de um documento anexado no PNCP — clique pra baixar cada um.</p>
+    <p class="dica-clique" style="margin:0 0 10px;">Documentos anexados no PNCP: clique para baixar cada um.</p>
     <div id="modal-arquivos-lista" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
   </div>
 </div>
@@ -3936,7 +3936,7 @@
     if (!lembreteEmEdicao) return;
     const ms = window.BuscaAvancada.momentoDoAviso(lembreteEmEdicao.encerramento, Number(document.getElementById("lembrete-dias-antes").value), Number(document.getElementById("lembrete-hora").value));
     const fmt = (t) => new Date(t).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
-    const prazo = new Date(lembreteEmEdicao.encerramento).getTime();
+    const prazo = window.BuscaAvancada.prazoBrasilia(lembreteEmEdicao.encerramento).getTime();
     alvo.textContent = ms === null ? "" : Date.now() >= prazo ? "O prazo desta licitação já passou." : ms <= Date.now() ? `Esse momento (${fmt(ms)}) já passou: o aviso sai na próxima hora cheia.` : `Você recebe o e-mail em ${fmt(ms)}.`;
   }
   ["lembrete-dias-antes", "lembrete-hora"].forEach((id) => document.getElementById(id).addEventListener("change", atualizarQuandoLembrete));
@@ -3961,7 +3961,8 @@
         cliente_id: session.user.id,
         numero_controle_pncp: lembreteEmEdicao.numeroControlePNCP,
         objeto_resumo: (lembreteEmEdicao.objeto || "").slice(0, 200),
-        data_final_proposta: lembreteEmEdicao.encerramento,
+        // Com fuso (-03:00): sem ele o banco (timestamptz) lê como UTC e o aviso sai 3 h antes.
+        data_final_proposta: dataOperacional(lembreteEmEdicao.encerramento, true),
         dias_antes: diasAntes,
         hora_aviso: Number(document.getElementById("lembrete-hora").value),
         nota: nota || null,
@@ -3977,38 +3978,43 @@
     }
   });
 
-  // Busca todos os documentos anexados no PNCP pra essa licitação. Se tiver só um, baixa
-  // direto (like antes); se tiver mais de um (edital + termo de referência + relatório de
-  // participantes etc., como costuma acontecer), mostra uma listinha pra baixar cada um —
-  // em vez de adivinhar qual é "o certo" e ignorar os outros.
+  // Busca todos os documentos anexados no PNCP pra essa licitação e mostra a lista (edital + termo de referência +
+  // relatório etc.) com "Baixar" em nova aba. Auditoria 27/12: nunca troca a página (location.href no iframe fazia a
+  // casca virar a página de erro em 429/502) nem abre janela depois do await (bloqueador de pop-up) ou sem link
+  // (about:blank escuro); sem arquivos, o quadro oferece o link do PNCP para o usuário clicar.
   async function baixarEditalDireto(edital, botao) {
     const textoOriginal = botao.textContent;
+    const externo = linkPncp(edital.numeroControlePNCP) || linkSeguroEdital(edital.link);
     const partes = partesNumeroControleCliente(edital.numeroControlePNCP);
     if (!partes) {
-      window.open(edital.link, "_blank", "noopener");
+      if (externo) window.open(externo, "_blank", "noopener");
+      else avisarSincronizacaoOperacional("Este edital não tem link de arquivo nem página oficial para abrir.", true);
       return;
     }
     botao.disabled = true;
     botao.textContent = "Buscando arquivos...";
     try {
       const resp = await fetchComSessao(`/api/pncp-arquivos?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const dados = await resp.json();
       const lista = dados.arquivos || [];
-      if (lista.length === 0) {
-        window.open(edital.link, "_blank", "noopener");
-        return;
-      }
-      if (lista.length === 1) {
-        window.location.href = montarUrlBaixarDoc(partes, lista[0]);
-        return;
-      }
-      abrirModalArquivos(partes, lista);
+      if (lista.length === 0) abrirModalSemArquivos(externo, "O órgão não anexou arquivos a esta licitação no PNCP.");
+      else abrirModalArquivos(partes, lista);
     } catch (e) {
-      window.open(edital.link, "_blank", "noopener");
+      abrirModalSemArquivos(externo, "Não foi possível listar os arquivos agora (o PNCP pode estar lento).");
     } finally {
       botao.disabled = false;
       botao.textContent = textoOriginal;
     }
+  }
+
+  const linkSeguroEdital = (v) => { try { const u = new URL(String(v || "").trim()); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
+
+  function abrirModalSemArquivos(externo, motivo) {
+    const alvo = document.getElementById("modal-arquivos-lista");
+    alvo.innerHTML = `<p style="margin:0;color:var(--texto-fraco);font-size:13px;">${escapeHtml(motivo)}</p>` +
+      (externo ? `<a href="${escapeHtml(externo)}" target="_blank" rel="noopener noreferrer" style="padding:10px 12px;background:var(--fundo-fraco);border:1px solid var(--borda);border-radius:8px;color:var(--texto);text-decoration:none;font-size:13px;">Abrir a página oficial do edital (nova aba)</a>` : "");
+    document.getElementById("modal-arquivos-fundo").classList.add("aberto");
   }
 
   function avisoCoberturaLeitura(est) {
@@ -5209,8 +5215,11 @@
   }
   // Empresas da conta (o mesmo que os seletores mostram): o cartão do Encontrar/Boletim desenha a escolha com elas.
   let empresasAcompanhamento = [];
+  // Selo do topo acompanha a empresa ativa (27/12: trocava a empresa e o selo seguia no nome do cadastro).
+  globalThis.__nomeEmpresaAtiva = () => empresasAcompanhamento.find(e => e.id === empresaOperacionalId)?.razao_social || "";
   function atualizarSeletoresEmpresa(empresas) {
     empresasAcompanhamento = empresas;
+    globalThis.__pintarSeloEmpresa?.(); // globalThis: o teste roda este trecho fora do navegador
     for (const seletor of document.querySelectorAll(".seletor-empresa-acompanhamento")) {
       seletor.innerHTML = empresas.length
         ? empresas.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.razao_social)}</option>`).join("")
@@ -5425,6 +5434,7 @@
   async function selecionarEmpresaAcompanhamentoAgora(id, manterTela = false) {
     empresaAcompanhamentoPronta = false;
     empresaOperacionalId = id;
+    globalThis.__pintarSeloEmpresa?.();
     atualizarCentralDefesa();
     localStorage.setItem("licitaplena_empresa_operacional_id", id);
     // Contrato único da troca de empresa nesta tela: Boletim (filtro, edições, lidos), filtros salvos, Dashboard e Plena
@@ -6633,9 +6643,11 @@
           if (estados.length > 0) {
             query = query.in("uf", estados);
             if (recenciaBoletim) {
-              const cortePublicacaoIso = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-              const agoraIso = new Date().toISOString().slice(0, 10);
-              const corteFontesIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              // Dias de Brasília, não UTC: depois das 20h em Manaus o UTC já é amanhã e o que encerra hoje sumia.
+              const hojeBrasiliaMs = Date.now() - 3 * 36e5;
+              const cortePublicacaoIso = new Date(hojeBrasiliaMs - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+              const agoraIso = new Date(hojeBrasiliaMs).toISOString().slice(0, 10);
+              const corteFontesIso = new Date(hojeBrasiliaMs - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
               // Fonte fora do PNCP (numero_controle_pncp nulo) quase nunca traz prazo: fica a semana inteira, igual ao e-mail.
               query = query.or(`publicacao.gte.${cortePublicacaoIso},publicacao.is.null,encerramento.gte.${agoraIso},and(numero_controle_pncp.is.null,encerramento.is.null,publicacao.gte.${corteFontesIso})`);
             }
@@ -9527,17 +9539,7 @@
         // pra permitir busca retroativa: "o que foi publicado nos últimos 30/60 dias",
         // incluindo oportunidades que já encerraram nesse meio tempo — não só as que
         // ainda estão com proposta aberta agora.
-        const limiteDe = dataDe ? new Date(dataDe + "T00:00:00") : null;
-        const limiteAte = dataAte ? new Date(dataAte + "T23:59:59") : null;
-        resultados = resultados.filter((r) => {
-          const refBruta = window.BuscaExtra.dataDoPeriodo(r, extra.periodoPor);
-          if (!refBruta) return false; // sem publicação verificável, não pertence a um período de publicação
-          const d = new Date(refBruta);
-          if (isNaN(d)) return false;
-          if (limiteDe && d < limiteDe) return false;
-          if (limiteAte && d > limiteAte) return false;
-          return true;
-        });
+        resultados = resultados.filter((r) => window.BuscaExtra.noPeriodo(r, extra.periodoPor, dataDe, dataAte));
       }
 
       resultados = window.BuscaExtra.filtrarExtra(resultados, extra);
@@ -11140,6 +11142,14 @@ const LIMITE_VISUALIZACOES_POR_PLANO = { "Padrão": 20 };
 const NOMES_PLANO = { gratis: "Teste encerrado", teste: "Teste grátis", essencial: "Essencial", empresa: "Empresa", assessoria: "Assessoria", dono: "Dono (ilimitado)" };
 function nomePlano(codigo) { const t = String(codigo || "").trim(); return NOMES_PLANO[t.toLowerCase()] || t || "Padrão"; }
 
+// Selo da empresa no topo: a empresa ativa (Minhas empresas) quando já carregada; antes disso, a do cadastro.
+window.__pintarSeloEmpresa = function () {
+  const el = document.getElementById("header-badge-empresa");
+  if (!el) return;
+  const nome = window.__nomeEmpresaAtiva?.() || window.__empresaCadastro || "Empresa não informada";
+  el.innerHTML = `<svg class='icone-ph'><use href='#ph-buildings'></use></svg> ${escapeHtml(nome)}`;
+  el.title = nome;
+};
 window.__preencherIdentidadeUsuario = function () {
   try {
     const c = window.__clienteAtual || {};
@@ -11167,12 +11177,8 @@ window.__preencherIdentidadeUsuario = function () {
     // clientes.plano (mesmo campo já editável no admin.html e mostrado em "Planos e
     // preços" — antes essa query nem buscava esse campo, então "Planos e preços" sempre
     // mostrava "Padrão" mesmo quando o admin tinha definido outro plano; corrigido junto).
-    const elBadgeEmpresa = document.getElementById("header-badge-empresa");
-    if (elBadgeEmpresa) {
-      const nomeEmpresa = (c.empresa && String(c.empresa).trim()) || "Empresa não informada";
-      elBadgeEmpresa.innerHTML = `<svg class='icone-ph'><use href='#ph-buildings'></use></svg> ${escapeHtml(nomeEmpresa)}`;
-      elBadgeEmpresa.title = nomeEmpresa;
-    }
+    window.__empresaCadastro = (c.empresa && String(c.empresa).trim()) || "";
+    window.__pintarSeloEmpresa();
     const elBadgePlano = document.getElementById("header-badge-plano");
     if (elBadgePlano) {
       elBadgePlano.textContent = window.__nomePlanoConta || nomePlano(c.plano); // plano-trava.js preenche com o plano vigente

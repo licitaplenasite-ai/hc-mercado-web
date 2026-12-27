@@ -2,7 +2,7 @@
 // LGPD: o CPF do representante nunca é gravado no rascunho (o papel leitura lê operacao_kit_documentos):
 // o texto guarda o marcador {{cpf_representante}} e só a exportação (gestor/operador) troca pelo CPF lido na hora.
 const {createHash}=require('node:crypto');
-const {falhar,tipoCaminhoLogo,validarLogo,lerAte,LOGO}=require('./_empresa_identificacao');
+const {falhar,tipoCaminhoLogo,validarLogo,lerAte,LOGO,cnpjValido,cnpjFormatado}=require('./_empresa_identificacao');
 const {obterModelo}=require('../../declaracoes-modelos.js');
 const {validarRascunho,documentoPublico}=require('./_kit_documentos_persistencia');
 const {lerCpfRepresentante}=require('./_empresa_identificacao_contexto');
@@ -15,7 +15,7 @@ const ROTULOS={razao_social:'razão social',cnpj:'CNPJ',endereco:'endereço',rep
 const PORTES={mei:'microempreendedor individual (MEI)',me:'microempresa (ME)',epp:'empresa de pequeno porte (EPP)'};
 const sha=t=>createHash('sha256').update(t).digest('hex');
 const cpf=c=>/^\d{11}$/.test(c||'')?`${c.slice(0,3)}.${c.slice(3,6)}.${c.slice(6,9)}-${c.slice(9)}`:null;
-const cnpj=c=>{const d=String(c||'').replace(/\D/g,'');return d.length===14?`${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}`:null;};
+const cnpj=c=>cnpjValido(c)?cnpjFormatado(c):null;
 // Chaves removidas do valor: um valor com "{{x}}" não pode virar variável no preparar.
 // eslint-disable-next-line no-control-regex -- limpa controle de texto livre
 const limpar=v=>v===null||v===undefined?'':String(v).replace(/[\u0000-\u001f\u007f{}]+/g,' ').replace(/\s+/g,' ').trim();

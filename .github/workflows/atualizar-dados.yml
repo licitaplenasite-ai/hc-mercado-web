@@ -88,6 +88,27 @@ jobs:
           CADASTRO_ORGAOS_LOCAL_MINUTOS: "0"
         run: node scripts/atualizar_cadastro_orgaos.js
 
+      # data/empresas.json e data/fornecedores/ não vão para este repositório (só para o painel interno), então
+      # cada rodada começava sem eles e o enriquecimento recomeçava do zero ("58797 de 58797 precisam").
+      # Traz de volta a última versão publicada no painel interno antes das fases que a acumulam.
+      - name: Restaurar base privada (empresas/SICAF) do painel interno
+        continue-on-error: true
+        env:
+          PAINEL_INTERNO_TOKEN: ${{ secrets.PAINEL_INTERNO_TOKEN }}
+        run: |
+          set -e
+          if [ -z "$PAINEL_INTERNO_TOKEN" ]; then
+            echo "PAINEL_INTERNO_TOKEN não configurado; a base privada começa do zero nesta rodada."
+            exit 0
+          fi
+          rm -rf /tmp/painel-interno-anterior
+          git clone --depth 1 "https://harresoncoelho-lang:${PAINEL_INTERNO_TOKEN}@github.com/harresoncoelho-lang/hc-painel-interno.git" /tmp/painel-interno-anterior
+          mkdir -p data/fornecedores
+          if [ -f /tmp/painel-interno-anterior/data/empresas.json ]; then cp /tmp/painel-interno-anterior/data/empresas.json data/empresas.json; fi
+          if ls /tmp/painel-interno-anterior/data/fornecedores/*.json >/dev/null 2>&1; then cp /tmp/painel-interno-anterior/data/fornecedores/*.json data/fornecedores/; fi
+          rm -rf /tmp/painel-interno-anterior
+          echo "Base privada restaurada do painel interno."
+
       - name: Consolidar base de empresas (Fase 1)
         run: node scripts/coletar_empresas.js
 

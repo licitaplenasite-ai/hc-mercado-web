@@ -12,3 +12,7 @@
 .lp-pdf-nota { margin: 0; padding: 6px 14px; font: 12px/1.4 var(--font-sans, system-ui, sans-serif); color: var(--text-muted, #555); }
 .lp-ler-aqui { border: 1px solid var(--borda, #ccc); background: transparent; color: inherit; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 @media (max-width: 600px) { .lp-pdf-fundo { padding: 0; } .lp-pdf-caixa { height: 100%; border-radius: 0; } }
+/* Arquivo que não é PDF (ZIP chamado "Edital"): sem moldura cinza vazia, só o aviso para usar Baixar. */
+.lp-pdf-moldura[hidden] { display: none; }
+.lp-pdf-caixa:has(.lp-pdf-moldura[hidden]) { height: auto; }
+.lp-pdf-caixa:has(.lp-pdf-moldura[hidden]) .lp-pdf-nota { padding: 18px 14px; font-size: 14px; color: var(--text-default, #111); }

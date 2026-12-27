@@ -55,11 +55,19 @@ test('erro identifica linha e item', () => {
   assert.ok(validar(csv('2;;;;0,00;;;;')).erros[0].includes('Valor unitário'));
 });
 
-test('separador de milhar recusado com mensagem clara; vírgula, ponto e zeros extras aceitos', () => {
-  for (const n of ['1.234,56', '1.234.567', '1,234.56']) {
-    const v = validar(csv(`2;;;;${n};;;;`));
-    assert.match(v.erros[0], /não use separador de milhar/);
-  }
+test('milhar no padrão BR: "1.500" é mil e quinhentos (com aviso), "1.234,56" aceito; padrão invertido recusado', () => {
+  const v = validar(csv('2;;1.500;;1.500;;;;'));
+  assert.equal(v.ok, true);
+  assert.equal(v.linhas[0].mudancas.quantidade, '1500');
+  assert.equal(v.linhas[0].mudancas.valorUnitario, '1500');
+  assert.equal(v.linhas[0].avisos.length, 2);
+  assert.match(v.linhas[0].avisos[0], /lido como 1500 \(ponto como separador de milhar\)/);
+  const q = validar(csv('2;;12.000;;1.234,56;;;;'));
+  assert.equal(q.linhas[0].mudancas.quantidade, '12000');
+  assert.equal(q.linhas[0].mudancas.valorUnitario, '1234.56');
+  assert.equal(q.linhas[0].avisos.length, 1); // "1.234,56" tem vírgula: sem ambiguidade, sem aviso
+  assert.equal(validar(csv('2;;;;1.234.567;;;;')).linhas[0].mudancas.valorUnitario, '1234567');
+  assert.match(validar(csv('2;;;;1,234.56;;;;')).erros[0], /separador de milhar fora do padrão/);
   const ok = validar(csv('2;;;;31,3300;;;;', '1;;10;;2.6;;;;'));
   assert.equal(ok.ok, true);
   assert.equal(ok.linhas[0].estado, 'sem_mudanca');

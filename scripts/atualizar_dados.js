@@ -16,6 +16,7 @@
 //                                    cada tentativa, teto 60s) — ver esperaAposRateLimitMs()
 //   TAMANHO_PAGINA_CONTRATOS=500  -> registros por página do scan nacional /v1/contratos (máx. da API)
 //   INTERVALO_MS_CONTRATOS=1000   -> intervalo mínimo global entre chamadas do scan nacional
+//   JANELA_MAX_DIAS_CONTRATOS=4   -> tamanho máximo (dias) de cada bloco do scan nacional (ver coletarContratos)
 //   INTERVALO_MS_MERCADO=300      -> intervalo mínimo global entre chamadas da fase de atas (compra, itens e
 //                                    resultados, somando todos os workers); 429 pausa todos (Retry-After)
 //   LIMITE_HORAS_UF_PENDENTE=24   -> UF sem coleta concluída há mais que isso aparece como pendente no painel
@@ -42,6 +43,10 @@
 const DIAS_HISTORICO_INICIAL = parseInt(process.env.DIAS_HISTORICO_INICIAL || "30", 10);
 const RETENCAO_DIAS = parseInt(process.env.RETENCAO_DIAS || "730", 10);
 const FOLGA_DIAS = 2; // re-busca os últimos dias pra pegar publicações atrasadas no PNCP
+// Desde 30/11 a janela de 18 dias (213 páginas) nunca fechava: cada rodada lia 42-106 páginas e o PNCP mudava o
+// total de registros da janela entre rodadas (106344 -> 106332 -> 106331), o que invalida o cursor e recomeça
+// da página 1. Blocos de ~4 dias (~50 páginas) cabem numa rodada; sobrando tempo, segue para o bloco seguinte.
+const JANELA_MAX_DIAS_CONTRATOS = Math.max(1, parseInt(process.env.JANELA_MAX_DIAS_CONTRATOS || "4", 10) || 4);
 const LIMITE_MINUTOS_CONTRATOS = parseFloat(process.env.LIMITE_MINUTOS_CONTRATOS || "13");
 const LIMITE_MINUTOS_MERCADO = parseFloat(process.env.LIMITE_MINUTOS_MERCADO || "13");
 const CONCORRENCIA_PAGINAS = parseInt(process.env.CONCORRENCIA_PAGINAS || "5", 10);
@@ -490,16 +495,36 @@ async function coletarContratos(caminhoArquivo) {
   } else {
     inicio = new Date(hoje.getTime() - DIAS_HISTORICO_INICIAL * 24 * 60 * 60 * 1000);
   }
-  const dataInicial = existentes?.consultaPendente?.dataInicial || fmtData(inicio);
-  const dataFinal = existentes?.consultaPendente?.dataFinal || fmtData(hoje);
+  const DIA_MS = 24 * 60 * 60 * 1000;
+  const diaDe = (aaaammdd) => new Date(`${aaaammdd.slice(0, 4)}-${aaaammdd.slice(4, 6)}-${aaaammdd.slice(6, 8)}`);
+  const fimDoBloco = (ini) => fmtData(new Date(Math.min(hoje.getTime(), ini.getTime() + JANELA_MAX_DIAS_CONTRATOS * DIA_MS)));
+  // Pendência de janela maior que um bloco (formato antigo) recomeça em blocos: senão nunca fecha (ver JANELA_MAX_DIAS_CONTRATOS).
+  let pendente = existentes?.consultaPendente;
+  if (pendente && (diaDe(pendente.dataFinal) - diaDe(pendente.dataInicial)) > JANELA_MAX_DIAS_CONTRATOS * DIA_MS) {
+    console.log(`[contratos] Janela pendente ${pendente.dataInicial}-${pendente.dataFinal} maior que ${JANELA_MAX_DIAS_CONTRATOS} dias: recomeça em blocos.`);
+    inicio = diaDe(pendente.dataInicial);
+    pendente = null;
+  }
 
   const novos = [];
-  const montarUrl = (pagina) =>
-    `https://pncp.gov.br/api/consulta/v1/contratos?dataInicial=${dataInicial}&dataFinal=${dataFinal}&pagina=${pagina}&tamanhoPagina=${TAMANHO_PAGINA}`;
-
-  const resultado = await buscarPaginasEmLote(montarUrl, 1, 1, CONCORRENCIA_PAGINAS, (dados) => {
-    for (const item of dados.data || []) novos.push(contratoDoPncp(item));
-  }, existentes?.consultaPendente?.paginacao);
+  let dataInicial, dataFinal, resultado;
+  let ultimaJanelaConcluida = null, paginasVarridas = 0;
+  while (true) {
+    dataInicial = pendente?.dataInicial || fmtData(inicio);
+    dataFinal = pendente?.dataFinal || fimDoBloco(inicio);
+    const montarUrl = (pagina) =>
+      `https://pncp.gov.br/api/consulta/v1/contratos?dataInicial=${dataInicial}&dataFinal=${dataFinal}&pagina=${pagina}&tamanhoPagina=${TAMANHO_PAGINA}`;
+    resultado = await buscarPaginasEmLote(montarUrl, 1, 1, CONCORRENCIA_PAGINAS, (dados) => {
+      for (const item of dados.data || []) novos.push(contratoDoPncp(item));
+    }, pendente?.paginacao);
+    paginasVarridas += resultado.paginasVarridas;
+    pendente = null;
+    if (resultado.parcial) break;
+    ultimaJanelaConcluida = dataFinal;
+    // Bloco fechado e ainda atrás de hoje: o seguinte começa no fim deste (o dia final entra de novo, por segurança).
+    if (dataFinal >= fmtData(hoje) || tempoRestanteMs() < 60000) break;
+    inicio = diaDe(dataFinal);
+  }
 
   // Junta com o que já tinha, deduplicando, e descarta o que passou da retenção.
   const mapa = new Map();
@@ -553,7 +578,7 @@ async function coletarContratos(caminhoArquivo) {
   }, null);
 
   console.log(
-    `[contratos] Concluído: ${novos.length} novos nesta execução (${resultado.paginasVarridas} páginas de ${resultado.totalPaginas}, parcial=${resultado.parcial}). ` +
+    `[contratos] Concluído: ${novos.length} novos nesta execução (${paginasVarridas} páginas; último bloco ${dataInicial}-${dataFinal}: ${resultado.totalPaginas} páginas, parcial=${resultado.parcial}). ` +
     `Total acumulado após dedupuplicar/podar: ${registros.length} registros (${primeiraExecucao ? "1ª execução" : "incremental"}), ` +
     `cobrindo desde ${dataInicialReal || "?"}.`
   );
@@ -562,10 +587,10 @@ async function coletarContratos(caminhoArquivo) {
     atualizadoEm: new Date().toISOString(),
     dataInicial: dataInicialReal || dataInicial,
     // Repetir a janela incompleta evita perder páginas antigas no incremental.
-    dataFinal: resultado.parcial ? ((existentes && existentes.dataFinal) || dataInicial) : dataFinal,
+    dataFinal: ultimaJanelaConcluida || (existentes && existentes.dataFinal) || dataInicial,
     retencaoDias: RETENCAO_DIAS,
     totalRegistros: registros.length,
-    paginasVarridas: resultado.paginasVarridas,
+    paginasVarridas,
     totalPaginasDisponiveis: resultado.totalPaginas,
     consultaPendente: resultado.parcial ? { dataInicial, dataFinal, paginacao: resultado.progresso } : null,
     parcial: resultado.parcial || ufsComFalha.length > 0,

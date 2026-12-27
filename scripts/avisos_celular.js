@@ -34,8 +34,10 @@ const curto = (t, n) => (String(t || "").length > n ? `${String(t).slice(0, n - 
 const linkProcesso = (empresa, processo) => `${SITE_URL}/sistema?empresa=${encodeURIComponent(empresa || "")}&processo=${encodeURIComponent(processo || "")}`;
 
 // Mesma conta de lembretes_licitacoes.py (momento_do_aviso): dia do prazo em Brasília - dias_antes, na hora_aviso.
+// Prazo sem fuso = horário de Brasília (como o PNCP manda); o banco devolve timestamptz sempre com fuso.
+const prazoDoLembrete = (l) => { const t = String(l.data_final_proposta || "").trim(); return Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(t) ? t : `${t.replace(" ", "T")}-03:00`); };
 function momentoDoLembrete(l) {
-  const prazo = Date.parse(l.data_final_proposta);
+  const prazo = prazoDoLembrete(l);
   if (Number.isNaN(prazo)) return null;
   const dia = new Date(prazo - BRASILIA_MS);
   return Date.UTC(dia.getUTCFullYear(), dia.getUTCMonth(), dia.getUTCDate() - (l.dias_antes || 0), l.hora_aviso ?? 8) + BRASILIA_MS;
@@ -64,7 +66,7 @@ function avisosDeMudancas(mudancas, membros) {
 function avisosDeLembretes(lembretes, agora) {
   return lembretes.flatMap((l) => {
     const momento = momentoDoLembrete(l);
-    const prazo = Date.parse(l.data_final_proposta);
+    const prazo = prazoDoLembrete(l);
     if (momento === null || agora < momento || agora >= prazo || agora - momento > PRAZO_HORAS * HORA) return [];
     const quando = new Date(prazo - BRASILIA_MS).toISOString().slice(0, 16).replace("T", " às ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1");
     return [{ usuario: l.cliente_id, chave: `lem:${l.id}:${momento}`, tipo: "prazo", titulo: "Prazo de proposta se aproxima", tag: `lem:${l.id}`,

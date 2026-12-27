@@ -367,9 +367,12 @@ for (const c of cenarios) {
     await page.fill(`${form} textarea[name="descricao"]`, 'Item fictício de teste');
     await page.fill(`${form} input[name="marca"]`, 'MARCA FICTÍCIA');
     await page.fill(`${form} input[name="modelo"]`, 'MODELO-X');
-    await page.fill(`${form} input[name="quantidade"]`, '2.500');
     await page.fill(`${form} input[name="valorUnitario"]`, '1.10');
-    assert.match(await page.textContent('#itens-processo [data-item-total]'), /R\$ 2,75/, 'total exato 2.500 × 1.10 = R$ 2,75');
+    // Auditoria 27/12: "2.500" é milhar (2500), igual na prévia e na gravação; decimal é "2.5" (até 2 casas após o ponto) ou "2,5".
+    await page.fill(`${form} input[name="quantidade"]`, '2.500');
+    assert.match(await page.textContent('#itens-processo [data-item-total]'), /R\$ 2\.750,00/, 'total exato 2.500 × 1.10 = R$ 2.750,00');
+    await page.fill(`${form} input[name="quantidade"]`, '2.5');
+    assert.match(await page.textContent('#itens-processo [data-item-total]'), /R\$ 2,75/, 'total exato 2.5 × 1.10 = R$ 2,75');
     await registrar('2preenchido');
     // Negativo: recusado no navegador, sem envio ao mock.
     const antes = chamadasItens.filter(x => x.acao === 'salvarItem').length;

@@ -163,3 +163,13 @@ test("limitar: palavra inteira com plural (auditoria 27/12)", () => {
   assert.equal(B.temTodos("Aquisição de pneu aro 15", "pneus"), true);
   assert.equal(B.temTodos("Material hospitalar", "ar"), false);
 });
+
+test("noPeriodo: data só com dia não some no 1º dia do filtro (compara o dia, sem fuso)", () => {
+  const r = { publicacao: "2026-12-20", encerramento: "2026-12-30T09:00:00" };
+  assert.equal(B.noPeriodo(r, "", "2026-12-20", "2026-12-20"), true);
+  assert.equal(B.noPeriodo(r, "", "2026-12-21", ""), false);
+  assert.equal(B.noPeriodo(r, "", "", "2026-12-19"), false);
+  assert.equal(B.noPeriodo(r, "abertura", "2026-12-30", "2026-12-30"), true);
+  assert.equal(B.noPeriodo({ publicacao: "2026-12-20T23:30:00" }, "", "2026-12-20", "2026-12-20"), true);
+  assert.equal(B.noPeriodo({ publicacao: null }, "", "2026-12-01", ""), false);
+});

@@ -1170,7 +1170,7 @@ POLITICA_USO = [
     "O conteúdo é de uso exclusivo do cliente identificado acima e da sua equipe. Não é permitido repassar, reproduzir ou vender "
     "este boletim a terceiros.",
     "Usamos seu nome, e-mail, empresa e filtros só para montar e enviar este boletim, conforme a Lei Geral de Proteção de Dados "
-    "(Lei nº 13.709/2018) e a nossa Política de Privacidade. Para parar de receber, use \"Parar ou gerenciar avisos\" abaixo ou "
+    "(Lei nº 13.709/2018) e a nossa Política de Privacidade. Para parar de receber, responda este e-mail pedindo o cancelamento ou "
     "escreva para o e-mail de apoio.",
 ]
 RODAPE_EMPRESA = "LicitaPlena, uma solução HC Licitações, desenvolvida e operada pela HCM LTDA, CNPJ nº 28.786.260/0001-53, Manaus/AM."
@@ -1372,11 +1372,10 @@ def montar_email_html(nome_empresa, filtro, edicao, quantidade, link, resumo=Non
     rodape = (
         '<tr><td align="center" style="' + f + 'font-size:12px;line-height:19px;color:' + COR_ROTULO + ';padding:20px 16px 0 16px;">'
         'Você recebe este aviso porque cadastrou o filtro <b>' + esc(filtro) + '</b> no LicitaPlena.<br>'
-        '<a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="' + estilo_link + '">Ajustar meus filtros</a>'
-        ' &nbsp;|&nbsp; '
-        '<a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="' + estilo_link + '">Parar ou gerenciar avisos</a><br>'
-        'Dúvidas? Escreva para <a href="mailto:' + EMAIL_SUPORTE + '" style="' + estilo_link + '">' + EMAIL_SUPORTE + '</a>.<br>'
-        'Este é um aviso automático: não responda este e-mail.<br><br>'
+        # Auditoria 27/12: o painel não tem como parar o boletim; o pedido vai por resposta (Reply-To é o dono).
+        '<a href="' + esc(URL_AJUSTAR_FILTROS, quote=True) + '" style="' + estilo_link + '">Ajustar meus filtros</a><br>'
+        'Para parar de receber, responda este e-mail pedindo o cancelamento.<br>'
+        'Dúvidas? Escreva para <a href="mailto:' + EMAIL_SUPORTE + '" style="' + estilo_link + '">' + EMAIL_SUPORTE + '</a>.<br><br>'
         + esc(RODAPE_EMPRESA) + '</td></tr>'
     )
     return (
@@ -1426,8 +1425,9 @@ def montar_email_texto(nome_empresa, filtro, edicao, quantidade, link, resumo=No
         politica = ("\nVENCENDO NOS PRÓXIMOS " + str(DIAS_VENCENDO) + " DIAS: " + " · ".join(vencendo) + "\nVer no painel: "
                     + URL_AJUSTAR_FILTROS + "\n" + politica)
     rodape = politica + ("\n--\nVocê recebe este aviso porque cadastrou o filtro " + filtro + " no LicitaPlena.\n"
-              "Ajustar meus filtros ou parar os avisos: " + URL_AJUSTAR_FILTROS + "\n"
-              "Dúvidas: " + EMAIL_SUPORTE + "\nAviso automático: não responda este e-mail.\n" + RODAPE_EMPRESA + "\n")
+              "Ajustar meus filtros: " + URL_AJUSTAR_FILTROS + "\n"
+              "Para parar de receber, responda este e-mail pedindo o cancelamento.\n"
+              "Dúvidas: " + EMAIL_SUPORTE + "\n" + RODAPE_EMPRESA + "\n")
     if not quantidade:
         return (topo + "\n" + _titulo_sem_novo(alteracoes) + " no filtro " + filtro + " da empresa " + nome_empresa + ".\n"
                 "Abrir o painel: " + URL_AJUSTAR_FILTROS + "\n" + rodape)
