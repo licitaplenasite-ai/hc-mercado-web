@@ -240,3 +240,14 @@ test("zip com planilha, .doc, .rar, imagem e mais de 12 PDFs: tudo que não vira
     assert.equal(r.coberturaLeitura.parcial, true);
   } finally { global.fetch = originalFetch; }
 });
+
+test("título codificado (Termo+de+Refer%c3%aancia) é decodificado e o TR ganha prioridade de leitura", () => {
+  const lista = [
+    { sequencialDocumento: 1, titulo: "Anexo II - Modelo de proposta" },
+    { sequencialDocumento: 2, titulo: "Termo+de+Refer%c3%aancia" },
+    { sequencialDocumento: 3, titulo: "Planilha 100%" },
+  ];
+  const escolhidos = __test.selecionarDocumentosParaLeitura(lista, 3);
+  assert.equal(escolhidos[0].titulo, "Termo de Referência");
+  assert.equal(escolhidos.find((d) => d.sequencialDocumento === 3).titulo, "Planilha 100%");
+});

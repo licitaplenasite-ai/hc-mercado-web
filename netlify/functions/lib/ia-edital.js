@@ -147,9 +147,16 @@ function prioridadeDocumento(doc) {
   if (PALAVRAS_DOCUMENTO_PRINCIPAL.test(titulo)) return 4;
   return PALAVRAS_DOCUMENTO_PRINCIPAL.test(`${doc.tipoDocumentoNome || ""} ${doc.tipoDocumentoDescricao || ""}`) ? 5 : 6;
 }
+// Alguns órgãos sobem o título codificado ("Termo+de+Refer%c3%aancia"): o TR perdia a prioridade de leitura e o
+// nome aparecia assim no checklist (auditoria 27/12/2026). Título com "%" que não decodifica fica como veio.
+function tituloLegivel(titulo) {
+  if (!/%[0-9a-f]{2}/i.test(titulo)) return titulo;
+  try { return decodeURIComponent(titulo.replace(/\+/g, " ")); } catch (_) { return titulo; }
+}
 function selecionarDocumentosParaLeitura(lista, limite = MAX_DOCUMENTOS_PARA_LEITURA) {
   const vistos = new Set();
-  return lista.map((doc, indice) => ({ doc, indice }))
+  return lista.map((doc) => (doc && typeof doc.titulo === "string" && tituloLegivel(doc.titulo) !== doc.titulo ? { ...doc, titulo: tituloLegivel(doc.titulo) } : doc))
+    .map((doc, indice) => ({ doc, indice }))
     .sort((a, b) => prioridadeDocumento(a.doc) - prioridadeDocumento(b.doc) || a.indice - b.indice)
     .map(({ doc }) => doc)
     .filter((doc) => {
@@ -196,8 +203,9 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
     // documento. Em 10–12/10/2026 o serviço de arquivos do PNCP passou o fim de semana em 503
     // e o robô descartou 40 editais como "sem documento"; quem chama deve tentar de novo depois.
     if (!respLista.ok) return { texto: null, escaneado: false, indisponivel: respLista.status >= 500 || respLista.status === 429 };
-    const lista = await respLista.json();
-    if (!Array.isArray(lista) || lista.length === 0) return { texto: null, escaneado: false };
+    const listaBruta = await respLista.json();
+    if (!Array.isArray(listaBruta) || listaBruta.length === 0) return { texto: null, escaneado: false };
+    const lista = listaBruta.map((doc) => (doc && typeof doc.titulo === "string" && tituloLegivel(doc.titulo) !== doc.titulo ? { ...doc, titulo: tituloLegivel(doc.titulo) } : doc));
 
     // O documento principal nem sempre se chama "Edital" (pode ser "Aviso de Contratação
     // Direta", "Aviso de Dispensa", "Carta Convite", "Instrumento de Credenciamento" etc.
