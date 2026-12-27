@@ -194,7 +194,7 @@
       else if (!mais) {
         $('on-titulo').textContent = 'Carregando órgãos…'; $('on-lista').setAttribute('aria-busy', 'true');
         // Lista ainda vazia (1ª busca): a logo animada no lugar; com lista na tela, ela só esmaece (orgaos-navegacao.css).
-        if (!$('on-lista').children.length) $('on-lista').innerHTML = '<div class="carregando-logo"><span class="carregando-logo-marca" aria-hidden="true"></span>Buscando os órgãos…</div>';
+        if (!$('on-lista').children.length) $('on-lista').innerHTML = '<div class="carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca" aria-hidden="true"></span>Buscando os órgãos…</div>';
       }
       const r = await sb.rpc('listar_orgaos', parametrosRpc(f, mais ? estado.itens.length : 0));
       if (meu !== estado.seq) return; // filtro mudou enquanto esperava

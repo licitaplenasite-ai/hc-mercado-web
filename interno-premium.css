@@ -334,10 +334,11 @@
    Marcação: <div class="carregando-logo" role="status" aria-live="polite"><span class="carregando-logo-marca"
    aria-hidden="true"></span>Carregando convênios…</div>. As duas peças da logo (logo-peca-*.svg, recortadas do
    logo-icone.svg) se abrem, giram 90° e voltam a se encaixar, com um brilho ciano no encaixe. Só transform/opacity.
-   Fica invisível nos primeiros 300 ms: carga rápida não pisca. */
+   Fica invisível nos primeiros 300 ms: carga rápida não pisca. Largura toda: dentro de um contêiner flex em linha
+   (o #quadro de Quadros) ele encolhia ao tamanho do texto e ia para o canto esquerdo. */
 .carregando-logo {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px;
-  box-sizing: border-box; max-width: 100%; min-height: 168px; padding: 36px 16px 28px; text-align: center;
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 168px; padding: 36px 16px 28px; text-align: center;
   color: var(--text-secondary, #58657a); font-size: 14px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere;
   opacity: 0; animation: cl-surgir 0.25s ease-out 0.3s forwards;
 }
