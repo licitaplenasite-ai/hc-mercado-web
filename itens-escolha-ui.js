@@ -77,10 +77,51 @@
     return { situacao: 'atencao', texto: 'Porte não informado. Informe no Perfil da empresa para saber se pode entrar nos itens exclusivos ME/EPP.' };
   }
 
+  // Fila da escolha: a tela marca na hora (otimista) e aqui os cliques se juntam por uma espera curta e viram
+  // um salvarEscolha por valor (marcar / tirar), um pedido por vez. Clique novo no mesmo item vence o anterior.
+  // aoGravar(ids, valor): o banco confirmou. aoFalhar(ids, valor, erro): não gravou; ids que já têm clique mais novo ficam de fora.
+  function criarFila({ chamar, espera = 250, aoGravar = () => {}, aoFalhar = () => {}, agendar = (f, ms) => setTimeout(f, ms), cancelar = (t) => clearTimeout(t) }) {
+    const pendente = new Map(), emVoo = new Map();
+    let timer = null, salvando = null;
+    async function gravarLote(lote) {
+      for (const valor of [true, false]) {
+        const ids = [...lote].filter(([, v]) => v === valor).map(([id]) => id);
+        if (!ids.length) continue;
+        const { r, j } = await chamar({ acao: 'salvarEscolha', itemIds: ids, participar: valor });
+        for (const id of ids) emVoo.delete(id);
+        if (r && r.ok && Number.isInteger(j?.gravados)) aoGravar(ids, valor);
+        else aoFalhar(ids.filter((id) => !pendente.has(id)), valor, j?.erro || null);
+      }
+    }
+    async function descarregar() {
+      if (timer !== null) { cancelar(timer); timer = null; }
+      if (salvando) return salvando;
+      salvando = (async () => {
+        while (pendente.size) {
+          const lote = new Map(pendente); pendente.clear();
+          for (const [id, v] of lote) emVoo.set(id, v);
+          await gravarLote(lote);
+        }
+      })().finally(() => { salvando = null; });
+      return salvando;
+    }
+    return {
+      enfileirar(ids, valor) {
+        for (const id of ids) pendente.set(id, valor);
+        if (timer !== null) cancelar(timer);
+        timer = agendar(() => { timer = null; void descarregar(); }, espera);
+      },
+      descarregar,
+      pendentes: () => pendente.size + emVoo.size,
+      // Valor ainda não confirmado pelo banco (undefined = nada pendente para o item).
+      desejado: (id) => (pendente.has(id) ? pendente.get(id) : emVoo.get(id)),
+    };
+  }
+
   // chamar(corpo) -> { r, j } (nunca lança). total(quantidade, valor) -> centavos BigInt ou null; reais(centavos) -> texto.
   // aoMudar(item): oferta salva (a casca atualiza o cartão). aoSalvar(): avisa o kit que a proposta mudou.
   function montar({ alvo, doc, chamar, total, reais, aoMudar = () => {}, aoSalvar = () => {}, confirmar = (t) => global.confirm(t) }) {
-    let itens = [], porte = null, vivo = true, ocupado = false, filtro = 'todos', busca = '', pagina = 1, tamanho = 10;
+    let itens = [], porte = null, vivo = true, filtro = 'todos', busca = '', pagina = 1, tamanho = 10;
     const PG = global.LicitaPaginacao;
     const h = (tag, attrs = {}, ...filhos) => {
       const e = doc.createElement(tag);
@@ -129,8 +170,8 @@
       el('[data-escolha-total]').textContent = marcados.length ? `Total da proposta: ${reais(soma)}${semPreco ? ` (${semPreco} ${semPreco === 1 ? 'item marcado ainda sem preço' : 'itens marcados ainda sem preço'})` : ''}.` : 'Nenhum item marcado: a proposta fica vazia.';
       const v = visiveis(), marcar = v.filter((i) => !i.participar).length, tirar = v.filter((i) => i.participar).length;
       const bm = el('[data-escolha-marcar]'), bd = el('[data-escolha-desmarcar]');
-      bm.textContent = `Marcar todos do filtro (${marcar})`; bm.disabled = ocupado || !marcar;
-      bd.textContent = `Desmarcar todos do filtro (${tirar})`; bd.disabled = ocupado || !tirar;
+      bm.textContent = `Marcar todos do filtro (${marcar})`; bm.disabled = !marcar;
+      bd.textContent = `Desmarcar todos do filtro (${tirar})`; bd.disabled = !tirar;
     }
     function quantidadeTexto(i) {
       const q = String(i.quantidade ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
@@ -142,7 +183,7 @@
       const t = total(i.quantidade, i.valorUnitario);
       const desc = String(i.descricao || '');
       return h('tr', { 'data-escolha-item': i.id, 'data-participa': i.participar ? 'sim' : 'nao' },
-        h('td', {}, h('input', { type: 'checkbox', id: id('participar'), 'data-escolha-participar': i.id, checked: i.participar, 'aria-label': `Vou participar do item ${i.identificador}`, disabled: ocupado })),
+        h('td', {}, h('input', { type: 'checkbox', id: id('participar'), 'data-escolha-participar': i.id, checked: i.participar, 'aria-label': `Vou participar do item ${i.identificador}` })),
         h('td', {}, h('strong', { texto: i.identificador })),
         h('td', { title: desc.length > 160 ? desc : null, texto: desc.length > 160 ? `${desc.slice(0, 157)}…` : desc }),
         h('td', {}, h('span', { classe: 'selo-beneficio', 'data-beneficio': c, texto: ROTULO[c] }),
@@ -164,63 +205,65 @@
       selo.textContent = p.texto; selo.dataset.situacao = p.situacao;
       resumo();
     }
-    function travar(v) {
-      ocupado = v;
-      for (const b of alvo.querySelectorAll('button, [data-escolha-participar]')) b.disabled = v;
-      if (!v) resumo();
+    // Só a linha do item muda (sem refazer a tabela): o foco fica na caixa e 300 cliques seguem leves.
+    function atualizarLinha(i) {
+      const tr = alvo.querySelector(`[data-escolha-item="${i.id}"]`);
+      if (tr) { tr.dataset.participa = i.participar ? 'sim' : 'nao'; const c = tr.querySelector('[data-escolha-participar]'); if (c) c.checked = i.participar; }
     }
+    // Valor que o banco tem de cada item: volta para ele se o salvamento falhar.
+    const confirmado = new Map();
+    const fila = criarFila({ chamar,
+      aoGravar: (ids, valor) => { for (const id of ids) confirmado.set(id, valor); if (vivo) { try { aoSalvar(); } catch { /* sem efeito na escolha */ } } },
+      aoFalhar: (ids, valor, erro) => {
+        for (const id of ids) { const i = itens.find((x) => x.id === id); if (i && confirmado.has(id)) { i.participar = confirmado.get(id); atualizarLinha(i); } }
+        if (!vivo) return;
+        resumo();
+        estado(erro || `Não foi possível salvar a escolha agora (${ids.length} ${ids.length === 1 ? 'item voltou' : 'itens voltaram'} como estava${ids.length === 1 ? '' : 'm'}). Tente de novo.`, 'erro');
+        if (ids.length > 100) void recarregar(); // lotes de 100 no servidor: parte pode ter sido gravada, mostra o que está no banco
+      } });
+    // Marca na tela agora e salva em segundo plano.
+    function escolher(lista, participar) {
+      if (!lista.length) return;
+      for (const i of lista) { i.participar = participar; atualizarLinha(i); }
+      fila.enfileirar(lista.map((i) => i.id), participar);
+      resumo();
+    }
+    // Fechar a aba com escolha ainda não gravada: o navegador pergunta antes.
+    const segurar = (ev) => { if (fila.pendentes()) { ev.preventDefault(); ev.returnValue = ''; } };
+    global.addEventListener?.('beforeunload', segurar);
 
     async function recarregar() {
       const { r, j } = await chamar({ acao: 'lerEscolha' });
       if (!vivo) return;
       // Banco sem operacao_itens_participar.sql (503) ou processo sem itens: o quadro some, o resto da tela segue igual.
-      if (!r || !r.ok || !Array.isArray(j?.itens)) { itens = []; alvo.hidden = true; return; }
-      itens = j.itens; porte = ['mei', 'me', 'epp', 'demais'].includes(j.porte) ? j.porte : null;
+      // Falha ao recarregar com a lista já na tela: fica o que está (com as marcas ainda não gravadas).
+      if (!r || !r.ok || !Array.isArray(j?.itens)) { if (!itens.length) alvo.hidden = true; return; }
+      itens = j.itens;
+      confirmado.clear();
+      for (const i of itens) { confirmado.set(i.id, i.participar); const d = fila.desejado(i.id); if (d !== undefined) i.participar = d; }
+      porte = ['mei', 'me', 'epp', 'demais'].includes(j.porte) ? j.porte : null;
       alvo.hidden = itens.length === 0;
       render(); // render -> resumo avisa o cabeçalho, inclusive "0 itens" (falta importar)
-    }
-    // Marca/desmarca no servidor; só muda a tela com a confirmação. Retorna true se gravou.
-    async function gravarEscolha(lista, participar) {
-      if (!lista.length) return true;
-      const { r, j } = await chamar({ acao: 'salvarEscolha', itemIds: lista.map((i) => i.id), participar });
-      if (!vivo) return false;
-      if (r && r.ok && Number.isInteger(j?.gravados)) {
-        for (const i of lista) i.participar = participar;
-        try { aoSalvar(); } catch { /* sem efeito na escolha */ }
-        return true;
-      }
-      estado(j?.erro || 'Não foi possível salvar a escolha agora. Tente de novo.', 'erro');
-      await recarregar(); // parte pode ter sido gravada: mostra o que está no banco
-      return false;
     }
     // Confirmação só quando a empresa (não ME/EPP) marca exclusivos/cota. Cancelar não grava nada.
     const podeMarcar = (lista) => { const b = bloqueadosParaPorte(lista, porte); return !b.length || confirmar(textoConfirmacao(b.length, porte)); };
 
-    async function alternar(caixa) {
+    function alternar(caixa) {
       const i = itens.find((x) => x.id === caixa.dataset.escolhaParticipar);
-      if (!i || ocupado) { caixa.checked = Boolean(i?.participar); return; }
+      if (!i) { caixa.checked = false; return; }
       const participar = caixa.checked;
       if (participar && !podeMarcar([i])) { caixa.checked = false; estado(`Item ${i.identificador} continua fora da proposta.`, ''); return; }
-      travar(true); estado('Salvando a escolha…', 'carregando');
-      const ok = await gravarEscolha([i], participar);
-      if (!vivo) return;
-      travar(false); render();
-      if (ok) estado(participar ? `Item ${i.identificador} entra na proposta.` : `Item ${i.identificador} saiu da proposta (continua guardado).`, 'ok');
-      alvo.querySelector(`[data-escolha-participar="${i.id}"]`)?.focus?.();
+      escolher([i], participar);
+      estado(participar ? `Item ${i.identificador} entra na proposta.` : `Item ${i.identificador} saiu da proposta (continua guardado).`, 'ok');
     }
-    async function marcarFiltro(participar) {
-      if (ocupado) return;
+    function marcarFiltro(participar) {
       const lista = visiveis().filter((i) => i.participar !== participar);
       if (!lista.length || (participar && !podeMarcar(lista))) return;
-      travar(true); estado('Salvando a escolha…', 'carregando');
-      const ok = await gravarEscolha(lista, participar);
-      if (!vivo) return;
-      travar(false); render();
-      if (ok) estado(`${lista.length} ${lista.length === 1 ? 'item' : 'itens'} ${participar ? 'marcado(s) para a proposta' : 'tirado(s) da proposta'}.`, 'ok');
+      escolher(lista, participar); render();
+      estado(`${lista.length} ${lista.length === 1 ? 'item' : 'itens'} ${participar ? 'marcado(s) para a proposta' : 'tirado(s) da proposta'}.`, 'ok');
     }
-    async function ficarSo(ev) {
+    function ficarSo(ev) {
       ev.preventDefault();
-      if (ocupado) return;
       const campo = el('[data-escolha-atalho]').elements.faixas, f = lerFaixas(campo.value);
       if (!f.ok) { campo.setAttribute('aria-invalid', 'true'); estado(f.erros.length ? `Não entendi: ${f.erros.slice(0, 5).join(', ')}. Use números e faixas separados por vírgula. Ex.: 3, 7, 10-15` : 'Digite os números dos itens. Ex.: 3, 7, 10-15', 'erro'); campo.focus?.(); return; }
       campo.removeAttribute('aria-invalid');
@@ -230,11 +273,9 @@
       if (!quero.length) { estado(`Nenhum destes números existe no edital (${faltam.slice(0, 10).join(', ')}).`, 'erro'); return; }
       const marcar = quero.filter((i) => !i.participar), tirar = itens.filter((i) => i.participar && !f.numeros.has(chaveNumero(i.identificador)));
       if (!podeMarcar(marcar)) { estado('Nada mudou.', ''); return; }
-      travar(true); estado('Salvando a escolha…', 'carregando');
-      const ok = (await gravarEscolha(marcar, true)) && (await gravarEscolha(tirar, false));
-      if (!vivo) return;
-      travar(false); filtro = 'selecionados'; pagina = 1; el('[data-escolha-filtro]').value = filtro; render();
-      if (ok) estado(`Pronto: ${quero.length} ${quero.length === 1 ? 'item ficou' : 'itens ficaram'} na proposta; os outros ${itens.length - quero.length} ficaram fora.${faltam.length ? ` Não existem no edital: ${faltam.slice(0, 10).join(', ')}${faltam.length > 10 ? '…' : ''}.` : ''}`, 'ok');
+      escolher(marcar, true); escolher(tirar, false);
+      filtro = 'selecionados'; pagina = 1; el('[data-escolha-filtro]').value = filtro; render();
+      estado(`Pronto: ${quero.length} ${quero.length === 1 ? 'item ficou' : 'itens ficaram'} na proposta; os outros ${itens.length - quero.length} ficaram fora.${faltam.length ? ` Não existem no edital: ${faltam.slice(0, 10).join(', ')}${faltam.length > 10 ? '…' : ''}.` : ''}`, 'ok');
     }
     async function salvarOferta(campo) {
       const i = itens.find((x) => x.id === campo.dataset.item);
@@ -271,12 +312,12 @@
 
     el('[data-escolha-busca]').addEventListener('input', (ev) => { busca = ev.target.value; pagina = 1; render(); });
     el('[data-escolha-filtro]').addEventListener('change', (ev) => { filtro = ev.target.value; pagina = 1; render(); });
-    el('[data-escolha-marcar]').addEventListener('click', () => { void marcarFiltro(true); });
-    el('[data-escolha-desmarcar]').addEventListener('click', () => { void marcarFiltro(false); });
-    el('[data-escolha-atalho]').addEventListener('submit', (ev) => { void ficarSo(ev); });
+    el('[data-escolha-marcar]').addEventListener('click', () => marcarFiltro(true));
+    el('[data-escolha-desmarcar]').addEventListener('click', () => marcarFiltro(false));
+    el('[data-escolha-atalho]').addEventListener('submit', ficarSo);
     alvo.addEventListener('change', (ev) => {
       const d = ev.target?.dataset || {};
-      if (d.escolhaParticipar) void alternar(ev.target);
+      if (d.escolhaParticipar) alternar(ev.target);
       else if (d.escolhaCampo) void salvarOferta(ev.target);
     });
     return {
@@ -291,14 +332,15 @@
         const i = itens.find((x) => x.id === id);
         if (!i || i.participar) return '';
         if (bloqueadosParaPorte([i], porte).length) return ` Item ${i.identificador} é ${ROTULO[classe(i.tipoBeneficio)]}: ficou fora da proposta. Marque na lista se puder participar.`;
-        if (await gravarEscolha([i], true)) { render(); return ` Item ${i.identificador} marcado para a proposta.`; }
-        return '';
+        escolher([i], true); render();
+        return ` Item ${i.identificador} marcado para a proposta.`;
       },
-      fechar() { vivo = false; },
+      // Marcas ainda na espera vão para o banco na hora (o pedido segue mesmo com o quadro fechado).
+      fechar() { vivo = false; global.removeEventListener?.('beforeunload', segurar); void fila.descarregar(); },
     };
   }
 
-  const api = { montar, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
+  const api = { montar, criarFila, normalizarDecimal, campoReais, lerFaixas, filtrarItens, restrito, ehMeEpp, classe, bloqueadosParaPorte, textoConfirmacao, textoPorte, chaveNumero };
   global.LicitaItensEscolha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
