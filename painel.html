@@ -10369,6 +10369,10 @@
     executarBuscaConvenios();
   });
   document.getElementById("cv-buscar").addEventListener("click", executarBuscaConvenios);
+  // Marcar/desmarcar estado ou trocar município filtra na hora (a lista já está na memória). Antes só o botão Buscar
+  // aplicava: a pessoa marcava outros estados, a lista seguia só com o AM do cadastro e o menu aberto ainda cobria o
+  // botão no iPad/celular, parecendo filtro "travado no Amazonas" (dono, 27/12).
+  ["cv-uf", "cv-municipio"].forEach((id) => document.getElementById(id).addEventListener("change", () => { if (cvBuscaSeq) executarBuscaConvenios(); }));
 
   // ---- Raio-X financeiro de fornecedor (via Netlify Function, token fica no servidor) ----
   function renderizarRaioXFornecedor(dados, status) {
