@@ -111,11 +111,12 @@ test("fonte alterada desde o resumo exige atualização sem consumir cota", asyn
   assert.equal(r.chamadas.some((c) => /api.groq.com|incrementar_uso/.test(c.url)), false);
 });
 
-test("sem fonte canônica não chama IA nem consome cota para responder só com metadados", async () => {
+test("sem fonte canônica responde na hora pelo PDF (ou dados coletados), nunca com o texto enviado pelo navegador", async () => {
   const r = await perguntar({ textoEdital: "Fonte enviada pelo cliente" });
-  assert.equal(r.resposta.statusCode, 409);
-  assert.match(r.corpo.erro, /documentos|fonte/i);
-  assert.equal(r.chamadas.some((c) => /api.groq.com|incrementar_uso|fila_dossies/.test(c.url)), false);
+  assert.equal(r.resposta.statusCode, 200);
+  assert.equal(r.corpo.leituraNaHora, true);
+  assert.doesNotMatch(r.corpo.resposta, /Fonte enviada pelo cliente/);
+  assert.equal(r.chamadas.some((c) => /api.groq.com/.test(c.url)), false);
 });
 
 test("identificador inválido e pergunta vazia são recusados antes de consultar IA ou cota", async () => {

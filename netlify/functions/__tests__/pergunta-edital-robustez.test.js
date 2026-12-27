@@ -13,7 +13,7 @@ const FONTE = "--- Edital.pdf (#1) ---\n[Página 1]\nO prazo para envio de propo
   "[Página 8]\n9. Será exigida garantia contratual de 5% (cinco por cento) do valor do contrato, na forma do art. 96 da Lei 14.133/2021.\n" +
   "[Página 9]\n10. Atestado de capacidade técnica compatível com o objeto, emitido por pessoa jurídica de direito público ou pri- vado.";
 
-async function perguntar({ dossie = { versao: 17, fonteLida: true, textoEdital: FONTE }, numero = NUMERO, pergunta = "Qual o prazo de entrega?", gemini, groq }) {
+async function perguntar({ dossie = { versao: 17, fonteLida: true, textoEdital: FONTE }, numero = NUMERO, link, pergunta = "Qual o prazo de entrega?", gemini, groq }) {
   const originalFetch = global.fetch;
   const anteriores = { ...process.env };
   Object.assign(process.env, { SUPABASE_SERVICE_ROLE_KEY: "servico-teste", GROQ_API_KEY: "groq-teste" });
@@ -35,7 +35,7 @@ async function perguntar({ dossie = { versao: 17, fonteLida: true, textoEdital: 
   };
   try {
     const r = await handler({ httpMethod: "POST", headers: { authorization: "Bearer usuario-teste" },
-      body: JSON.stringify({ modo: "pergunta", edital: { numeroControlePNCP: numero }, pergunta }) });
+      body: JSON.stringify({ modo: "pergunta", edital: { numeroControlePNCP: numero, link }, pergunta }) });
     return { status: r.statusCode, corpo: JSON.parse(r.body), chamadas };
   } finally {
     global.fetch = originalFetch;
@@ -153,14 +153,20 @@ test("dossiê de versão anterior ainda responde: o texto oficial não depende d
   assert.equal(r.status, 200);
 });
 
-test("edital sem leitura pronta orienta a pedir o resumo; fonte extra explica que só lê PNCP", async () => {
+test("edital sem leitura pronta responde na hora (nunca o 'volte depois'); fonte extra também", async () => {
+  // Sem chave do Gemini e sem PNCP alcançável: cai nos dados coletados, com o link, em vez do 409 antigo.
   const semDossie = await perguntar({ dossie: null, groq: invalida });
-  assert.equal(semDossie.status, 409);
-  assert.match(semDossie.corpo.erro, /Resumir edital[\s\S]*Baixar Edital/);
-  const extra = await perguntar({ numero: "fonte:licitacoes-e:123", groq: invalida });
-  assert.equal(extra.status, 400);
-  assert.match(extra.corpo.erro, /PNCP[\s\S]*portal de origem/);
-  assert.equal(extra.chamadas.some((u) => /groq|generativelanguage|incrementar_uso/.test(u)), false);
+  assert.equal(semDossie.status, 200);
+  assert.doesNotMatch(semDossie.corpo.resposta, /Ainda não li|entra na fila/);
+  assert.match(semDossie.corpo.resposta, /pncp\.gov\.br\/app\/editais\/04285896000153\/2026\/61/);
+  assert.equal(semDossie.corpo.leituraNaHora, true);
+  assert.ok(semDossie.chamadas.some((u) => u.includes("incrementar_uso")), "conta na cota diária");
+  const semLink = await perguntar({ numero: "fonte:licitacoes-e:123", groq: invalida });
+  assert.equal(semLink.status, 400, "fora do PNCP sem link de portal permitido não é lido");
+  const extra = await perguntar({ numero: "fonte:senac-am:008/2026", link: "https://am.senac.br/licitacao/x/", groq: invalida });
+  assert.equal(extra.status, 200);
+  assert.match(extra.corpo.resposta, /não estava disponível|não está disponível/);
+  assert.equal(extra.chamadas.some((u) => /groq/.test(u)), false);
 });
 
 // .docx mínimo (o mammoth lê): evita depender de um PDF sintético que varia entre versões do pdf.js.
