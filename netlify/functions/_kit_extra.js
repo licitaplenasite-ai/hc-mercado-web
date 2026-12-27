@@ -4,7 +4,7 @@
 const {condicoesDoEdital,detectarModeloProposta,fonteModelo,limpo}=require('./_kit_modelo_edital');
 // Nome do lote num formato só: "Lote 01" = "01" = "1"; "grupo a" = "GRUPO A" (salvarLote, leitura e proposta usam esta).
 // Sem isso, "01" e "1" viram dois lotes na proposta, com total partido. null = vazio.
-const normalizarLote=v=>{if(typeof v!=='string')return null;const t=v.replace(/\s+/g,' ').trim().replace(/^lote\s*/i,'');return !t?null:/^\d+$/.test(t)?t.replace(/^0+(?=\d)/,''):t.toUpperCase();};
+const normalizarLote=v=>{if(typeof v!=='string')return null;const t=v.replace(/\s+/g,' ').trim().replace(/^lote(?:\s+|(?=\d)|$)/i,'');return !t?null:/^\d+$/.test(t)?t.replace(/^0+(?=\d)/,''):t.toUpperCase();};
 const opcional=async promessa=>{try{return await promessa;}catch{return null;}};
 const SRP=/registro\s+de\s+pre[cç]os|\bSRP\b/i;
 // "Garantia" do resumo às vezes é a contratual (caução/seguro): essa não é a do produto.

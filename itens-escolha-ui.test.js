@@ -177,6 +177,7 @@ test('nome do lote num formato só: "Lote 01" = "01" = "1"; letra maiúscula; es
   assert.equal(E.normalizarLote('Lote 01'), '1');
   assert.equal(E.normalizarLote(' 007 '), '7');
   assert.equal(E.normalizarLote('grupo a'), 'GRUPO A');
+  assert.equal(E.normalizarLote('LOTEAMENTO NORTE'), 'LOTEAMENTO NORTE'); // só tira a palavra "Lote" inteira
   assert.equal(E.normalizarLote('   '), null);
   assert.equal(E.normalizarLote('Lote '), null);
 });

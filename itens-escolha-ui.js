@@ -74,7 +74,7 @@
   }
   // Mesmo formato do servidor (normalizarLote em _itens_processo.js): "Lote 01" = "01" = "1"; letras em maiúscula.
   function normalizarLote(v) {
-    const t = String(v ?? '').replace(/\s+/g, ' ').trim().replace(/^lote\s*/i, '');
+    const t = String(v ?? '').replace(/\s+/g, ' ').trim().replace(/^lote(?:\s+|(?=\d)|$)/i, '');
     return !t ? null : /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, '') : t.toUpperCase();
   }
   const COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
