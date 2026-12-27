@@ -90,7 +90,7 @@
         const { r, j } = await chamar({ acao: 'salvarEscolha', itemIds: ids, participar: valor });
         for (const id of ids) emVoo.delete(id);
         if (r && r.ok && Number.isInteger(j?.gravados)) aoGravar(ids, valor);
-        else aoFalhar(ids.filter((id) => !pendente.has(id)), valor, j?.erro || null);
+        else aoFalhar(ids.filter((id) => !pendente.has(id)), valor, j?.erro || null, ids.length);
       }
     }
     async function descarregar() {
@@ -214,12 +214,12 @@
     const confirmado = new Map();
     const fila = criarFila({ chamar,
       aoGravar: (ids, valor) => { for (const id of ids) confirmado.set(id, valor); if (vivo) { try { aoSalvar(); } catch { /* sem efeito na escolha */ } } },
-      aoFalhar: (ids, valor, erro) => {
+      aoFalhar: (ids, valor, erro, total = ids.length) => {
         for (const id of ids) { const i = itens.find((x) => x.id === id); if (i && confirmado.has(id)) { i.participar = confirmado.get(id); atualizarLinha(i); } }
         if (!vivo) return;
         resumo();
         estado(erro || `Não foi possível salvar a escolha agora (${ids.length} ${ids.length === 1 ? 'item voltou' : 'itens voltaram'} como estava${ids.length === 1 ? '' : 'm'}). Tente de novo.`, 'erro');
-        if (ids.length > 100) void recarregar(); // lotes de 100 no servidor: parte pode ter sido gravada, mostra o que está no banco
+        if (total > 100) void recarregar(); // tamanho do pedido original; lotes de 100 no servidor: parte pode ter sido gravada, mostra o que está no banco
       } });
     // Marca na tela agora e salva em segundo plano.
     function escolher(lista, participar) {
@@ -233,6 +233,8 @@
     global.addEventListener?.('beforeunload', segurar);
 
     async function recarregar() {
+      // Espera a gravação em andamento: leitura que sai antes e volta depois do aoGravar mostraria o valor antigo.
+      await fila.descarregar();
       const { r, j } = await chamar({ acao: 'lerEscolha' });
       if (!vivo) return;
       // Banco sem operacao_itens_participar.sql (503) ou processo sem itens: o quadro some, o resto da tela segue igual.
@@ -336,7 +338,7 @@
         return ` Item ${i.identificador} marcado para a proposta.`;
       },
       // Marcas ainda na espera vão para o banco na hora (o pedido segue mesmo com o quadro fechado).
-      fechar() { vivo = false; global.removeEventListener?.('beforeunload', segurar); void fila.descarregar(); },
+      fechar() { vivo = false; void fila.descarregar().finally(() => global.removeEventListener?.('beforeunload', segurar)); }, // aviso de fechar a aba vale até gravar
     };
   }
 
