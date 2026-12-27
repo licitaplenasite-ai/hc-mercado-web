@@ -26,6 +26,13 @@ def test_prazo_na_madrugada_utc_conta_o_dia_de_brasilia():
     assert momento_do_aviso(lembrete).astimezone(timezone.utc) == utc(2026, 11, 19, 11)
 
 
+def test_prazo_sem_fuso_e_horario_de_brasilia():
+    # Prazo do PNCP sem fuso (00:30 de 21/11 em Brasília) não pode cair no dia 20 nem 3 h antes.
+    lembrete = {"data_final_proposta": "2026-11-21T00:30:00", "dias_antes": 0, "hora_aviso": 8,
+                "numero_controle_pncp": "x", "objeto_resumo": "x"}
+    assert momento_do_aviso(lembrete).astimezone(timezone.utc) == utc(2026, 11, 21, 11)
+    assert "21/11/2026 00:30" in montar_corpo_email("A", lembrete)[0]
+
 def test_situacao_aguardar_enviar_expirado():
     assert situacao(LEMBRETE, utc(2026, 11, 18, 9, 59)) == "aguardar"
     assert situacao(LEMBRETE, utc(2026, 11, 18, 10, 0)) == "enviar"

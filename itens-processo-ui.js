@@ -122,8 +122,10 @@
     return valor.trim();
   }
   // Retorna {ok, erros, dados}. Campos opcionais vazios viram null.
+  // Quantidade digitada com ponto de milhar sem vírgula ("1.500", "12.000") é milhar, como no valor (padrão BR).
+  const milharQuantidade = (t) => (/^\s*\d{1,3}(?:\.\d{3})+\s*$/.test(String(t ?? '')) ? String(t).trim().replace(/\./g, '') : t);
   function validarItemCampos(campos) {
-    const c = { ...campos, quantidade: normalizar(campos.quantidade, 3), valorUnitario: normalizar(campos.valorUnitario, 2) };
+    const c = { ...campos, quantidade: normalizar(milharQuantidade(campos.quantidade), 3), valorUnitario: normalizar(campos.valorUnitario, 2) };
     const erros = {};
     const identificador = texto(c.identificador, 180);
     if (!identificador) erros.identificador = 'Informe o identificador do item (até 180 caracteres, sem caracteres de controle).';
@@ -306,7 +308,7 @@
     if (!lida.ok) return { erros: lida.erros, linhas: [], resumo: null, alteracoes: 0, podeAplicar: false };
     const v = pl.validarLinhas(lida.linhas, itensAtuais);
     const porId = new Map((itensAtuais || []).map((i) => [i.identificador, i]));
-    const linhas = v.linhas.map((l) => ({ linha: l.linha, item: l.item, estado: l.estado, mensagens: l.mensagens, origemPncp: porId.get(l.item)?.origemPncp === true }));
+    const linhas = v.linhas.map((l) => ({ linha: l.linha, item: l.item, estado: l.estado, mensagens: l.mensagens, avisos: l.avisos || [], origemPncp: porId.get(l.item)?.origemPncp === true }));
     const alteracoes = v.resumo.novo + v.resumo.alterado;
     const erros = v.linhas.length ? [] : ['A planilha não tem linhas de itens.'];
     return { erros, linhas, resumo: v.resumo, alteracoes, podeAplicar: v.resumo.erro === 0 && alteracoes > 0 && !erros.length };
@@ -449,7 +451,7 @@
 
     function estado(t, tipo) { el('[data-item-estado]').textContent = t || ''; el('[data-item-estado]').dataset.itemEstado = tipo || ''; }
     function atualizarTotal() {
-      const c = campos(), t = totalCentavos(normalizar(c.quantidade, 3), normalizar(c.valorUnitario, 2));
+      const c = campos(), t = totalCentavos(normalizar(milharQuantidade(c.quantidade), 3), normalizar(c.valorUnitario, 2));
       el('[data-item-total]').textContent = t === null ? 'Total do item: informe quantidade e valor válidos.' : `Total do item: ${reais(t)}`;
     }
     function bloquear(v) { ocupado = v; for (const s of ['[data-item-salvar]', '[data-item-atualizar]', '[data-item-mais]', '[data-item-importar-enviar]', '[data-item-importar-todos]', '[data-planilha-baixar]', '[data-portal-baixar]', '[data-planilha-importar]']) el(s).disabled = v; }
@@ -887,7 +889,7 @@
         h('td', { texto: String(l.linha) }),
         h('td', {}, h('span', { texto: l.item || '—' }), l.origemPncp ? seloEdital() : null),
         h('td', {}, h('span', { classe: 'selo-linha', 'data-estado-linha': l.estado, texto: ESTADO_LINHA[l.estado] || l.estado })),
-        h('td', { texto: l.mensagens.join(' ') || (l.estado === 'sem_mudanca' ? 'Nada muda.' : 'Pronto para gravar.') }))));
+        h('td', { texto: [...l.mensagens, ...(l.avisos || [])].join(' ') || (l.estado === 'sem_mudanca' ? 'Nada muda.' : 'Pronto para gravar.') }))));
       const b = el('[data-previa-aplicar]');
       b.disabled = !podeAplicar;
       b.textContent = alteracoes === 1 ? 'Aplicar 1 alteração' : `Aplicar ${alteracoes} alterações`;

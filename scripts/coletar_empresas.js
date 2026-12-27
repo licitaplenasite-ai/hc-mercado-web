@@ -117,12 +117,20 @@ async function consolidarEmpresas(dirDados) {
   // 2) Contratos nacionais (todos os setores) — fonte principal de volume.
   const contratos = await lerJsonExistente(path.join(dirDados, "contratos_recentes.json"));
   let vistosContratos = 0;
+  // Contagem e valor vêm da janela atual de contratos: quem aparece nela é recontado do zero (somar por cima da
+  // base restaurada dobraria a cada rodada); quem saiu da janela mantém os números da última vez que apareceu.
+  const recontados = new Set();
   if (contratos && Array.isArray(contratos.registros)) {
     for (const c of contratos.registros) {
       const cnpj = normalizarCnpj(c.cnpjFornecedor);
       if (!cnpj) continue;
       if (!mapa.has(cnpj)) mapa.set(cnpj, novoRegistro(cnpj));
       const reg = mapa.get(cnpj);
+      if (!recontados.has(cnpj)) {
+        recontados.add(cnpj);
+        reg.quantidadeContratos = 0;
+        reg.valorTotalContratado = 0;
+      }
       if (c.nomeFornecedor) reg.nome = c.nomeFornecedor;
       if (c.uf) reg.ufs.add(c.uf);
       if (c.municipio) reg.municipios.add(c.municipio);
@@ -186,7 +194,11 @@ async function main() {
   console.log("Gravado data/empresas.json");
 }
 
-main().catch((e) => {
-  console.error("Erro fatal no robô de consolidação de empresas:", e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("Erro fatal no robô de consolidação de empresas:", e);
+    process.exit(1);
+  });
+}
+
+module.exports = { consolidarEmpresas };

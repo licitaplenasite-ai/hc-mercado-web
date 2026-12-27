@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const PUBLICOS = ["capag-municipios.json", "convenios.json", "sistema_s_am.json", "mercado_meta.json", "contratos_meta.json", "municipios-centroides.json"];
+const PUBLICOS = ["capag-municipios.json", "mercado_meta.json", "contratos_meta.json", "municipios-centroides.json"];
 
 function comFixture(verificar) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "licitaplena-publico-dados-"));
@@ -21,6 +21,9 @@ function comFixture(verificar) {
     escrever("index.html", "Página fictícia");
     escrever("_headers", "/*\n  X-Content-Type-Options: nosniff\n");
     for (const nome of PUBLICOS) escrever(`data/${nome}`, JSON.stringify({ publico: nome }));
+    // Velhos e lidos do Supabase pelo painel: ficam no repositório, fora da publicação.
+    escrever("data/convenios.json", "{}");
+    escrever("data/sistema_s_am.json", "{}");
     escrever("data/editais_vistos.json", '{"destinatario@example.invalid":["edital-ficticio"]}');
     escrever("data/futuro-privado.json", '{"segredoFicticio":true}');
     escrever("data/privado/anexo.json", '{"privadoFicticio":true}');
@@ -35,7 +38,7 @@ function comFixture(verificar) {
   }
 }
 
-test("build publica somente os cinco dados aprovados e preserva o histórico de origem", () => comFixture(({ raiz, destino, builder }) => {
+test("build publica somente os dados aprovados e preserva o histórico de origem", () => comFixture(({ raiz, destino, builder }) => {
   const historico = fs.readFileSync(path.join(raiz, "data/editais_vistos.json"));
   const copiados = builder.montarPublico();
   assert.deepEqual(fs.readdirSync(path.join(destino, "data")).sort(), [...PUBLICOS].sort());

@@ -86,6 +86,14 @@ test("momento do aviso: hora de Brasília e antecedência em dias", () => {
   assert.equal(B.momentoDoAviso("lixo", 1, 8), null);
 });
 
+test("prazoBrasilia: prazo do PNCP sem fuso é Brasília, em qualquer fuso do navegador", () => {
+  assert.equal(B.prazoBrasilia("2026-11-21T00:30:00").toISOString(), "2026-11-21T03:30:00.000Z");
+  assert.equal(B.prazoBrasilia("2026-11-21 00:30").toISOString(), "2026-11-21T03:30:00.000Z");
+  assert.equal(B.prazoBrasilia("2026-11-21T03:30:00+00:00").toISOString(), "2026-11-21T03:30:00.000Z");
+  // 00:30 de 21/11 em Brasília: aviso no dia 21, não no 20.
+  assert.equal(new Date(B.momentoDoAviso("2026-11-21T00:30:00", 0, 8)).toISOString(), "2026-11-21T11:00:00.000Z");
+});
+
 test("limparFiltro guarda os campos da busca v2 e só aceita true nas chaves", () => {
   const f = B.limparFiltro({ palavrasRaw: "café", limitar: "torrado", modalidade: "pregao", portal: "BLL", periodoPor: "abertura", mePp: true, excluirSrp: "sim", jornal: true });
   assert.deepEqual(f, { palavrasRaw: "café", modalidade: "pregao", portal: "BLL", limitar: "torrado", periodoPor: "abertura", mePp: true, jornal: true });

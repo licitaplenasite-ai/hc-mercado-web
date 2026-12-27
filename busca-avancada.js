@@ -158,8 +158,13 @@
 
   // --- Lembretes: o momento do aviso, em horário de Brasília (UTC-3 fixo, como o resto do projeto) ---
   // prazo = timestamp ISO do fim das propostas. Retorna ms UTC do aviso.
+  // Prazo do PNCP sem fuso ("2026-12-30T09:00:00") é horário de Brasília; lido como está, o navegador usaria o fuso dele.
+  function prazoBrasilia(valor) {
+    const texto = String(valor || "").trim();
+    return /^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(texto) ? new Date(texto.replace(" ", "T") + "-03:00") : new Date(texto);
+  }
   function momentoDoAviso(prazoIso, diasAntes, horaAviso) {
-    const prazo = new Date(prazoIso);
+    const prazo = prazoBrasilia(prazoIso);
     if (Number.isNaN(prazo.getTime())) return null;
     const br = new Date(prazo.getTime() - 3 * 36e5); // relógio de Brasília lido como UTC
     const dia = Date.UTC(br.getUTCFullYear(), br.getUTCMonth(), br.getUTCDate() - (Number(diasAntes) || 0), Number(horaAviso) || 0);
@@ -180,7 +185,7 @@
     return !textoExcluido(objeto, f && f.excluir) && termosDoCampo(f && f.limitar).every((p) => t.includes(norm(p)));
   }
 
-  const api = { REGIOES, LIMITES, norm, distanciaKm, criarIndice, coordenada, origemDoTexto, sugerirCidades, ufsNoRaio, dentroDoRaio, textoExcluido, limparFiltro, nomeValido, resumoFiltro, ufsParaRestaurar, resumoUfs, limparDescricao, sanitizarSugestao, extrairJson, momentoDoAviso, extrasDoBoletim, passaNoBoletim };
+  const api = { REGIOES, LIMITES, norm, distanciaKm, criarIndice, coordenada, origemDoTexto, sugerirCidades, ufsNoRaio, dentroDoRaio, textoExcluido, limparFiltro, nomeValido, resumoFiltro, ufsParaRestaurar, resumoUfs, limparDescricao, sanitizarSugestao, extrairJson, prazoBrasilia, momentoDoAviso, extrasDoBoletim, passaNoBoletim };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.BuscaAvancada = api;
 })(globalThis);

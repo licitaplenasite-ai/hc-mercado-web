@@ -62,6 +62,13 @@
   }
   // Data usada no filtro de período: publicação (padrão) ou abertura (fim do prazo de propostas).
   const dataDoPeriodo = (r, periodoPor) => (periodoPor === "abertura" ? r.encerramento : r.publicacao) || null;
+  // Compara só o dia (AAAA-MM-DD) com dataDe/dataAte: "2026-12-20" (fonte fora do PNCP) lido com new Date vira UTC,
+  // 21h do dia 19 em Brasília, e sumia do 1º dia do filtro. Data e hora do PNCP sem fuso já são do dia de Brasília.
+  function noPeriodo(r, periodoPor, dataDe, dataAte) {
+    const dia = String(dataDoPeriodo(r, periodoPor) || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false; // sem data verificável, não pertence ao período
+    return (!dataDe || dia >= dataDe) && (!dataAte || dia <= dataAte);
+  }
 
   // --- Sugestão de palavras enquanto digita (último termo depois da vírgula) ---
   const VOCABULARIO = ["material de limpeza", "material de expediente", "material escolar", "material hospitalar", "material de construção", "material elétrico", "material esportivo",
@@ -221,7 +228,7 @@
     }).sort((a, b) => b.abertas - a.abertas || a.orgao.localeCompare(b.orgao, "pt-BR"));
   }
 
-  const api = { MODALIDADES, MODOS_DISPUTA, modoDisputaDe, temFiltroDeItem, partesControle, itensConferem, PORTAIS, norm, temTodos, exclusivaMeEpp, ehSrp, modalidadeDe, filtrarExtra, dataDoPeriodo, VOCABULARIO, sugerirPalavras, aplicarSugestao,
+  const api = { MODALIDADES, MODOS_DISPUTA, modoDisputaDe, temFiltroDeItem, partesControle, itensConferem, PORTAIS, norm, temTodos, exclusivaMeEpp, ehSrp, modalidadeDe, filtrarExtra, dataDoPeriodo, noPeriodo, VOCABULARIO, sugerirPalavras, aplicarSugestao,
     lerNumero, idCompraGov, linkComprasGov, mesmoNumero, consultasNumero, lerBuscaLivre, editalDaBusca, centavos, sinaisPorUasg, temSinal, agruparOrgaos };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.BuscaExtra = api;

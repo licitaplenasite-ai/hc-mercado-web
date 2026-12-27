@@ -28,7 +28,9 @@ function arquivosDaRaiz() {
 
 function arquivosDeDados() {
   // O histórico por destinatário e futuros arquivos internos não pertencem ao site público.
-  return ["capag-municipios.json", "convenios.json", "sistema_s_am.json", "mercado_meta.json", "contratos_meta.json", "municipios-centroides.json"];
+  // convenios.json e sistema_s_am.json saíram (27/12): o painel lê esses dados do dados_robo no Supabase e os arquivos
+  // estavam parados desde 10/08; ficam no repositório só para scripts/termos_mercado_ngramas.js.
+  return ["capag-municipios.json", "mercado_meta.json", "contratos_meta.json", "municipios-centroides.json"];
 }
 
 function montarPublico() {
