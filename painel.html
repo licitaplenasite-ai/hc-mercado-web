@@ -9376,6 +9376,7 @@
       // Sem raio preenchido não há await: o "Buscando..." continua aparecendo no mesmo instante do clique.
       if (document.getElementById("op-raio-km").value || document.getElementById("op-raio-cidade").value.trim()) raio = await lerRaio();
     } catch (erro) {
+      if (outraEmpresa()) return; // erro da busca velha não aparece na tela da empresa nova
       alvo.innerHTML = `<div class="aviso">${escapeHtml(erro.message)}</div>`;
       return;
     }
