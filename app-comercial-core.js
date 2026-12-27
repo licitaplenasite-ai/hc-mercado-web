@@ -93,6 +93,8 @@
       const s = storage || global.localStorage;
       if (s && contexto && typeof contexto.empresaId === 'string' && contexto.empresaId) s.setItem(CHAVE_EMPRESA, contexto.empresaId);
     } catch { /* preferência é opcional */ }
+    // O selo do topo (menu-lateral.js) segue a empresa ativa; "storage" não chega a quem gravou.
+    if (typeof global.CustomEvent === 'function') global.dispatchEvent?.(new global.CustomEvent('lp:empresa-gravada'));
   }
 
   // 'claro' | 'escuro'. Sem nada salvo, claro. A chave antiga é lida uma vez, gravada na nova e apagada.

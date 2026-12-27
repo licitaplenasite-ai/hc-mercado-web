@@ -103,6 +103,21 @@ header.topo-1linha { min-height: 57px; box-sizing: border-box; padding-top: 8px;
 header.topo-1linha .acoes { margin: 0; }
 @media (min-width: 1024px) { header.topo-1linha { height: 57px; padding-top: 0; padding-bottom: 0; flex-wrap: nowrap; } }
 .topo-conta-menu[hidden] { display: none !important; }
+/* /sistema (Hoje e processo) numa linha do computador ao tablet (27/12, ao vivo em ~1070 px: empresa + processo numa
+   linha e selo/plano/tema/Sair na outra). Os rótulos "Empresa ativa"/"Processo" ficam só para leitor de tela (texto do
+   label com fonte 0) e os selects encolhem com reticências; tema e Sair nunca encolhem. */
+@media (min-width: 769px) {
+  header.app-topo.topo-1linha { flex-wrap: nowrap; }
+  header.app-topo .app-marca-linha { flex: none; }
+  header.app-topo .app-controles { flex: 1 1 auto; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+  header.app-topo .app-empresa { flex: 0 1 auto; flex-wrap: nowrap; gap: 0; min-width: 0; font-size: 0; }
+  header.app-topo .app-empresa select { width: 100%; min-width: 96px; max-width: 240px; height: 40px; min-height: 40px; padding-top: 0; padding-bottom: 0; text-overflow: ellipsis; }
+  header.app-topo #processo-bloco select { max-width: 280px; }
+  header.app-topo .app-controles > :is(button, .header-icone-btn, .header-sair) { flex-shrink: 0; }
+  /* Os selects encolhem antes dos selos (a lista aberta mostra o nome inteiro; o selo cortado não). */
+  header.app-topo .topo-conta { flex-shrink: 0; }
+  header.app-topo .topo-conta .header-badge { flex-shrink: 0; max-width: 160px; }
+}
 @media (max-width: 768px) {
   header.topo-1linha { display: flex !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important;
     gap: 8px !important; height: 56px; min-height: 56px; box-sizing: border-box; padding-top: 0 !important; padding-bottom: 0 !important; }

@@ -6,6 +6,7 @@
   'use strict';
   const nav = document.getElementById('menu-principal');
   if (!nav) return;
+  const CHAVE_EMPRESA = 'licitaplena_empresa_operacional_id'; // empresa ativa (mesma chave do painel e do Hoje)
 
   // A nav gruda logo abaixo do topo, que também é sticky: mede a altura real do topo (muda entre larguras).
   const topo = document.querySelector('header');
@@ -168,12 +169,44 @@
     const s = sessaoGuardada();
     const email = (s && s.user && s.user.email) || '';
     const nomeEmail = email ? email.split('@')[0].split(/[._-]/)[0] : '';
+    let empresaCadastro = '';
     const escrever = (nome, empresa) => {
       const n = document.getElementById('topo-usuario');
       if (n) n.textContent = nome || (nomeEmail ? nomeEmail.charAt(0).toUpperCase() + nomeEmail.slice(1).toLowerCase() : '');
-      const e = document.getElementById('topo-empresa');
-      if (e) { e.textContent = empresa || ''; e.title = empresa || ''; }
+      empresaCadastro = empresa || '';
+      pintarEmpresa();
     };
+    // Selo = empresa ativa (27/12, dono trocou HCM -> RYMO no processo e o selo seguiu "HCM LTDA"); sem ela, a do cadastro.
+    const nomesEmpresa = new Map();
+    const idAtivo = () => { try { return localStorage.getItem(CHAVE_EMPRESA) || ''; } catch { return ''; } };
+    function pintarEmpresa() {
+      const e = document.getElementById('topo-empresa');
+      const nome = nomesEmpresa.get(idAtivo()) || empresaCadastro;
+      if (e) { e.textContent = nome; e.title = nome; }
+    }
+    async function lerEmpresaAtiva() {
+      const id = idAtivo();
+      if (!id || nomesEmpresa.has(id) || !s || typeof SUPABASE_URL === 'undefined') { pintarEmpresa(); return; }
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/operacao_empresas?select=razao_social&id=eq.${encodeURIComponent(id)}`, {
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + s.access_token },
+        });
+        const linha = r.ok ? (await r.json())[0] : null;
+        if (linha && linha.razao_social) nomesEmpresa.set(id, String(linha.razao_social).trim());
+      } catch (e) { console.warn('Topo: não foi possível ler a empresa ativa', e); }
+      pintarEmpresa();
+    }
+    // Troca nesta tela (select da empresa: o nome já está na opção) ou em outra tela da casca/aba (evento storage).
+    document.addEventListener('change', (ev) => {
+      const sel = ev.target;
+      if (!sel || !/^empresa-(ativa|atual)$/.test(sel.id) || !sel.value) return;
+      const texto = sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.split(' · ')[0].trim() : '';
+      if (texto) nomesEmpresa.set(sel.value, texto);
+      setTimeout(lerEmpresaAtiva); // o controlador grava a escolha no mesmo clique
+    });
+    window.addEventListener('storage', (ev) => { if (ev.key === CHAVE_EMPRESA) void lerEmpresaAtiva(); });
+    window.addEventListener('lp:empresa-gravada', () => { void lerEmpresaAtiva(); });
+    void lerEmpresaAtiva();
     // Troca de tela sem o topo "piscar" vazio (24/11): nome/empresa da última tela desta aba aparecem na hora e a
     // consulta abaixo confirma/atualiza. Preso ao id do usuário; sessionStorage some ao fechar a aba.
     const CHAVE_TOPO = 'lp_topo_' + ((s && s.user && s.user.id) || '');

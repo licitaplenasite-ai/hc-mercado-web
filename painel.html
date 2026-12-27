@@ -5201,8 +5201,11 @@
   }
   // Empresas da conta (o mesmo que os seletores mostram): o cartão do Encontrar/Boletim desenha a escolha com elas.
   let empresasAcompanhamento = [];
+  // Selo do topo acompanha a empresa ativa (27/12: trocava a empresa e o selo seguia no nome do cadastro).
+  globalThis.__nomeEmpresaAtiva = () => empresasAcompanhamento.find(e => e.id === empresaOperacionalId)?.razao_social || "";
   function atualizarSeletoresEmpresa(empresas) {
     empresasAcompanhamento = empresas;
+    globalThis.__pintarSeloEmpresa?.(); // globalThis: o teste roda este trecho fora do navegador
     for (const seletor of document.querySelectorAll(".seletor-empresa-acompanhamento")) {
       seletor.innerHTML = empresas.length
         ? empresas.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.razao_social)}</option>`).join("")
@@ -5417,6 +5420,7 @@
   async function selecionarEmpresaAcompanhamentoAgora(id, manterTela = false) {
     empresaAcompanhamentoPronta = false;
     empresaOperacionalId = id;
+    globalThis.__pintarSeloEmpresa?.();
     atualizarCentralDefesa();
     localStorage.setItem("licitaplena_empresa_operacional_id", id);
     // Contrato único da troca de empresa nesta tela: Boletim (filtro, edições, lidos), filtros salvos, Dashboard e Plena
@@ -11095,6 +11099,14 @@ const LIMITE_VISUALIZACOES_POR_PLANO = { "Padrão": 20 };
 const NOMES_PLANO = { gratis: "Teste encerrado", teste: "Teste grátis", essencial: "Essencial", empresa: "Empresa", assessoria: "Assessoria", dono: "Dono (ilimitado)" };
 function nomePlano(codigo) { const t = String(codigo || "").trim(); return NOMES_PLANO[t.toLowerCase()] || t || "Padrão"; }
 
+// Selo da empresa no topo: a empresa ativa (Minhas empresas) quando já carregada; antes disso, a do cadastro.
+window.__pintarSeloEmpresa = function () {
+  const el = document.getElementById("header-badge-empresa");
+  if (!el) return;
+  const nome = window.__nomeEmpresaAtiva?.() || window.__empresaCadastro || "Empresa não informada";
+  el.innerHTML = `<svg class='icone-ph'><use href='#ph-buildings'></use></svg> ${escapeHtml(nome)}`;
+  el.title = nome;
+};
 window.__preencherIdentidadeUsuario = function () {
   try {
     const c = window.__clienteAtual || {};
@@ -11122,12 +11134,8 @@ window.__preencherIdentidadeUsuario = function () {
     // clientes.plano (mesmo campo já editável no admin.html e mostrado em "Planos e
     // preços" — antes essa query nem buscava esse campo, então "Planos e preços" sempre
     // mostrava "Padrão" mesmo quando o admin tinha definido outro plano; corrigido junto).
-    const elBadgeEmpresa = document.getElementById("header-badge-empresa");
-    if (elBadgeEmpresa) {
-      const nomeEmpresa = (c.empresa && String(c.empresa).trim()) || "Empresa não informada";
-      elBadgeEmpresa.innerHTML = `<svg class='icone-ph'><use href='#ph-buildings'></use></svg> ${escapeHtml(nomeEmpresa)}`;
-      elBadgeEmpresa.title = nomeEmpresa;
-    }
+    window.__empresaCadastro = (c.empresa && String(c.empresa).trim()) || "";
+    window.__pintarSeloEmpresa();
     const elBadgePlano = document.getElementById("header-badge-plano");
     if (elBadgePlano) {
       elBadgePlano.textContent = window.__nomePlanoConta || nomePlano(c.plano); // plano-trava.js preenche com o plano vigente
