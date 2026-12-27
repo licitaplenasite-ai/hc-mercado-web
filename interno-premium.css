@@ -338,18 +338,19 @@
    (o #quadro de Quadros) ele encolhia ao tamanho do texto e ia para o canto esquerdo. */
 .carregando-logo {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px;
-  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 168px; padding: 36px 16px 28px; text-align: center;
-  color: var(--text-secondary, #58657a); font-size: 14px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere;
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 50vh; padding: 12vh 16px 28px; text-align: center;
+  color: var(--text-secondary, #58657a); font-size: 16px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere;
   opacity: 0; animation: cl-surgir 0.25s ease-out 0.3s forwards;
 }
 .carregando-logo[hidden] { display: none; }
 /* Halo ciano atrás da marca: acende quando as peças se encaixam. */
 .carregando-logo::before {
-  content: ""; position: absolute; top: 24px; left: 50%; width: 80px; height: 80px; margin-left: -40px; border-radius: 50%;
+  content: ""; position: absolute; top: calc(12vh - 28px); left: 50%; width: 168px; height: 168px; margin-left: -84px; border-radius: 50%;
   background: radial-gradient(circle, rgba(34, 211, 238, 0.42) 0%, rgba(34, 211, 238, 0.12) 45%, transparent 70%);
   opacity: 0; transform: scale(0.6); animation: cl-halo 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; pointer-events: none;
 }
-.carregando-logo-marca { position: relative; flex: none; width: 56px; height: 56px; animation: cl-giro 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+/* Marca grande (26/12, dono: "a logo tem que tomar uma proporção da tela, nunca no cantinho"). */
+.carregando-logo-marca { position: relative; flex: none; width: 112px; height: 112px; animation: cl-giro 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .carregando-logo-marca::before, .carregando-logo-marca::after {
   content: ""; position: absolute; inset: 0;
   -webkit-mask: var(--cl-peca) center / contain no-repeat; mask: var(--cl-peca) center / contain no-repeat;
