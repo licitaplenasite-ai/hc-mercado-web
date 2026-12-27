@@ -98,7 +98,8 @@ def _prazo(lembrete):
         prazo = datetime.fromisoformat(bruto.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return prazo if prazo.tzinfo else prazo.replace(tzinfo=timezone.utc)
+    # Sem fuso = horário de Brasília (como o PNCP manda); o banco devolve timestamptz sempre com fuso.
+    return prazo if prazo.tzinfo else prazo.replace(tzinfo=BRASILIA)
 
 
 def momento_do_aviso(lembrete):

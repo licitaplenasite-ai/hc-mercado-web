@@ -75,6 +75,12 @@ test("lembrete: mesmo momento do e-mail (dia do prazo em Brasília - dias_antes,
   assert.equal(av.momentoDoLembrete({ data_final_proposta: null }), null);
 });
 
+test("lembrete: prazo sem fuso é horário de Brasília (não 3 h antes nem no dia anterior)", () => {
+  const l = { id: "l2", cliente_id: "u1", data_final_proposta: "2026-11-21T00:30:00", dias_antes: 1, hora_aviso: 8 };
+  assert.equal(new Date(av.momentoDoLembrete(l)).toISOString(), "2026-11-20T11:00:00.000Z");
+  assert.match(av.avisosDeLembretes([l], Date.parse("2026-11-20T12:00:00Z"))[0].corpo, /21\/11\/2026 às 00:30/);
+});
+
 // u1 acessa a organização "o" inteira; "u" só a empresa "e".
 const MEMBROS = [{ usuario_id: "u1", organizacao_id: "o", empresa_id: null }, { usuario_id: "u", organizacao_id: "o", empresa_id: "e" }];
 

@@ -3937,7 +3937,7 @@
     if (!lembreteEmEdicao) return;
     const ms = window.BuscaAvancada.momentoDoAviso(lembreteEmEdicao.encerramento, Number(document.getElementById("lembrete-dias-antes").value), Number(document.getElementById("lembrete-hora").value));
     const fmt = (t) => new Date(t).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
-    const prazo = new Date(lembreteEmEdicao.encerramento).getTime();
+    const prazo = window.BuscaAvancada.prazoBrasilia(lembreteEmEdicao.encerramento).getTime();
     alvo.textContent = ms === null ? "" : Date.now() >= prazo ? "O prazo desta licitação já passou." : ms <= Date.now() ? `Esse momento (${fmt(ms)}) já passou: o aviso sai na próxima hora cheia.` : `Você recebe o e-mail em ${fmt(ms)}.`;
   }
   ["lembrete-dias-antes", "lembrete-hora"].forEach((id) => document.getElementById(id).addEventListener("change", atualizarQuandoLembrete));
@@ -3962,7 +3962,8 @@
         cliente_id: session.user.id,
         numero_controle_pncp: lembreteEmEdicao.numeroControlePNCP,
         objeto_resumo: (lembreteEmEdicao.objeto || "").slice(0, 200),
-        data_final_proposta: lembreteEmEdicao.encerramento,
+        // Com fuso (-03:00): sem ele o banco (timestamptz) lê como UTC e o aviso sai 3 h antes.
+        data_final_proposta: dataOperacional(lembreteEmEdicao.encerramento, true),
         dias_antes: diasAntes,
         hora_aviso: Number(document.getElementById("lembrete-hora").value),
         nota: nota || null,
