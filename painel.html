@@ -7326,6 +7326,61 @@
     return `<div class="itens-licitacao-lista">${linhas}</div>`;
   }
 
+  // "Ver itens" abrindo na hora (dono, 27/12: o ConLicitação abre instantâneo, aqui levava 1-2 s). A lista vem da
+  // memória (jsonPncpCompartilhado: 10 min, fila de 6 pedidos) ou do localStorage itens-pncp-v2 (6 h, o mesmo do resumo
+  // da IA), e é pré-carregada quando o card aparece na tela ou o mouse/dedo chega no botão.
+  const ITENS_PNCP_VALIDADE_MS = 6 * 60 * 60 * 1000;
+  // shortcut: teto fixo de pré-cargas por página aberta (o proxy aceita 300/min por conta e 3000/dia por IP); se um
+  // escritório com várias contas no mesmo IP bater o teto diário, trocar por pré-carga só no hover.
+  const PRE_CARGA_ITENS_MAX = 40;
+  const itensPreCarregados = new Set();
+  function itensPncpGuardados(edital) {
+    try {
+      const salvo = JSON.parse(localStorage.getItem(`itens-pncp-v2:${idOportunidade(edital)}`) || "null");
+      if (salvo && Array.isArray(salvo.itens) && salvo.itens.length && Date.now() - Number(salvo.em || 0) < ITENS_PNCP_VALIDADE_MS) return salvo.itens;
+    } catch (e) { /* cache local é apenas otimização */ }
+    return null;
+  }
+  // Lista de itens do edital, ou null se o PNCP/proxy falhou (falha não fica guardada: o próximo clique tenta de novo).
+  async function buscarItensPncp(edital) {
+    const guardados = itensPncpGuardados(edital);
+    if (guardados) return guardados;
+    const partes = partesNumeroControleCliente(controlePncpDe(edital));
+    if (!partes) return null;
+    const url = `/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`;
+    const dados = await jsonPncpCompartilhado(url);
+    if (!dados || !Array.isArray(dados.itens) || dados.erro) {
+      jsonPncpGuardado.delete(url);
+      return null;
+    }
+    if (dados.itens.length) {
+      try {
+        localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens: dados.itens }));
+      } catch (e) { /* cache local é apenas otimização */ }
+    }
+    return dados.itens;
+  }
+  function preCarregarItensPncp(edital) {
+    if (!edital || !controlePncpDe(edital)) return;
+    const id = idOportunidade(edital);
+    if (itensPreCarregados.has(id) || itensPreCarregados.size >= PRE_CARGA_ITENS_MAX) return;
+    itensPreCarregados.add(id);
+    if (!itensPncpGuardados(edital)) void buscarItensPncp(edital);
+  }
+  // Só os cards que estão de fato na tela (sem margem): nada de varrer a lista inteira.
+  function habilitarPreCargaItens(lista, resultados) {
+    const cards = Array.from(lista.querySelectorAll(".boletim-card")).filter((card) => card.querySelector(".btn-ver-itens"));
+    if (!cards.length || !("IntersectionObserver" in window)) return;
+    const observador = new IntersectionObserver((entradas, obs) => {
+      entradas.forEach((entrada) => {
+        if (!entrada.isIntersecting) return;
+        obs.unobserve(entrada.target);
+        preCarregarItensPncp(resultados[Number(entrada.target.dataset.idx)]);
+      });
+    });
+    cards.forEach((card) => observador.observe(card));
+  }
+
   // Busca e alterna (mostra/esconde) o painel de itens de uma licitação, dentro do próprio
   // card — igual ao "Ver itens" do ConLicitação. Busca só na primeira vez que abre; depois
   // só alterna a exibição, sem gastar chamada de API de novo.
@@ -7349,26 +7404,20 @@
       painel.dataset.carregado = "1";
       return;
     }
-    const textoOriginal = botao.textContent;
-    botao.textContent = " Carregando...";
-    botao.disabled = true;
-    try {
-      const resp = await fetchComSessao(`/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
-      const dados = await resp.json();
-      const itens = Array.isArray(dados.itens) ? dados.itens : [];
+    // Abre o painel já no clique; se a pré-carga ainda não voltou, mostra o aviso dentro dele, nunca tela parada.
+    painel.style.display = "block";
+    botao.innerHTML = '<svg class="icone-ph"><use href="#ph-clipboard-text"></use></svg> Ocultar Itens';
+    const guardados = itensPncpGuardados(edital);
+    if (!guardados) painel.innerHTML = `<p class="itens-vazio" aria-live="polite">Carregando os itens…</p>`;
+    const itens = guardados || await buscarItensPncp(edital);
+    if (itens) {
       painel.innerHTML = montarHtmlItens(itens);
       window.LicitaItemMercado?.ligarItens(painel, itens);
       sincronizarItensPncpNoResumo(edital, itens);
-      try {
-        localStorage.setItem(`itens-pncp-v2:${idOportunidade(edital)}`, JSON.stringify({ em: Date.now(), itens }));
-      } catch (e) { /* cache local é apenas otimização */ }
-    } catch (e) {
+      painel.dataset.carregado = "1";
+    } else {
       painel.innerHTML = `<p class="itens-vazio">Não foi possível mostrar os itens agora. Tente de novo em alguns segundos.</p>`;
     }
-    painel.style.display = "block";
-    painel.dataset.carregado = "1";
-    botao.disabled = false;
-    botao.innerHTML = '<svg class="icone-ph"><use href="#ph-clipboard-text"></use></svg> Ocultar Itens';
   }
 
   // Liga os botões de favoritar/marcar como lido dentro de um container de cards de boletim.
@@ -7444,6 +7493,8 @@
           const idx = Number(card.dataset.idx);
           await alternarVerItens(card, resultados[idx], btnVerItens);
         });
+        const preCarregar = () => preCarregarItensPncp(resultados[Number(card.dataset.idx)]);
+        ["pointerenter", "focus", "touchstart"].forEach((tipo) => btnVerItens.addEventListener(tipo, preCarregar, { passive: true }));
       }
       const btnVerArquivos = card.querySelector(".btn-ver-arquivos");
       if (btnVerArquivos) {
@@ -7610,6 +7661,7 @@
       // Selos PRORROGADA/SUSPENSA/REABERTA/ATUALIZADA EM (selos-mudanca.js): uma leitura em lote do monitor por lista.
       window.LicitaSelosMudanca?.aplicarNaLista(listaEl, resultados, window.__sbClient)?.catch(() => {});
       habilitarEnriquecimentoDetalhesPncp(listaEl, resultados);
+      habilitarPreCargaItens(listaEl, resultados);
       listaEl.querySelectorAll(".btn-sem-interesse").forEach((btn) => btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         void descartarEdital(resultados[Number(btn.closest(".boletim-card").dataset.idx)]);
