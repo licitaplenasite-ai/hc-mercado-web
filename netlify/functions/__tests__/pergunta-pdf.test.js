@@ -110,3 +110,49 @@ test("edital do PNCP em ZIP: o PDF do edital é extraído e enviado ao Gemini", 
   const enviado = chamadas.find((c) => c.url === "https://upload.teste/sessao").opcoes.body;
   assert.equal(new TextDecoder().decode(enviado.subarray(0, 9)), "%PDF-1.7 ");
 });
+
+// ---- Revisão de segurança (PoC de 27/12): bomba de ZIP, redirecionamento, Content-Length ausente, porta.
+const zlib = require("node:zlib");
+// ZIP mínimo com uma entrada deflate cujo tamanho declarado (1000 bytes) mente.
+function zipMentiroso(nome, dados) {
+  const comp = zlib.deflateRawSync(dados);
+  const n = Buffer.from(nome);
+  const loc = Buffer.alloc(30); loc.writeUInt32LE(0x04034b50, 0); loc.writeUInt16LE(8, 8); loc.writeUInt32LE(comp.length, 18); loc.writeUInt32LE(1000, 22); loc.writeUInt16LE(n.length, 26);
+  const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(1000, 24); cd.writeUInt16LE(n.length, 28);
+  const fim = Buffer.alloc(22); fim.writeUInt32LE(0x06054b50, 0); fim.writeUInt16LE(1, 8); fim.writeUInt16LE(1, 10); fim.writeUInt32LE(46 + n.length, 12); fim.writeUInt32LE(30 + n.length + comp.length, 16);
+  return new Uint8Array(Buffer.concat([loc, n, comp, cd, n, fim]));
+}
+
+test("ZIP mentiroso (declara 1 KB, abre 50 MB) para no teto e não vai ao Gemini", async () => {
+  const bomba = zipMentiroso("edital.pdf", Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(50 * 1024 * 1024)]));
+  const { fetchFn, chamadas } = rede({ lista: [{ titulo: "Edital", sequencialDocumento: 1 }], arquivos: { "/arquivos/1": pdf(bomba) } });
+  const r = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env, fetchFn });
+  assert.equal(r.lidoDoPdf, false);
+  assert.equal(chamadas.some((c) => c.url.includes("generativelanguage")), false);
+});
+
+test("redirecionamento para fora da lista é recusado e o destino nunca é buscado", async () => {
+  const pagina = { url: "https://x.gov.br/proc", html: '<a href="/edital.pdf">e</a>' };
+  const { fetchFn, chamadas } = rede({ pagina, arquivos: { "x.gov.br/edital.pdf": () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/edital.pdf" } }) } });
+  const r = await responderLendoPdf({ edital: { numeroControlePNCP: "fonte:x:1", link: pagina.url }, pergunta: "?", ficha, selecionar, env, fetchFn });
+  assert.equal(r.lidoDoPdf, false);
+  assert.equal(chamadas.some((c) => c.url.includes("169.254")), false);
+  assert.ok(chamadas.every((c) => c.opcoes.redirect === "manual" || c.url.includes("googleapis") || c.url.includes("upload.teste")));
+  // No PNCP, nem um portal gov.br permitido serve de destino: só pncp.gov.br.
+  const pncp = rede({ arquivos: { "/arquivos/1": () => new Response(null, { status: 302, headers: { location: "https://outro.gov.br/edital.pdf" } }) }, lista: [{ titulo: "Edital", sequencialDocumento: 1 }] });
+  await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env, fetchFn: pncp.fetchFn });
+  assert.equal(pncp.chamadas.some((c) => c.url.includes("outro.gov.br")), false);
+});
+
+test("resposta sem Content-Length acima do teto é cortada na leitura e avisada", async () => {
+  const grande = () => new Response(new ReadableStream({ start(c) { for (let i = 0; i < 17; i++) c.enqueue(new Uint8Array(1024 * 1024)); c.close(); } }));
+  const { fetchFn, chamadas } = rede({ lista: [{ titulo: "Edital", sequencialDocumento: 1 }], arquivos: { "/arquivos/1": grande } });
+  const r = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env, fetchFn });
+  assert.equal(r.lidoDoPdf, false);
+  assert.match(r.avisos[0], /mais de 15 MB/);
+  assert.equal(chamadas.some((c) => c.url.includes("generativelanguage")), false);
+});
+
+test("porta fora do padrão, credencial na URL e host parecido são recusados", () => {
+  for (const u of ["https://x.gov.br:8443/", "https://evil.com@x.gov.br/a", "https://x.gov.br@evil.com/", "https://gov.br.evil.com/a", "https://evilgov.br/", "https://1.2.3.4/"]) assert.equal(urlPermitida(u), null, u);
+});

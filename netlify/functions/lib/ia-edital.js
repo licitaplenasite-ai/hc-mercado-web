@@ -1314,7 +1314,7 @@ exports.handler = async (event) => {
   }
   // Fonte extra (portal estadual, municipal, Sistema S): o robô só lê o PNCP, então a pergunta lê o PDF na hora.
   if (modo === "pergunta" && !partesNumeroControle(edital.numeroControlePNCP)) {
-    if (!String(edital.numeroControlePNCP || "").startsWith("fonte:") && typeof edital.link !== "string") return { statusCode: 400, headers, body: JSON.stringify({ erro: "Identificador do edital inválido." }) };
+    if (!require("../_pergunta_pdf").urlPermitida(edital.link)) return { statusCode: 400, headers, body: JSON.stringify({ erro: "Identificador do edital inválido." }) };
     return perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno });
   }
   if (modo === "consulta_requisitos" && !partesNumeroControle(edital.numeroControlePNCP)) {
