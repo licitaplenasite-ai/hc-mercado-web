@@ -219,3 +219,27 @@ test("planilha e ordem por prazo usam o prazo efetivo (sessão) igual ao cartão
   const ordem = contexto.ordenarPorPrazo([{ id: "sem" }, { id: "longe", encerramento: "2026-11-30T10:00:00" }, { id: "sessao", dataSessao: "2026-11-20T09:00:00" }], AGORA);
   assert.deepEqual([...ordem.map((r) => r.id)], ["sessao", "longe", "sem"]);
 });
+
+test("'Para qual empresa' no cartão: escolha com várias empresas, nome com uma, cadastro só com CNPJ livre no plano", () => {
+  const codigo = html.match(/ {2}function htmlEmpresaCartao\(\) \{[\s\S]*?\n {2}\}/)[0];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const rodar = (vars) => {
+    const ctx = vm.createContext({ escapeHtml: esc, ...vars });
+    vm.runInContext(codigo + "; this.r = htmlEmpresaCartao();", ctx);
+    return ctx.r;
+  };
+  const hcm = { id: "a", razao_social: "HCM LTDA" }, cliente = { id: "b", razao_social: "Cliente <Novo>" };
+  const varias = rodar({ empresasAcompanhamento: [hcm, cliente], empresaOperacionalId: "b", empresaAcompanhamentoPronta: true, planoDaConta: { max_cnpjs: 3 } });
+  assert.match(varias, /Para qual empresa<select class="seletor-empresa-acompanhamento seletor-empresa-cartao">/);
+  assert.match(varias, /<option value="b" selected>Cliente &lt;Novo&gt;<\/option>/, "empresa ativa vem marcada e o nome é escapado");
+  assert.match(varias, /href="operacao.html\?nova=empresa">\+ Cadastrar empresa/);
+  const uma = rodar({ empresasAcompanhamento: [hcm], empresaOperacionalId: "a", empresaAcompanhamentoPronta: true, planoDaConta: { max_cnpjs: 1 } });
+  assert.doesNotMatch(uma, /<select/);
+  assert.match(uma, /Empresa: <b>HCM LTDA<\/b>/);
+  assert.doesNotMatch(uma, /Cadastrar empresa/, "plano de 1 CNPJ já usado: sem convite para cadastrar outro");
+  const cheia = rodar({ empresasAcompanhamento: [hcm, cliente], empresaOperacionalId: "a", empresaAcompanhamentoPronta: false, planoDaConta: { max_cnpjs: 2 } });
+  assert.match(cheia, /seletor-empresa-cartao" disabled>/, "troca em andamento: seletor desligado");
+  assert.doesNotMatch(cheia, /Cadastrar empresa/);
+  const semPlano = rodar({ empresasAcompanhamento: [], empresaOperacionalId: null, empresaAcompanhamentoPronta: false, planoDaConta: {} });
+  assert.equal(semPlano, '<a class="link-cadastrar-empresa" href="operacao.html?nova=empresa">+ Cadastrar empresa</a>');
+});

@@ -113,12 +113,47 @@
     return `${u.padStart(6, "0")}${CODIGOS_MODALIDADE[modalidade]}${n.numero}${n.ano}`;
   }
   const linkComprasGov = (id) => (/^\d{17}$/.test(String(id)) ? `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/landing?destino=acompanhamento-compra&compra=${id}` : null);
+  // "Prefeitura de Tabatinga" e "Município de Tabatinga" são o mesmo órgão: compara só as palavras que distinguem.
+  const GENERICAS = new Set(["prefeitura", "municipal", "municipio", "camara", "governo", "estado", "secretaria", "fundo", "de", "do", "da", "dos", "das"]);
+  const palavrasDoOrgao = (c) => norm(c).split(/[^\p{L}\p{N}]+/u).filter((p) => p.length > 1 && !GENERICAS.has(p));
   // O registro do robô guarda numeroCompra como veio do PNCP ("90012" ou "90012/2026"); compara só os dígitos.
-  function mesmoNumero(r, uasg, numeroTexto) {
+  // chave: UASG (só números) ou, para órgão fora do Compras.gov (ex.: prefeitura no Licitanet), cidade/nome do órgão.
+  function mesmoNumero(r, chave, numeroTexto) {
     const n = lerNumero(numeroTexto);
-    if (!n || String(r.codigoUnidade || "").replace(/^0+/, "") !== String(uasg || "").trim().replace(/^0+/, "")) return false;
+    const c = String(chave || "").trim();
+    if (!n || !c) return false;
+    const daChave = /^\d+$/.test(c) ? String(r.codigoUnidade || "").replace(/^0+/, "") === c.replace(/^0+/, "")
+      : palavrasDoOrgao(c).every((p) => norm(`${r.orgao || ""} ${r.municipio || ""}`).includes(p));
+    if (!daChave) return false;
     const numeroR = String(r.numeroCompra || "").split("/")[0].replace(/\D/g, "").padStart(5, "0");
     return numeroR === n.numero && String(r.anoCompra || "") === n.ano;
+  }
+  // Textos para a busca do PNCP (api/search), do mais preciso ao mais largo. Só o número ("90005/2026") ou só um
+  // código curto ("2649") a API devolve vazio; "UASG número/ano" e "número/ano cidade" acham o edital na 1ª página.
+  function consultasNumero(chave, numeroTexto) {
+    const n = lerNumero(numeroTexto);
+    const c = String(chave || "").trim();
+    if (!n || !c) return [];
+    const digitado = String(numeroTexto).trim().replace(/\s+/g, "").replace(/[-. ](?=\d{4}$)/, "/");
+    const curto = `${Number(n.numero)}/${n.ano}`;
+    const q = [...new Set([`${c} ${digitado}`, `${c} ${curto}`])];
+    if (/^\d{6}$/.test(c)) q.push(c);
+    return q;
+  }
+  // Busca livre no campo de palavras-chave: "UASG 257025 pregão 90005/2026", "257025 90005/2026" ou
+  // "Tabatinga 026/2026" viram { chave, numero }. Sem número/ano, ou sem mais nada além dele, é busca comum (null).
+  const PALAVRAS_NUMERO = /\b(uasg|pregao|eletronico|presencial|dispensa|concorrencia|edital|processo|licitacao|numero|n[ºo°]?|codigo|do|da|de)\b\.?/g;
+  function lerBuscaLivre(texto) {
+    const t = String(texto || "");
+    if (t.includes(",")) return null;
+    const m = /(?:^|\s|[nN][º°o]\.?\s*)(\d{1,3}(?:\.\d{3})+|\d{1,5})\s*\/\s*(\d{4})(?!\d)/.exec(t);
+    if (!m) return null;
+    const numero = `${m[1]}/${m[2]}`;
+    if (!lerNumero(numero)) return null;
+    const resto = norm(t.slice(0, m.index) + " " + t.slice(m.index + m[0].length)).replace(/[º°]/g, "").replace(PALAVRAS_NUMERO, " ").replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+    if (!resto) return null;
+    const uasg = /(?:^| )(\d{1,6})(?: |$)/.exec(resto);
+    return { chave: uasg ? uasg[1] : resto, numero };
   }
   // Item da busca do PNCP (api/search) no formato do cartão, só com os campos que ela traz.
   function editalDaBusca(item) {
@@ -181,7 +216,7 @@
   }
 
   const api = { MODALIDADES, MODOS_DISPUTA, modoDisputaDe, temFiltroDeItem, partesControle, itensConferem, PORTAIS, norm, temTodos, exclusivaMeEpp, ehSrp, modalidadeDe, filtrarExtra, dataDoPeriodo, VOCABULARIO, sugerirPalavras, aplicarSugestao,
-    lerNumero, idCompraGov, linkComprasGov, mesmoNumero, editalDaBusca, centavos, sinaisPorUasg, temSinal, agruparOrgaos };
+    lerNumero, idCompraGov, linkComprasGov, mesmoNumero, consultasNumero, lerBuscaLivre, editalDaBusca, centavos, sinaisPorUasg, temSinal, agruparOrgaos };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.BuscaExtra = api;
 })(globalThis);

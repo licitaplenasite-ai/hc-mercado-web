@@ -1285,8 +1285,13 @@
   .boletim-valor-linha { font-size: 13px; margin-bottom: 12px; }
   .boletim-valor-linha strong { color: var(--laranja-texto); }
   .boletim-rodape { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--borda); }
+  .boletim-campo-empresa { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 14px; }
+  .boletim-campo-empresa[hidden] { display: none; }
+  .boletim-campo-empresa label { flex: 1 1 220px; }
+  .boletim-campo-empresa .link-cadastrar-empresa { color: var(--action-text, var(--azul-texto)); font-weight: 700; text-decoration: none; padding: 6px 0; }
+  .boletim-campo-empresa .link-cadastrar-empresa:hover { text-decoration: underline; }
   .boletim-gerenciar { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; padding: 10px; background: var(--fundo-fraco); border: 1px solid var(--borda); border-radius: 8px; }
-  .select-status-licitacao {
+  .select-status-licitacao, .seletor-empresa-cartao {
     padding: 8px 10px; background: var(--fundo-fraco); border: 1px solid var(--borda); border-radius: 6px;
     color: var(--texto); font-size: 13px; font-family: inherit; cursor: pointer;
   }
@@ -2131,13 +2136,13 @@
       <p class="dica-clique" style="margin:8px 2px 0;">Esfera: quando o portal oficial não informa, classificamos pelo nome do órgão — em casos raros pode ficar "Não classificado". Licitações publicadas há poucas horas podem ainda não ter valor, código e modo de disputa (com o filtro de modo de disputa, elas ficam de fora). Produto ou serviço e valor do item são conferidos nos itens oficiais das 40 primeiras licitações da lista.</p>
     </details>
     <details class="op-numero" id="op-numero" data-filtro-avulso>
-      <summary><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Já tenho o número (UASG + pregão)</summary>
+      <summary><svg class='icone-ph'><use href='#ph-magnifying-glass'></use></svg> Já tenho o número (UASG ou cidade + pregão)</summary>
       <form class="op-linha" id="op-numero-form">
-        <div class="campo"><label for="op-numero-uasg">UASG</label><input id="op-numero-uasg" inputmode="numeric" maxlength="6" placeholder="Ex: 158465" autocomplete="off"></div>
+        <div class="campo"><label for="op-numero-uasg">UASG ou cidade/órgão</label><input id="op-numero-uasg" maxlength="80" placeholder="Ex: 158465 ou Tabatinga" autocomplete="off"></div>
         <div class="campo"><label for="op-numero-num">Número/ano</label><input id="op-numero-num" maxlength="12" placeholder="Ex: 90012/2026" autocomplete="off"></div>
         <div class="campo"><label for="op-numero-mod">Modalidade</label><select id="op-numero-mod"><option value="pregao">Pregão eletrônico</option><option value="dispensa">Dispensa eletrônica</option></select></div>
         <button type="submit" class="btn-buscar" id="op-numero-buscar">Achar</button>
-        <p class="dica-clique op-linha-dica" id="op-numero-status" role="status" aria-live="polite">Para compras do Compras.gov.br. Procuramos nas licitações publicadas e mostramos o link oficial.</p>
+        <p class="dica-clique op-linha-dica" id="op-numero-status" role="status" aria-live="polite">Procuramos nas licitações publicadas no PNCP. Sem UASG (prefeitura em outro portal), digite o nome da cidade ou do órgão. Também dá para digitar direto nas palavras-chave: "UASG 158465 pregão 90012/2026".</p>
       </form>
     </details>
     </div>
@@ -5091,9 +5096,9 @@
     try { await sincronizarPrazoPropostas(sb, organizacaoId, processo.id, prazoPropostas); } catch (erro) {
       // Mesmo motivo: o status já foi salvo; avisa que só o prazo ficou para trás.
       console.warn("Prazo de propostas não foi copiado:", textoErroTecnico(erro));
-      return { id: processo.id, empresa: empresa.razao_social, pendencia: "O prazo de propostas não foi copiado para o processo. Confira em Processos." };
+      return { id: processo.id, empresa: empresa.razao_social, jaExistia: Boolean(existente), pendencia: "O prazo de propostas não foi copiado para o processo. Confira em Processos." };
     }
-    return { id: processo.id, empresa: empresa.razao_social };
+    return { id: processo.id, empresa: empresa.razao_social, jaExistia: Boolean(existente) };
   }
   async function sincronizarPrazoPropostas(sb, organizacaoId, processoId, prazoPropostas) {
     if (prazoPropostas) {
@@ -5174,7 +5179,10 @@
     renderizarKanban();
     if (typeof window.__atualizarDashboard === "function") window.__atualizarDashboard();
   }
+  // Empresas da conta (o mesmo que os seletores mostram): o cartão do Encontrar/Boletim desenha a escolha com elas.
+  let empresasAcompanhamento = [];
   function atualizarSeletoresEmpresa(empresas) {
+    empresasAcompanhamento = empresas;
     for (const seletor of document.querySelectorAll(".seletor-empresa-acompanhamento")) {
       seletor.innerHTML = empresas.length
         ? empresas.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.razao_social)}</option>`).join("")
@@ -5312,6 +5320,18 @@
   // Plano da conta (meu_plano, supabase/planos_e_recursos.sql). No plano de 1 CNPJ com 1 empresa somem o seletor e
   // "Gerenciar empresas": o painel usa sempre a empresa da conta. A garantia é do banco; aqui é só a tela.
   let planoDaConta = null;
+  // "Para qual empresa" no "Acompanhar" do cartão (o assessor acompanha a própria empresa e cada cliente): é o mesmo
+  // seletor do topo (troca a empresa ativa). "+ Cadastrar empresa" só enquanto o plano tem CNPJ livre; o banco confere.
+  function htmlEmpresaCartao() {
+    const lista = empresasAcompanhamento;
+    const limite = Number.isInteger(planoDaConta?.max_cnpjs) ? planoDaConta.max_cnpjs : null;
+    const cadastrar = limite === null || lista.length < limite ? '<a class="link-cadastrar-empresa" href="operacao.html?nova=empresa">+ Cadastrar empresa</a>' : "";
+    const opcoes = lista.map(e => `<option value="${escapeHtml(e.id)}"${e.id === empresaOperacionalId ? " selected" : ""}>${escapeHtml(e.razao_social)}</option>`).join("");
+    const escolha = lista.length > 1
+      ? `<label>Para qual empresa<select class="seletor-empresa-acompanhamento seletor-empresa-cartao"${empresaAcompanhamentoPronta ? "" : " disabled"}>${opcoes}</select></label>`
+      : lista.length === 1 ? `<span>Empresa: <b>${escapeHtml(lista[0].razao_social)}</b></span>` : "";
+    return escolha + cadastrar;
+  }
   async function aplicarPlanoNoSeletorEmpresa(empresas) {
     if (!planoDaConta) {
       try { const { data, error } = await window.__sbClient.rpc("meu_plano"); planoDaConta = error ? {} : (data || {}); } catch (_) { planoDaConta = {}; }
@@ -5397,11 +5417,12 @@
     if (!empresaAcompanhamentoPronta) await (carregamentoAcompanhamento || carregarEmpresasAcompanhamento());
     if (!empresaAcompanhamentoPronta || !empresaOperacionalId) throw new Error(semEmpresaCadastrada ? "Cadastre sua empresa em Minhas empresas e documentos para acompanhar o edital." : "Escolha uma empresa antes de acompanhar o edital.");
     const empresaId = empresaOperacionalId;
-    let empresaNome = "a empresa selecionada", pendencia = null;
+    let empresaNome = "a empresa selecionada", pendencia = null, jaExistia = false;
     if (status) {
       const resultado = await agendarSincronizacaoDossie(id, edital, status, true, empresaId, etapa);
       empresaNome = resultado?.empresa || empresaNome;
       pendencia = resultado?.pendencia || null;
+      jaExistia = resultado?.jaExistia === true;
       definirNoMapa("status-licitacao", id, status, empresaId);
       salvarSnapshotKanban(id, edital && { ...edital, etapaId: etapa?.id || null, statusProcesso: etapa?.status_sistema || dadosStatusOperacional(status).estagio }, empresaId, resultado?.id);
     } else {
@@ -5413,7 +5434,7 @@
       definirNoMapa("kanban-editais", id, null, empresaId);
     }
     if (empresaOperacionalId === empresaId) atualizarStatusAcompanhamentoNaTela();
-    return { empresaNome, pendencia };
+    return { empresaNome, pendencia, jaExistia };
   }
   function classePrazoKanban(iso, agora = Date.now()) {
     const dias = diasParaPrazo(iso, agora);
@@ -7173,6 +7194,7 @@
             ${/^https:\/\//i.test(r.link || "") ? `<a class="link-pncp" href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${r.fonte ? `Ver edital completo (${escapeHtml(PortalOrigem.rotuloFonte(r))}) <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>` : "Ver edital completo no PNCP <svg class='icone-ph'><use href='#ph-arrow-square-out'></use></svg>"}</a>` : "<span></span>"}
           </div>
           <div class="boletim-gerenciar">
+            <div class="boletim-campo-empresa" hidden>${htmlEmpresaCartao()}</div>
             <label class="boletim-campo-acompanhar" id="acomp-${lote}-${i}" hidden>Status do acompanhamento
               <select class="select-status-licitacao" title="Status de acompanhamento da empresa selecionada"${empresaAcompanhamentoPronta ? "" : " disabled"}>${opcoesStatusHtml}</select>
             </label>
@@ -7568,10 +7590,13 @@
             return;
           }
           campoAcompanhar.hidden = !campoAcompanhar.hidden;
+          const campoEmpresa = card.querySelector(".boletim-campo-empresa");
+          if (campoEmpresa) campoEmpresa.hidden = campoAcompanhar.hidden;
           btnAcompanhar.setAttribute("aria-expanded", String(!campoAcompanhar.hidden));
           if (!campoAcompanhar.hidden) campoAcompanhar.querySelector("select").focus();
         });
       }
+      card.querySelector(".seletor-empresa-cartao")?.addEventListener("change", (ev) => { void selecionarEmpresaAcompanhamento(ev.target.value); });
       const btnVigiar = card.querySelector(".btn-vigiar-chat");
       if (btnVigiar) {
         btnVigiar.addEventListener("click", (ev) => {
@@ -7607,11 +7632,13 @@
           if (selectStatus.value === "perdi" && statusAnterior !== "perdi" && !motivo) { selectStatus.value = statusAnterior; return; }
           selectStatus.disabled = true;
           try {
-            const { empresaNome, pendencia } = await salvarStatusAcompanhamento(id, resultados[idx], selectStatus.value);
+            const { empresaNome, pendencia, jaExistia } = await salvarStatusAcompanhamento(id, resultados[idx], selectStatus.value);
             // Falha no motivo já mostrou o aviso de erro: não cobre com "Acompanhamento salvo".
             const motivoOk = motivo ? await gravarMotivoPerda(id, motivo)
               : statusAnterior === "perdi" && selectStatus.value !== "perdi" && lerMapa("kanban-editais")[id]?.motivoPerda ? await gravarMotivoPerda(id, null) : true;
-            if (motivoOk) avisarSincronizacaoOperacional(`Acompanhamento salvo para ${empresaNome}.${pendencia ? " " + pendencia : ""}`, Boolean(pendencia));
+            // Sem duplicar: o processo deste edital nesta empresa é um só (origem_externa_id); já existindo, só o status muda.
+            const noHoje = !selectStatus.value ? "" : jaExistia && !statusAnterior ? ` Este edital já estava no Hoje de ${empresaNome}: atualizamos o status, sem criar outro.` : " Já aparece no Hoje dessa empresa (botão \"Abrir no sistema\").";
+            if (motivoOk) avisarSincronizacaoOperacional(`Acompanhamento salvo para ${empresaNome}.${noHoje}${pendencia ? " " + pendencia : ""}`, Boolean(pendencia));
             if (btnAcompanhar) btnAcompanhar.textContent = rotuloBotaoAcompanhar(selectStatus.value);
           } catch (erro) {
             selectStatus.value = statusAnterior;
@@ -9297,6 +9324,8 @@
       alvo.innerHTML = '<div class="aviso">Informe ao menos uma palavra-chave.</div>';
       return;
     }
+    // "UASG 158465 pregão 90012/2026" ou "Tabatinga 026/2026": é um edital específico, vai para a busca pelo número.
+    if (window.__acharNumeroLivre?.(palavrasRaw)) return;
     const palavras = palavrasRaw.split(",").map((p) => p.trim()).filter(Boolean);
     let raio = null;
     try {

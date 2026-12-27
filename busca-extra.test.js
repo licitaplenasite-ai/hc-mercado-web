@@ -61,6 +61,35 @@ test("mesmoNumero compara UASG sem zeros e número/ano", () => {
   assert.equal(B.mesmoNumero(r, "158465", "90012/2025"), false);
 });
 
+test("mesmoNumero aceita cidade/órgão no lugar da UASG (prefeitura fora do Compras.gov)", () => {
+  const tabatinga = { orgao: "MUNICIPIO DE TABATINGA", municipio: "Tabatinga", codigoUnidade: "2649", numeroCompra: "026", anoCompra: "2026" };
+  assert.equal(B.mesmoNumero(tabatinga, "Tabatinga", "26/2026"), true);
+  assert.equal(B.mesmoNumero(tabatinga, "prefeitura de tabatinga", "026/2026"), true);
+  assert.equal(B.mesmoNumero(tabatinga, "2649", "026/2026"), true);
+  assert.equal(B.mesmoNumero(tabatinga, "Juara", "026/2026"), false);
+  assert.equal(B.mesmoNumero(tabatinga, "Tabatinga", "126/2026"), false);
+  assert.equal(B.mesmoNumero(tabatinga, "", "026/2026"), false);
+});
+
+test("consultasNumero vai da busca mais precisa à mais larga", () => {
+  assert.deepEqual(B.consultasNumero("257025", "90005/2026"), ["257025 90005/2026", "257025"]);
+  assert.deepEqual(B.consultasNumero("Tabatinga", "026/2026"), ["Tabatinga 026/2026", "Tabatinga 26/2026"]);
+  assert.deepEqual(B.consultasNumero("2649", "26-2026"), ["2649 26/2026"]);
+  assert.deepEqual(B.consultasNumero("", "26/2026"), []);
+  assert.deepEqual(B.consultasNumero("Tabatinga", "abc"), []);
+});
+
+test("busca livre reconhece UASG/cidade + número do pregão e deixa palavra-chave comum em paz", () => {
+  assert.deepEqual(B.lerBuscaLivre("UASG 257025 pregão 90005/2026"), { chave: "257025", numero: "90005/2026" });
+  assert.deepEqual(B.lerBuscaLivre("257025 90005/2026"), { chave: "257025", numero: "90005/2026" });
+  assert.deepEqual(B.lerBuscaLivre("pregão nº 026/2026 Tabatinga"), { chave: "tabatinga", numero: "026/2026" });
+  assert.deepEqual(B.lerBuscaLivre("uasg 926120 pregao eletrônico 26/2026"), { chave: "926120", numero: "26/2026" });
+  assert.equal(B.lerBuscaLivre("26/2026"), null, "só o número: sem órgão, não dá para achar");
+  assert.equal(B.lerBuscaLivre("merenda escolar"), null);
+  assert.equal(B.lerBuscaLivre("merenda, 10/2026"), null, "lista de palavras-chave continua busca comum");
+  assert.equal(B.lerBuscaLivre("papel A4 75g"), null);
+});
+
 test("centavos em BigInt sem ponto flutuante", () => {
   assert.equal(B.centavos("10.5"), 1050n);
   assert.equal(B.centavos(0.1), 10n);
