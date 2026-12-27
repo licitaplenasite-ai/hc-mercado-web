@@ -361,6 +361,12 @@ def test_aviso_cadastro_sem_campos_opcionais_mostra_traco():
     assert "CNPJ: -" in texto and "Telefone: -" in texto and "Plano: Assessoria" in texto
 
 
+def test_aviso_cadastro_assunto_sem_quebra_de_linha():
+    # empresa vem do signUp (cliente controla): CRLF no assunto quebraria o envio e vazaria no log público
+    assunto, _, _ = lic.montar_aviso_cadastro({"id": "C3", "nome": "Ana", "empresa": "ACME\r\nBcc: x@y.z", "criado_em": "2026-12-27T13:05:00Z"})
+    assert "\r" not in assunto and "\n" not in assunto and assunto == "Novo cadastro: ACME Bcc: x@y.z"
+
+
 def _avisar_cadastros(marcados, envio_falha=False):
     chamadas, enviados = [], []
 

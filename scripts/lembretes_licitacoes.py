@@ -691,7 +691,7 @@ def montar_aviso_cadastro(cliente, plano_pedido=None):
     # E-mail ao dono (RESPONDER_PARA) de um cadastro novo. plano_pedido = assinaturas.plano_solicitado (o que a
     # pessoa escolheu quando difere do plano do teste); sem ele vale clientes.plano.
     def campo(chave):
-        return str(cliente.get(chave) or "").strip() or "-"
+        return " ".join(str(cliente.get(chave) or "").split()) or "-"  # sem quebra de linha: o valor vai para o assunto (cabeçalho)
     plano = plano_pedido or cliente.get("plano")
     plano_txt = NOMES_PLANO.get(plano, plano or "-")
     if plano_pedido and cliente.get("plano") and plano_pedido != cliente.get("plano"):
@@ -745,7 +745,7 @@ def avisar_cadastros_novos(so_registrar=False, agora=None, enviar=None):
             enviar(RESPONDER_PARA, "Dono LicitaPlena", assunto, texto, html_corpo)
             enviados += 1
         except Exception as e:
-            log("ERRO ao avisar o dono de 1 cadastro novo: " + str(e))
+            log("ERRO ao avisar o dono de 1 cadastro novo: " + type(e).__name__)  # só o tipo: mensagem de biblioteca pode trazer dado do cliente (log público)
             try:
                 _requisicao_supabase("/rest/v1/avisos_cadastro_dono?cliente_id=eq." + urllib.parse.quote(c["id"]), metodo="DELETE",
                                      headers_extra={"Prefer": "return=minimal"})
