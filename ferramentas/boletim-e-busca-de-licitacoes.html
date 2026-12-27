@@ -70,8 +70,11 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 .mapa-site{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}.mapa-site ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.mapa-site a{color:var(--text-secondary);text-decoration:none;font-size:14px}.mapa-site a:hover{color:var(--action-text);text-decoration:underline}
 .mapa-titulo{font-weight:600;margin:0 0 10px}
 .direitos{font:var(--text-label);color:var(--text-secondary);margin:32px 0 0;max-width:720px}
-@media (max-width:760px){.c{padding:0 16px}h1{font-size:27px;line-height:35px}.mapa-site{grid-template-columns:1fr 1fr}.menu{order:3;width:100%;margin:0 -10px 6px}.topo .c{padding-top:8px}.acoes .btn{flex:1 1 auto}.chamada{padding:20px}}
-@media (max-width:420px){.acoes{width:100%}.chamada .btn{width:100%}}</style>
+.menu-botao,.menu .so-cel{display:none}
+@media (max-width:900px){.menu-botao{display:inline-flex;gap:6px;margin-left:auto}.menu{display:none;order:3;width:100%;flex-direction:column;padding:4px 0 10px}.topo.aberto .menu{display:flex}.menu a{min-height:44px;display:flex;align-items:center}.topo .c{gap:8px}.acoes{flex-wrap:nowrap}}
+@media (max-width:760px){.c{padding:0 16px}h1{font-size:27px;line-height:35px}.mapa-site{grid-template-columns:1fr 1fr}.chamada{padding:20px}}
+@media (max-width:480px){.topo .c{min-height:56px}.acoes .btn-sec{display:none}.menu .so-cel{display:flex}.btn{padding:0 12px}.marca{font-size:15px}.chamada .btn{width:100%}}
+@media (max-width:350px){.topo .marca{font-size:0}}</style>
 <link rel="stylesheet" href="/marca.css">
 <script src="/revelar.js" defer></script>
 </head>
@@ -79,9 +82,11 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="topo"><div class="c">
 <a href="/" class="marca"><span class="placa"><img src="/logo-icone.svg" alt="" width="24" height="24"></span>LicitaPlena</a>
-<nav class="menu" aria-label="Principal"><a href="/ferramentas/">Ferramentas</a><a href="/para/">Para quem é</a><a href="/blog/">Blog</a><a href="/assessoria-hc">Assessoria HC</a><a href="/#planos">Planos</a></nav>
+<button type="button" class="btn btn-sec menu-botao" aria-expanded="false" aria-controls="menu-principal">Menu</button>
+<nav class="menu" id="menu-principal" aria-label="Principal"><a href="/ferramentas/">Ferramentas</a><a href="/para/">Para quem é</a><a href="/blog/">Blog</a><a href="/assessoria-hc">Assessoria HC</a><a href="/#planos">Planos</a><a href="/login" class="so-cel">Entrar</a></nav>
 <div class="acoes"><a href="/login" class="btn btn-sec">Entrar</a><a href="/cadastro" class="btn btn-pri">Testar grátis</a></div>
 </div></header>
+<script>(function(){var t=document.querySelector(".topo"),b=t.querySelector(".menu-botao");b.addEventListener("click",function(){b.setAttribute("aria-expanded",String(t.classList.toggle("aberto")));});})();</script>
 <main id="conteudo"><div class="c">
 <ol class="migalhas"><li><a href="/">Início</a></li><li><a href="/ferramentas/">Ferramentas</a></li><li aria-current="page">Boletim e busca</li></ol>
 <div class="estreito"><p class="rotulo">Agente Caçador</p><h1>Boletim e busca de licitações: o que abriu no seu ramo, todo dia útil</h1><p class="lead">Abrir portal por portal todo dia toma tempo e, mesmo assim, a licitação certa passa. Quem vende ao governo costuma descobrir o edital quando o prazo já está no fim.</p>

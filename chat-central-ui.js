@@ -203,14 +203,14 @@
 .lpcc-sub{grid-column:1/-1;font-size:12px;color:var(--texto-fraco)}
 .lpcc-cont{align-self:start;min-width:24px;height:24px;padding:0 8px;border-radius:999px;background:#22D3EE;color:#0A1B4F;font-weight:700;font-size:12px;line-height:24px;text-align:center}
 .lpcc-selo{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid}
-.lpcc-selo.nuvem{color:#22D3EE;border-color:rgba(34,211,238,.55);background:rgba(34,211,238,.1)}
-.lpcc-selo.extensao{color:var(--aviso-texto);border-color:var(--laranja);background:var(--aviso-fundo)}
+.lpcc-selo.nuvem{color:var(--texto);border-color:rgba(34,211,238,.55);background:rgba(34,211,238,.1)}
+.lpcc-selo.extensao{color:var(--texto);border-color:#22D3EE;background:transparent}
 .lpcc-conversa{padding:16px;min-height:240px}
 .lpcc-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px}
 .lpcc-topo h3{margin:0;font-size:16px;flex:1 1 220px;overflow-wrap:anywhere}
 .lpcc-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .lpcc-btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:999px;border:1px solid var(--borda);background:transparent;color:var(--texto);font-weight:600;font-size:13px;line-height:1;font-family:inherit;text-decoration:none;cursor:pointer;white-space:nowrap}
-.lpcc-btn:hover{border-color:#22D3EE;color:#22D3EE}
+.lpcc-btn:hover{border-color:#22D3EE;color:var(--action-text,#1f4fd8)}
 .lpcc-btn:focus-visible{outline:2px solid #22D3EE;outline-offset:2px}
 button.lpcc-btn:not(:disabled){background:#22D3EE;border-color:#22D3EE;color:#0A1B4F}
 button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
@@ -228,7 +228,7 @@ button.lpcc-btn:not(:disabled):hover{background:#67E8F9;color:#0A1B4F}
 .lpcc-texto mark{background:rgba(34,211,238,.25);color:inherit;border-radius:3px;padding:0 2px}
 .lpcc-vazio{color:var(--texto-fraco);font-size:14px;margin:0}
 .lpcc-dica{font-size:12px;color:var(--texto-fraco);margin:6px 0 0}
-.lpcc-dica a{color:#22D3EE}
+.lpcc-dica a{color:var(--action-text,#1f4fd8)}
 @media (max-width:768px){.lpcc{grid-template-columns:1fr}.lpcc-lista{max-height:none}.lpcc-acoes{width:100%}.lpcc-acoes>*{flex:1 1 auto;text-align:center}}` }));
   }
 

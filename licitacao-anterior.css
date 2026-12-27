@@ -11,13 +11,13 @@
 .la-meta-compra, .la-objeto { font-size: .88rem; overflow-wrap: anywhere; }
 .la-links { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .la-link { font-weight: 600; }
-.la-aviso { font-size: .82rem; color: var(--aviso-texto, #8a5a00); }
+.la-aviso { font-size: .82rem; color: var(--aviso-texto, #071b70); }
 .la-item { border-top: 1px dashed var(--borda, #d9dee7); padding-top: 8px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .la-item-ruim { border-left: 3px solid var(--erro, #c0392b); padding-left: 8px; }
 .la-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8rem; }
 .la-meta span, .la-chip { border: 1px solid var(--borda, #d9dee7); border-radius: 999px; padding: 1px 8px; }
 .la-ruim { color: #fff; background: var(--erro, #c0392b); border-color: transparent !important; font-weight: 600; }
-.la-alta { border-color: var(--ok, #2e7d32) !important; }
+.la-alta { border-color: var(--success-text, #1a42b8) !important; }
 .la-baixa { border-style: dashed !important; }
 .la-precos, .la-vencedor, .la-reservas { font-size: .9rem; }
 .la-cancelado { font-size: .88rem; color: var(--erro, #c0392b); }
@@ -72,8 +72,8 @@
 .la-motivo { margin: 2px 0 0; font-size: .82rem; overflow-wrap: anywhere; }
 .la-motivo q { font-style: italic; }
 .la-selo-leitura { display: inline-block; font-size: .75rem; border: 1px solid var(--borda, #d9dee7); border-radius: 999px; padding: 0 8px; }
-.la-nao-verificado { color: var(--aviso-texto, #8a5a00); border-color: var(--aviso-texto, #8a5a00); }
-.la-verificado { color: var(--ok, #2e7d32); border-color: var(--ok, #2e7d32); }
+.la-nao-verificado { color: var(--aviso-texto, #071b70); border-color: var(--aviso-texto, #071b70); }
+.la-verificado { color: var(--success-text, #1a42b8); border-color: var(--success-text, #1a42b8); }
 .la-sem-https { font-weight: 600; color: var(--erro, #c0392b); }
 .la-situacao-participante { font-weight: 600; }
 .la-lista .sancao-selo { margin-top: 2px; }
@@ -97,23 +97,23 @@
 .la-camada { display: inline-block; font-size: .8rem; font-weight: 600; border: 1px solid var(--borda, #d9dee7); border-radius: 999px; padding: 2px 10px; margin: 0 6px 4px 0; max-width: 100%; overflow-wrap: anywhere; }
 .la-camadas > .la-camada { justify-self: start; }
 .la-cam-auto { color: var(--info-text, #1f4fb8); border-color: var(--info-border, #b9ccf5); background: var(--info-bg, #eaf1fe); }
-.la-cam-verificado, .la-cam-ok { color: var(--ok, #2e7d32); border-color: var(--ok, #2e7d32); }
-.la-cam-gravado { color: var(--aviso-texto, #8a5a00); border-color: var(--aviso-texto, #8a5a00); }
+.la-cam-verificado, .la-cam-ok { color: var(--success-text, #1a42b8); border-color: var(--success-text, #1a42b8); }
+.la-cam-gravado { color: var(--aviso-texto, #071b70); border-color: var(--aviso-texto, #071b70); }
 .la-cam-falta { color: var(--erro, #c0392b); border-color: var(--erro, #c0392b); }
 .la-comp { white-space: nowrap; font-weight: 600; }
-.la-comp-ok { color: var(--ok, #2e7d32); }
-.la-comp-parcial { color: var(--aviso-texto, #8a5a00); }
+.la-comp-ok { color: var(--success-text, #1a42b8); }
+.la-comp-parcial { color: var(--aviso-texto, #071b70); }
 .la-comp-falta { color: var(--erro, #c0392b); }
 .la-comp-dica { color: var(--texto-suave, var(--texto-secundario, #5b6472)); }
 /* Aviso discreto quando a tela se atualiza sozinha ao voltar da página do governo. */
-.la-atualizado { font-size: .82rem; color: var(--ok, #2e7d32); animation: la-some 8s forwards; }
+.la-atualizado { font-size: .82rem; color: var(--success-text, #1a42b8); animation: la-some 8s forwards; }
 @keyframes la-some { 0%, 75% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .la-atualizado { animation: none; } }
 /* Histórico mais rico (20/11/2026, aguarda aprovação): filtros, classificação, botão G e WhatsApp. */
 .la-filtros { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; margin: 8px 0 12px; }
 .la-check { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; font-size: .9rem; }
 .la-resultado { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: .78rem; font-weight: 600; border: 1px solid currentColor; }
-.la-res-vencedora { color: var(--ok, #2e7d32); }
+.la-res-vencedora { color: var(--success-text, #1a42b8); }
 .la-res-desclassificada, .la-res-inabilitada { color: var(--erro, #b3261e); }
 .la-google { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 0 6px; border: 1px solid var(--borda, #c9ced6); border-radius: 4px; font-weight: 700; text-decoration: none; }
 .la-zap { font-size: .85rem; }

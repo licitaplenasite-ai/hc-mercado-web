@@ -69,13 +69,13 @@ ${selo(170, 12, 124, "Mediana R$ 21,40", "var(--marca-escuro)", "#ffffff", "var(
 <rect x="50" y="102" width="62" height="48" rx="8" fill="#f3f7ff"/><text x="58" y="124" font-size="15" font-weight="700" style="fill:var(--marca-escuro)">38</text><text x="58" y="140" font-size="7.5" fill="#58657a">contratos</text>
 <rect x="120" y="102" width="62" height="48" rx="8" fill="#f3f7ff"/><text x="128" y="124" font-size="15" font-weight="700" style="fill:var(--marca-escuro)">9</text><text x="128" y="140" font-size="7.5" fill="#58657a">órgãos</text>
 <rect x="190" y="102" width="70" height="48" rx="8" fill="#f3f7ff"/><path d="M198 136l12-8 10 4 12-14 14 6" fill="none" style="stroke:var(--marca-medio)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-${selo(184, 10, 104, "Sem sanções", "#e7f5ee", "#0e6b4a", "#0e6b4a")}`),
+${selo(184, 10, 104, "Sem sanções", "#e8effe", "#1a42b8", "#1a42b8")}`),
 
   "minhas-empresas-e-documentos": arte("doc", `<g filter="FILTRO"><rect x="214" y="44" width="80" height="104" rx="8" style="fill:var(--marca-escuro)"/></g><rect x="224" y="56" width="60" height="78" rx="4" fill="#ffffff" fill-opacity=".1"/><text x="254" y="102" font-size="13" font-weight="700" style="fill:var(--destaque-forte)" text-anchor="middle">PDF</text><text x="254" y="118" font-size="7.5" fill="#c9d6ff" text-anchor="middle">único</text>
 ${janela(30, 30, 200, 138, "Certidões · Empresa Exemplo")}
-<circle cx="46" cy="72" r="5" fill="#16a36a"/><text x="58" y="75" font-size="8.5" style="fill:var(--marca-escuro)">Federal</text><text x="218" y="75" font-size="8" fill="#0e6b4a" text-anchor="end">vale até 12/03</text>
-<circle cx="46" cy="96" r="5" fill="#16a36a"/><text x="58" y="99" font-size="8.5" style="fill:var(--marca-escuro)">FGTS</text><text x="218" y="99" font-size="8" fill="#0e6b4a" text-anchor="end">vale até 02/01</text>
-<circle cx="46" cy="120" r="5" fill="#f0a020"/><text x="58" y="123" font-size="8.5" style="fill:var(--marca-escuro)">Estadual</text><text x="218" y="123" font-size="8" font-weight="700" fill="#8a4b00" text-anchor="end">vence em 7 dias</text>
+<circle cx="46" cy="72" r="5" fill="#3772f8"/><text x="58" y="75" font-size="8.5" style="fill:var(--marca-escuro)">Federal</text><text x="218" y="75" font-size="8" fill="#1a42b8" text-anchor="end">vale até 12/03</text>
+<circle cx="46" cy="96" r="5" fill="#3772f8"/><text x="58" y="99" font-size="8.5" style="fill:var(--marca-escuro)">FGTS</text><text x="218" y="99" font-size="8" fill="#1a42b8" text-anchor="end">vale até 02/01</text>
+<circle cx="46" cy="120" r="5" fill="#0891b2"/><text x="58" y="123" font-size="8.5" style="fill:var(--marca-escuro)">Estadual</text><text x="218" y="123" font-size="8" font-weight="700" fill="#071b70" text-anchor="end">vence em 7 dias</text>
 <circle cx="46" cy="144" r="5" fill="#d64535"/><text x="58" y="147" font-size="8.5" style="fill:var(--marca-escuro)">Trabalhista</text><text x="218" y="147" font-size="8" font-weight="700" fill="#b42318" text-anchor="end">vencida</text>`),
 };
 

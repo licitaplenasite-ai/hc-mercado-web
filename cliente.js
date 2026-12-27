@@ -1,4 +1,4 @@
-/* global module, document, location, history, sessionStorage, fetch, setTimeout, URL, URLSearchParams -- script de navegador; module só nos testes em Node */
+/* global module, document, location, history, sessionStorage, localStorage, fetch, setTimeout, URL, URLSearchParams -- script de navegador; module só nos testes em Node */
 // Portal do cliente (cliente.html): o cliente da assessoria abre /cliente#t=<token>, confere os itens do
 // processo e aprova/recusa item a item. Contrato: netlify/functions/portal-cliente.js (POST /api/portal-cliente,
 // acao 'ler' com pagina, acao 'responder' com 1 a 200 respostas, cada uma com a versao do item).
@@ -7,6 +7,11 @@
 // - O cliente é leigo e está com pressa: um botão por decisão, "Aprovar todos os pendentes" e um único envio.
 (function () {
   'use strict';
+  // Mesmo tema escolhido no sistema (chave licitaplena_tema, igual às outras telas); sem escolha fica claro.
+  // Aqui e não no <head>: a CSP desta página não aceita <script> inline.
+  if (typeof document !== 'undefined') {
+    try { if (localStorage.getItem('licitaplena_tema') === 'escuro') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* sem armazenamento: fica claro */ }
+  }
   const TOKEN = /^[A-Za-z0-9_-]{43}$/;
   const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
   const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;

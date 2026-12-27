@@ -90,7 +90,7 @@
         const aviso = document.createElement("div");
         aviso.id = "aviso-carencia";
         aviso.setAttribute("role", "status");
-        aviso.style.cssText = "margin:0 0 16px;padding:12px 16px;border-radius:8px;border:1px solid #f79009;background:#fffaeb;color:#7a2e0e;line-height:1.5";
+        aviso.style.cssText = "margin:0 0 16px;padding:12px 16px;border-radius:8px;border:1px solid #0891b2;background:#e3f9fd;color:#071b70;line-height:1.5";
         aviso.append(`Sua assinatura venceu em ${dm(plano.vence_em)}. Renove até ${dm(plano.carencia_ate)} para não perder o acesso. `);
         const a = document.createElement("a"); a.href = PLANOS; a.textContent = "Renovar"; a.style.cssText = "font-weight:600;color:inherit";
         aviso.append(a);

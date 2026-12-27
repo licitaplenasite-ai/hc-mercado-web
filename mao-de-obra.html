@@ -71,6 +71,8 @@ input[aria-invalid="true"]{border-color:var(--error-text)}
 .tabela td.num{text-align:right;white-space:nowrap}
 @media(max-width:900px){.totais{grid-template-columns:1fr 1fr}}
 @media(max-width:900px){.form-grade{grid-template-columns:repeat(2,1fr)}.form-grade .largo{grid-column:1/-1}}
+/* Celular: lista de opções ocupa a linha toda; em meia coluna o nome do serviço/escala ficava cortado (auditoria 27/12). */
+@media(max-width:600px){.form-grade>div:has(>select){grid-column:1/-1}}
 @media(max-width:640px){
   header{padding:8px 12px}main{padding:16px}
   .form-grade{grid-template-columns:1fr 1fr}.bdi-valor{font-size:32px;line-height:40px}

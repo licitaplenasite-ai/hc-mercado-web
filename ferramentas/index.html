@@ -70,8 +70,11 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 .mapa-site{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}.mapa-site ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.mapa-site a{color:var(--text-secondary);text-decoration:none;font-size:14px}.mapa-site a:hover{color:var(--action-text);text-decoration:underline}
 .mapa-titulo{font-weight:600;margin:0 0 10px}
 .direitos{font:var(--text-label);color:var(--text-secondary);margin:32px 0 0;max-width:720px}
-@media (max-width:760px){.c{padding:0 16px}h1{font-size:27px;line-height:35px}.mapa-site{grid-template-columns:1fr 1fr}.menu{order:3;width:100%;margin:0 -10px 6px}.topo .c{padding-top:8px}.acoes .btn{flex:1 1 auto}.chamada{padding:20px}}
-@media (max-width:420px){.acoes{width:100%}.chamada .btn{width:100%}}</style>
+.menu-botao,.menu .so-cel{display:none}
+@media (max-width:900px){.menu-botao{display:inline-flex;gap:6px;margin-left:auto}.menu{display:none;order:3;width:100%;flex-direction:column;padding:4px 0 10px}.topo.aberto .menu{display:flex}.menu a{min-height:44px;display:flex;align-items:center}.topo .c{gap:8px}.acoes{flex-wrap:nowrap}}
+@media (max-width:760px){.c{padding:0 16px}h1{font-size:27px;line-height:35px}.mapa-site{grid-template-columns:1fr 1fr}.chamada{padding:20px}}
+@media (max-width:480px){.topo .c{min-height:56px}.acoes .btn-sec{display:none}.menu .so-cel{display:flex}.btn{padding:0 12px}.marca{font-size:15px}.chamada .btn{width:100%}}
+@media (max-width:350px){.topo .marca{font-size:0}}</style>
 <link rel="stylesheet" href="/marca.css">
 <script src="/revelar.js" defer></script>
 </head>
@@ -79,9 +82,11 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="topo"><div class="c">
 <a href="/" class="marca"><span class="placa"><img src="/logo-icone.svg" alt="" width="24" height="24"></span>LicitaPlena</a>
-<nav class="menu" aria-label="Principal"><a href="/ferramentas/">Ferramentas</a><a href="/para/">Para quem é</a><a href="/blog/">Blog</a><a href="/assessoria-hc">Assessoria HC</a><a href="/#planos">Planos</a></nav>
+<button type="button" class="btn btn-sec menu-botao" aria-expanded="false" aria-controls="menu-principal">Menu</button>
+<nav class="menu" id="menu-principal" aria-label="Principal"><a href="/ferramentas/">Ferramentas</a><a href="/para/">Para quem é</a><a href="/blog/">Blog</a><a href="/assessoria-hc">Assessoria HC</a><a href="/#planos">Planos</a><a href="/login" class="so-cel">Entrar</a></nav>
 <div class="acoes"><a href="/login" class="btn btn-sec">Entrar</a><a href="/cadastro" class="btn btn-pri">Testar grátis</a></div>
 </div></header>
+<script>(function(){var t=document.querySelector(".topo"),b=t.querySelector(".menu-botao");b.addEventListener("click",function(){b.setAttribute("aria-expanded",String(t.classList.toggle("aberto")));});})();</script>
 <main id="conteudo"><div class="c">
 <ol class="migalhas"><li><a href="/">Início</a></li><li aria-current="page">Ferramentas</li></ol>
 <h1>Ferramentas do LicitaPlena</h1><p class="lead">Cada ferramenta cuida de uma parte da licitação, do edital publicado à proposta. Todas usam dados públicos oficiais.</p>
@@ -174,8 +179,8 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 <rect x="50" y="102" width="62" height="48" rx="8" fill="#f3f7ff"/><text x="58" y="124" font-size="15" font-weight="700" style="fill:var(--marca-escuro)">38</text><text x="58" y="140" font-size="7.5" fill="#58657a">contratos</text>
 <rect x="120" y="102" width="62" height="48" rx="8" fill="#f3f7ff"/><text x="128" y="124" font-size="15" font-weight="700" style="fill:var(--marca-escuro)">9</text><text x="128" y="140" font-size="7.5" fill="#58657a">órgãos</text>
 <rect x="190" y="102" width="70" height="48" rx="8" fill="#f3f7ff"/><path d="M198 136l12-8 10 4 12-14 14 6" fill="none" style="stroke:var(--marca-medio)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<g filter="url(#s-conc)"><rect x="184" y="10" width="104" height="26" rx="13" style="fill:#e7f5ee"/></g>
-<circle cx="198" cy="23" r="4" style="fill:#0e6b4a"/><text x="208" y="27" font-size="10" font-weight="600" style="fill:#0e6b4a">Sem sanções</text></svg></span><h2><a href="/ferramentas/analise-de-concorrente">Análise de concorrente</a></h2><p>Digite o CNPJ ou o nome e veja dados da empresa, alertas, desempenho em licitações, contratos com o governo e onde ela atua.</p><span class="ferr-mais" aria-hidden="true">Ver a análise de um CNPJ</span></li><li class="ferr"><span class="ferr-arte"><svg viewBox="0 0 320 190" width="320" height="190" aria-hidden="true" focusable="false" font-family="Inter, system-ui, sans-serif">
+<g filter="url(#s-conc)"><rect x="184" y="10" width="104" height="26" rx="13" style="fill:#e8effe"/></g>
+<circle cx="198" cy="23" r="4" style="fill:#1a42b8"/><text x="208" y="27" font-size="10" font-weight="600" style="fill:#1a42b8">Sem sanções</text></svg></span><h2><a href="/ferramentas/analise-de-concorrente">Análise de concorrente</a></h2><p>Digite o CNPJ ou o nome e veja dados da empresa, alertas, desempenho em licitações, contratos com o governo e onde ela atua.</p><span class="ferr-mais" aria-hidden="true">Ver a análise de um CNPJ</span></li><li class="ferr"><span class="ferr-arte"><svg viewBox="0 0 320 190" width="320" height="190" aria-hidden="true" focusable="false" font-family="Inter, system-ui, sans-serif">
 <defs><filter id="s-doc" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="var(--marca-escuro)" flood-opacity=".22"/></filter>
 <pattern id="p-doc" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.3" style="fill:var(--marca-medio)" fill-opacity=".18"/></pattern>
 <pattern id="l-doc" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.4" height="10" style="fill:var(--marca-escuro)" fill-opacity=".18"/></pattern></defs>
@@ -184,9 +189,9 @@ footer{border-top:1px solid var(--border-default);background:var(--surface-defau
 <path d="M30 40a10 10 0 0 1 10-10h180a10 10 0 0 1 10 10v12H30z" style="fill:var(--marca-escuro)"/>
 <circle cx="42" cy="41" r="2.6" fill="#3b5bb8"/><circle cx="51" cy="41" r="2.6" fill="#3b5bb8"/><circle cx="60" cy="41" r="2.6" fill="#3b5bb8"/>
 <text x="72" y="45" font-size="9" fill="#c9d6ff">Certidões · Empresa Exemplo</text>
-<circle cx="46" cy="72" r="5" fill="#16a36a"/><text x="58" y="75" font-size="8.5" style="fill:var(--marca-escuro)">Federal</text><text x="218" y="75" font-size="8" fill="#0e6b4a" text-anchor="end">vale até 12/03</text>
-<circle cx="46" cy="96" r="5" fill="#16a36a"/><text x="58" y="99" font-size="8.5" style="fill:var(--marca-escuro)">FGTS</text><text x="218" y="99" font-size="8" fill="#0e6b4a" text-anchor="end">vale até 02/01</text>
-<circle cx="46" cy="120" r="5" fill="#f0a020"/><text x="58" y="123" font-size="8.5" style="fill:var(--marca-escuro)">Estadual</text><text x="218" y="123" font-size="8" font-weight="700" fill="#8a4b00" text-anchor="end">vence em 7 dias</text>
+<circle cx="46" cy="72" r="5" fill="#3772f8"/><text x="58" y="75" font-size="8.5" style="fill:var(--marca-escuro)">Federal</text><text x="218" y="75" font-size="8" fill="#1a42b8" text-anchor="end">vale até 12/03</text>
+<circle cx="46" cy="96" r="5" fill="#3772f8"/><text x="58" y="99" font-size="8.5" style="fill:var(--marca-escuro)">FGTS</text><text x="218" y="99" font-size="8" fill="#1a42b8" text-anchor="end">vale até 02/01</text>
+<circle cx="46" cy="120" r="5" fill="#0891b2"/><text x="58" y="123" font-size="8.5" style="fill:var(--marca-escuro)">Estadual</text><text x="218" y="123" font-size="8" font-weight="700" fill="#071b70" text-anchor="end">vence em 7 dias</text>
 <circle cx="46" cy="144" r="5" fill="#d64535"/><text x="58" y="147" font-size="8.5" style="fill:var(--marca-escuro)">Trabalhista</text><text x="218" y="147" font-size="8" font-weight="700" fill="#b42318" text-anchor="end">vencida</text></svg></span><h2><a href="/ferramentas/minhas-empresas-e-documentos">Minhas empresas e documentos</a></h2><p>Guarde os documentos de habilitação com a validade, veja o que vence em verde, amarelo e vermelho e junte tudo num PDF único.</p><span class="ferr-mais" aria-hidden="true">Ver o controle de certidões</span></li></ul><section class="chamada" aria-label="Teste grátis"><h2>Teste grátis por 14 dias</h2><p>Sem cartão de crédito. Cada conta é liberada pela nossa equipe, e a resposta chega por e-mail.</p><div class="acoes"><a href="/cadastro" class="btn btn-pri btn-g">Teste grátis 14 dias</a><a href="/assessoria-hc" class="btn btn-sec btn-g">Precisa de quem faça por você?</a></div></section>
 </div></main>
 <footer><div class="c">

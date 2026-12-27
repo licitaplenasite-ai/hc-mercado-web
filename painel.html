@@ -1077,7 +1077,7 @@
   .defesa-botao:hover:not(:disabled) { background:#e8f0fb; color:#123252; }
   .defesa-botao-destaque:hover:not(:disabled) { background:#234e7a; color:white; }
   .defesa-botao:disabled { background:#edf0f4; border-color:#c9d1dc; color:#626c7b; cursor:not-allowed; box-shadow:none; }
-  .defesa-central :is(button,summary,textarea,input):focus-visible { outline:3px solid #b65300; outline-offset:3px; }
+  .defesa-central :is(button,summary,textarea,input):focus-visible { outline:3px solid var(--focus-ring,#1f4fd8); outline-offset:3px; }
   .defesa-editor { padding-top:18px; border-top:2px solid #d7dee7; }
   .defesa-editor > label { display:block; font-weight:700; margin-bottom:10px; }
   .defesa-central textarea { width:100%; box-sizing:border-box; font:inherit; line-height:1.7; padding:16px; resize:vertical; border:1px solid #8796a8; border-radius:var(--raio-pq); background:white; color:#172a41; }
@@ -1833,7 +1833,7 @@
       <a class="dash-card dash-card-chat" href="#chat-pregoeiro" id="dash-card-chat">
         <div class="dash-card-ico"><svg class='icone-ph'><use href='#ph-chat-circle'></use></svg></div>
         <div class="dash-card-num" id="dash-num-chat">&ndash;</div>
-        <div class="dash-card-label">Novas mensagens do chat &middot; <span style="color:#22D3EE;">Abrir chat</span></div>
+        <div class="dash-card-label">Novas mensagens do chat &middot; <span style="color:var(--action-text,#1f4fd8);">Abrir chat</span></div>
       </a>
     </div>
 

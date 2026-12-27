@@ -250,7 +250,7 @@
     const pl = analise.placar;
     const linhas = analise.achados.map((a) => `<tr><td>${esc(NIVEL[a.nivel])}</td><td>${esc(a.item || '')}</td><td><b>${esc(a.titulo)}</b><br>${esc(a.texto)}</td><td>${esc(a.fonte)}</td></tr>`).join('');
     return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Análise da proposta do concorrente</title>
-<style>body{font:14px/1.5 Arial,sans-serif;margin:24px;color:#111}h1{font-size:20px}h2{font-size:16px;margin-top:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px;vertical-align:top;text-align:left}.aviso{border:2px solid #b54708;background:#fffaeb;padding:10px}pre{white-space:pre-wrap;font:14px/1.6 Arial,sans-serif}</style></head><body>
+<style>body{font:14px/1.5 Arial,sans-serif;margin:24px;color:#111}h1{font-size:20px}h2{font-size:16px;margin-top:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px;vertical-align:top;text-align:left}.aviso{border:2px solid #0891b2;background:#e3f9fd;padding:10px}pre{white-space:pre-wrap;font:14px/1.6 Arial,sans-serif}</style></head><body>
 <h1>Análise da proposta do concorrente${dados.concorrente ? `: ${esc(dados.concorrente)}` : ''}</h1>
 <p class="aviso">${esc(AVISO_RECURSO)}</p>
 <p><b>Nota de risco: ${pl.nota} de 100</b> (${esc(pl.faixa)}) · ${pl.erro} que podem desclassificar · ${pl.atencao} de atenção · ${pl.info} para saber${analise.precoFinal ? ` · preço do concorrente ${esc(reais(analise.precoFinal))}` : ''}${analise.referencia ? ` · orçamento ${esc(reais(analise.referencia))}` : ''}</p>

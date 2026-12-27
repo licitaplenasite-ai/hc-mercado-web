@@ -12,8 +12,8 @@
     AL: "27", SE: "28", BA: "29", MG: "31", ES: "32", RJ: "33", SP: "35", PR: "41", SC: "42", RS: "43", MS: "50", MT: "51", GO: "52", DF: "53" };
   const normalizar = (v) => String(v || "").normalize("NFD").replace(/[̀-ͯ'’]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const SELOS = {
-    verde: ["Costuma pagar em dia", "#1e7b3a", "#e6f4ea"],
-    amarelo: ["Paga, mas deixa parte das contas atrasar", "#8a5a00", "#fff4d6"],
+    verde: ["Costuma pagar em dia", "#1a42b8", "#e8effe"],
+    amarelo: ["Paga, mas deixa parte das contas atrasar", "#071b70", "#e3f9fd"],
     vermelho: ["Histórico de atraso relevante", "#a3221b", "#fde8e6"],
     sem_dados: ["Sem dados recentes no Tesouro", "#4a5565", "#eef0f3"],
   };

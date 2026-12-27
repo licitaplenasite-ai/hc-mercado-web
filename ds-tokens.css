@@ -17,12 +17,12 @@
   --action-text: #1f4fd8; /* Texto de link e botão terciário. Sobre branco ≈ 6,6:1. */
   --action-tint: #e8effe; /* Seleção de linha, item ativo de navegação, opção marcada. */
   --focus-ring: #1f4fd8; /* Anel de foco visível: 2px com deslocamento de 2px. */
-  --success-text: #0e6b4a; /* Texto e ícone de sucesso. Sobre success-bg ≈ 5,8:1. */
-  --success-bg: #e7f5ee; /* Fundo de chip e aviso de sucesso. */
-  --success-border: #a9dcc3; /* Borda de chip e aviso de sucesso. */
-  --attention-text: #8a4b00; /* Texto e ícone de atenção (prazo próximo, pendência). Sobre attention-bg ≈ 6,2:1. */
-  --attention-bg: #fff4e0; /* Fundo de chip e aviso de atenção. */
-  --attention-border: #f0cf95; /* Borda de chip e aviso de atenção. */
+  --success-text: #1a42b8; /* Sucesso = royal (paleta só azul + ciano, dono 27/12). Sobre success-bg ≈ 7:1. */
+  --success-bg: #e8effe; /* Fundo de chip e aviso de sucesso. */
+  --success-border: #3772f8; /* Borda de chip e aviso de sucesso (≈ 4:1). */
+  --attention-text: #071b70; /* Atenção = ciano com texto marinho (prazo próximo, pendência). Sobre attention-bg ≈ 15:1. Sem âmbar. */
+  --attention-bg: #e3f9fd; /* Fundo de chip e aviso de atenção. */
+  --attention-border: #0891b2; /* Borda de chip e aviso de atenção (ciano escuro ≈ 3,7:1). */
   --error-text: #b42318; /* Texto e ícone de erro (vencido, campo inválido). Sobre error-bg ≈ 5,7:1. */
   --error-bg: #fdecea; /* Fundo de chip e aviso de erro. */
   --error-border: #f2b8b2; /* Borda de campo inválido e aviso de erro. */
@@ -51,12 +51,12 @@
   --action-text: #8db0ff;
   --action-tint: #17264a;
   --focus-ring: #5e8bff;
-  --success-text: #7fd9b0;
-  --success-bg: #0f2e24;
-  --success-border: #1f5a45;
-  --attention-text: #f5c77a;
-  --attention-bg: #2e2110;
-  --attention-border: #5c4220;
+  --success-text: #8db0ff;
+  --success-bg: #17264a;
+  --success-border: #5e8bff;
+  --attention-text: #67e8f9;
+  --attention-bg: #0b2540;
+  --attention-border: #1597b5;
   --error-text: #ff9c92;
   --error-bg: #3a1816;
   --error-border: #6b2a24;
