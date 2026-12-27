@@ -32,7 +32,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <script src="supabase-config.js"></script><script src="trava-sessao.js"></script><script src="estado-tela.js"></script><noscript><meta http-equiv="refresh" content="0;url=login.html"></noscript><script src="plano-trava.js" defer></script>
 <script src="fetch-sessao.js"></script>
-<script src="resumo-modelo.js?v=ca4296c6b931"></script>
+<script src="resumo-modelo.js?v=82c92664009a"></script>
 <script src="resumo-email.js?v=bac81f5d9b2d"></script>
 <script src="capag.js?v=80af04aa6d9e"></script>
 <script src="defesa-licitante.js?v=0fc91f5a970b"></script>
@@ -4671,11 +4671,12 @@
   }
 
   // "010/2026" com ano 2026 fica "010/2026", não "010/2026/2026": fonte fora do PNCP já grava o ano no número
-  // (auditoria 27/12, também no "Processo" criado do edital). Sem número ou sem ano: "".
+  // (auditoria 27/12, também no "Processo" criado do edital). Número que já traz um ano ("5/2025", "010/26") vale como
+  // veio. Mesma regra em resumo-modelo.js, netlify/functions/lib/ia-edital.js e scripts/fontes/disputa.js.
   function numeroComAno(numero, ano) {
     if (!numero || !ano) return "";
     const n = String(numero).trim();
-    return n.endsWith(`/${ano}`) ? n : `${n}/${ano}`;
+    return /\/\d{2,4}$/.test(n) ? n : `${n}/${ano}`;
   }
 
   // Regra única com o boletim por e-mail (casar-termos.js): sem acento, plural = singular, palavras em qualquer ordem,
@@ -5515,7 +5516,9 @@
   // vale o fim das propostas (com hora, Brasília) contra agora; sem data, a situação da fonte.
   const SITUACAO_SEM_PROPOSTA = /encerrad|revogad|anulad|homologad|fracassad|desert|cancelad|suspens|habilita|julgament|adjudicad/i;
   function recebendoProposta(r, agora = Date.now()) {
-    const fim = instantePrazo(prazoEfetivo(r));
+    // "2026-12-18T00:00:00" (fieam.js grava assim) é só a data: vale até 23:59:59 de Brasília.
+    const prazo = prazoEfetivo(r);
+    const fim = instantePrazo(/^\d{4}-\d{2}-\d{2}T00:00(:00)?$/.test(String(prazo || "")) ? String(prazo).slice(0, 10) : prazo);
     if (fim !== null) return fim >= agora && !/revogad|anulad/i.test(String(r.situacaoCompraNome || ""));
     return !SITUACAO_SEM_PROPOSTA.test(String(r.situacaoCompraNome || r.situacao || ""));
   }
@@ -8119,7 +8122,9 @@
   // do PNCP, ou o objeto é o mesmo texto (sem acento, pontuação, travessão) ou um começa com o outro (40+ letras), sem
   // UF/município diferentes (vazio de um lado não impede), publicados até 7 dias um do outro e sem número/ano diferente.
   // Objeto genérico curto ("material de expediente") e compras de números diferentes nunca são juntados.
-  function semDuplicadoEntreFontes(lista) {
+  // localExigido (busca "Encontrar Licitações", revisão 27/12): texto igual só junta com UF e município iguais e
+  // presentes nos dois lados (merenda de Coari e de Tefé têm o mesmo texto padrão); sem município, só pelo vínculo do robô.
+  function semDuplicadoEntreFontes(lista, { localExigido = false } = {}) {
     const textoObjeto = (r) => normalizar(r.objeto).replace(/[^a-z0-9]+/g, " ").trim();
     const controles = new Set(lista.filter((r) => !r.fonte && r.numeroControlePNCP).map((r) => r.numeroControlePNCP));
     const mesmo = (a, b) => !a || !b || normalizar(a).trim() === normalizar(b).trim();
@@ -8128,8 +8133,10 @@
       || (digitos(a.numeroCompra) === digitos(b.numeroCompra) && (!a.anoCompra || !b.anoCompra || String(a.anoCompra) === String(b.anoCompra)));
     const perto = (a, b) => !a || !b || Math.abs(Date.parse(String(a).slice(0, 10)) - Date.parse(String(b).slice(0, 10))) <= 7 * 86400000;
     const dados = (r) => (r.fonte ? 0 : 100) + (r.orgao ? 8 : 0) + (r.numeroCompra ? 4 : 0) + (r.municipio ? 2 : 0) + (/^https:/i.test(r.link || "") ? 1 : 0);
+    const igualPresente = (a, b) => Boolean(a && b) && normalizar(a).trim() === normalizar(b).trim();
     const mesmoEdital = (a, b, ta, tb) => {
       const [curto, longo] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+      if (localExigido && !(igualPresente(a.uf, b.uf) && igualPresente(a.municipio, b.municipio))) return false;
       return curto.length >= 40 && (longo === curto || longo.startsWith(curto + " "))
         // Texto longo (80+ letras) igual não depende do local: órgão federal sai no PNCP com a UF da sede (Bonfim/RR, 04/12).
         && (curto.length >= 80 || (mesmo(a.uf, b.uf) && mesmo(a.municipio, b.municipio)))
@@ -9479,7 +9486,9 @@
         // Registros do Sistema S/AM não têm município discriminado (só UF) — mantém
         // esses passando direto pelo filtro em vez de escondê-los por falta de dado. Com município, o nome inteiro
         // ("Boa Vista" não traz "Boa Vista do Ramos"), também nas fontes fora do PNCP.
-        resultados = resultados.filter((r) => (r.fonte && !r.municipio) || normalizar(r.municipio).trim() === normalizar(municipioFiltro));
+        // Hífen, apóstrofo e espaço duplo não contam ("Pau-d'Arco" = "Pau d Arco").
+        const nomeMunicipio = (v) => normalizar(v).replace(/[-'’]/g, " ").replace(/\s+/g, " ").trim();
+        resultados = resultados.filter((r) => (r.fonte && !r.municipio) || nomeMunicipio(r.municipio) === nomeMunicipio(municipioFiltro));
       }
       if (uasgFiltro) {
         // UASG só existe pra órgãos federais/distritais — registros sem codigoUnidade
@@ -9539,7 +9548,7 @@
 
       // Mesmo edital no PNCP e numa fonte fora dele fica um cartão só; mais recente primeiro (auditoria 27/12).
       const quando = (r) => { const ms = Date.parse(r.publicacao || ""); return Number.isFinite(ms) ? ms : -Infinity; };
-      resultados = semDuplicadoEntreFontes(resultados).sort((a, b) => quando(b) - quando(a));
+      resultados = semDuplicadoEntreFontes(resultados, { localExigido: true }).sort((a, b) => quando(b) - quando(a));
 
       if (seq !== opBuscaSeq) return;
       if (anterior && falhaConexao) {

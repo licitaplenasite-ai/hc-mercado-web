@@ -447,7 +447,9 @@ def _passa_no_jornal(e, f):
     if not all(_contem_termo(texto_objeto, p) for p in _palavras_do_texto(f.get("limitar")) if _palavras_termo(p)):
         return False
     # Nome inteiro: "Boa Vista" não traz "Boa Vista do Ramos".
-    if f.get("municipio") and _norm(f["municipio"]) != _norm(unidade.get("municipioNome")):
+    # Hifen, apostrofo e espaco duplo nao contam ("Pau-d'Arco" = "Pau d Arco").
+    nome_municipio = lambda v: _norm(re.sub(r"[-'’]", " ", v or ""))  # noqa: E731
+    if f.get("municipio") and nome_municipio(f["municipio"]) != nome_municipio(unidade.get("municipioNome")):
         return False
     if f.get("orgaoTexto") and _norm(f["orgaoTexto"]) not in _norm(orgao.get("razaoSocial")):
         return False
@@ -1921,19 +1923,23 @@ def enviar_jornal(j, pool, historico, cabecalhos=None, achados=None):
             editais.extend(pool.get(uf, []))
         chave = "jornal:" + str(j["id"])
         vistos = set(historico.get(chave, []))
-        # Mesmo recorte do boletim principal (editais_do_dia): só o publicado na edição, sem o que vence em até 7 dias.
+        # Mesmo recorte do boletim principal (regra do dono): o dia só com o publicado na edição (editais_do_dia) e o que
+        # vence em até 7 dias no bloco vermelho. Vencendo ainda não avisado neste jornal também dispara o e-mail: senão a
+        # dispensa publicada hoje com prazo de 3 dias nunca chegava (revisão 27/12).
         agora = agora_brasilia()
         do_dia = editais_do_dia(editais, dias_da_edicao(agora.date()), agora, vistos)
         novos = [e for e in filtrar_jornal(do_dia, j["filtro"], achados) if e.get("numeroControlePNCP") not in vistos]
-        if not novos:
+        vencendo = filtrar_jornal(editais_vencendo(editais, agora), j["filtro"], achados)
+        vencendo_novo = [e for e in vencendo if e.get("numeroControlePNCP") not in vistos]
+        if not novos and not vencendo_novo:
             log("Jornal " + j["nome"] + ": nada novo, sem e-mail.")
             return
         numero = registrar_edicao({"id": j["cliente_id"], "email": j["email"], "nome": j["empresa"] or j["nome"], "palavras_chave": [j["nome"]]},
                                   hoje_brasilia(), novos, chave, j["nome"])
         cab = dict((cabecalhos or {}).get(j["cliente_id"]) or {}, numero=numero)
-        enviar_email(j["email"], j["empresa"] or j["nome"], novos, j["nome"], chave, cab)
+        enviar_email(j["email"], j["empresa"] or j["nome"], novos, j["nome"], chave, cab, vencendo=vencendo)
         registrar_log_boletim(destino, "enviado", len(novos))
-        historico[chave] = list(vistos | {e.get("numeroControlePNCP") for e in novos})
+        historico[chave] = list(vistos | {e.get("numeroControlePNCP") for e in novos + vencendo})
         log("Jornal " + j["nome"] + ": " + str(len(novos)) + " edital(is) enviado(s).")
     except Exception as e:
         log("ERRO no jornal " + j["nome"] + ": " + str(e))

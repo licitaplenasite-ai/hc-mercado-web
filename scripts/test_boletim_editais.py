@@ -81,7 +81,7 @@ def test_boletim_por_empresa_e_jornal_viram_emails_separados(monkeypatch):
     monkeypatch.setattr(be, "buscar_pool_por_uf", lambda ufs: {"AM": [_edital(1, "Papel sulfite A4")], "SP": [_edital(2, "Café torrado", uf="SP", municipio="São Paulo")]})
     monkeypatch.setenv("JORNAIS_SEMPRE", "1")
     enviados = []
-    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", *a: enviados.append((nome, filtro, len(eds))))
+    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, filtro="", *a, **k: enviados.append((nome, filtro, len(eds))))
     be.main()
     # Boletim antigo da conta some (a conta já usa filtro por empresa); um e-mail por empresa e um pelo jornal.
     assert enviados == [("HCM", "papel", 1), ("RYMO", "café", 1), ("HCM", "Sulfite", 1)]
@@ -1227,7 +1227,7 @@ def test_regra_de_palavras_igual_a_do_node():
     casos = [["Material hospitalar", "ar"], ["Aquisição de pneu aro 15", "pneus"], ["Contratação de mão de obra", "obra"],
              ["aquisição de pães e refeições", "pão"], ["lençóis hospitalares", "lençol"], ["medicamentos diversos", "medic"],
              ["guarda-chuva", "guarda chuva"], ["ônibus escolar", "ônibus"], ["papéis e combustíveis", "papel"], ["bens móveis", "bem"],
-             ["serviço de manobra", "obra"], ["material elétrico", "\u0301"]]
+             ["serviço de manobra", "obra"], ["material elétrico", "\u0301"], ["placa nº 12", "no"], ["ﬁltro de óleo", "filtro"]]
     js = "const C=require(process.argv[1]);process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(([t,p])=>C.contem(t,p))))"
     r = subprocess.run(["node", "-e", js, be.CASAR_TERMOS_JS, json.dumps(casos)], capture_output=True, text=True, encoding="utf-8", check=True)
     assert json.loads(r.stdout) == [be._contem_termo(t, p) for t, p in casos]
@@ -1238,6 +1238,7 @@ def test_municipio_do_jornal_pelo_nome_inteiro_e_sem_valor_fora_da_faixa():
     ramos = _edital(2, "Papel", municipio="Boa Vista do Ramos")
     assert be._passa_no_jornal(boa_vista, {"municipio": "boa vista"})
     assert not be._passa_no_jornal(ramos, {"municipio": "Boa Vista"})
+    assert be._passa_no_jornal(_edital(6, "Papel", municipio="Pau-d'Arco"), {"municipio": "pau  d arco"}), "hífen, apóstrofo e espaço duplo"
     assert not be._passa_no_jornal(_edital(3, "Papel"), {"valorMax": "1000"}), "sem valor não passa só com o máximo"
     assert not be._passa_no_jornal(_edital(4, "Papel", valorTotalEstimado=0), {"valorMax": "1000"}), "0 = sigiloso"
     assert be._passa_no_jornal(_edital(5, "Papel", valorTotalEstimado=500), {"valorMax": "1000"})
@@ -1257,7 +1258,7 @@ def test_revogada_fora_do_dia_e_suspensa_fora_do_vencendo():
     assert be.editais_vencendo(eds, agora) == []
 
 
-def test_jornal_usa_o_recorte_do_dia_sem_os_vencendo(monkeypatch):
+def test_jornal_usa_o_recorte_do_dia_e_vencendo_no_bloco_vermelho(monkeypatch):
     agora = _br(2026, 12, 29, 7, 0)  # terça
     monkeypatch.setattr(be, "agora_brasilia", lambda: agora)
     hoje_longe = _pub(1, "2026-12-29T06:00:00")
@@ -1267,11 +1268,19 @@ def test_jornal_usa_o_recorte_do_dia_sem_os_vencendo(monkeypatch):
     enviados = []
     monkeypatch.setattr(be, "registrar_edicao", lambda *a, **k: 1)
     monkeypatch.setattr(be, "registrar_log_boletim", lambda *a, **k: None)
-    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, *a, **k: enviados.append([e["objetoCompra"] for e in eds]))
+    monkeypatch.setattr(be, "enviar_email", lambda email, nome, eds, *a, vencendo=None, **k: enviados.append(
+        ([e["objetoCompra"] for e in eds], [e["objetoCompra"] for e in vencendo or []])))
     historico = {}
     jornal = {"id": "j1", "nome": "Papel", "empresa": "HCM", "filtro": {"palavrasRaw": "papel", "ufs": ["AM"]}, "cliente_id": "c1", "email": "t@example.invalid"}
     be.enviar_jornal(jornal, pool, historico)
-    assert enviados == [["Papel 1"]]
+    # Dia só com o publicado; o que vence em 3 dias vai no bloco vermelho do mesmo e-mail.
+    assert enviados == [(["Papel 1"], ["Papel 2"])]
+    be.enviar_jornal(jornal, pool, historico)
+    assert len(enviados) == 1, "nada novo na rodada seguinte: sem e-mail"
+    # Só uma dispensa que vence logo, sem publicado novo: o e-mail sai mesmo assim (revisão 27/12).
+    dispensa = _pub(4, "2026-12-29T06:30:00", dataEncerramentoProposta="2027-01-02T09:00:00")
+    be.enviar_jornal(jornal, {"AM": [hoje_longe, dispensa]}, historico)
+    assert enviados[-1] == ([], ["Papel 4"])
 
 
 def test_hora_do_email_diz_o_fuso():

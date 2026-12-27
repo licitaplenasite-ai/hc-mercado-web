@@ -39,6 +39,7 @@ test("órgão sem acento, município pelo nome inteiro e UASG sem zeros à esque
   const municipios = [{ id: "bv", municipio: "Boa Vista" }, { id: "ramos", municipio: "Boa Vista do Ramos" },
     { id: "diario-coari", municipio: "Coari", fonte: "Diário" }, { id: "sistema-s", fonte: "SENAC" }];
   assert.deepEqual(filtrar(municipios, { municipioFiltro: "boa vista" }), ["bv", "sistema-s"]);
+  assert.deepEqual(filtrar([{ id: "pau", municipio: "Pau-d'Arco" }], { municipioFiltro: "pau  d arco" }), ["pau"], "hífen, apóstrofo e espaço duplo");
   assert.deepEqual(filtrar([{ id: "a", codigoUnidade: "070022" }, { id: "b", codigoUnidade: "70023" }, { id: "c" }], { uasgFiltro: "70022" }), ["a"]);
   assert.deepEqual(filtrar([{ id: "a", codigoUnidade: "70022" }], { uasgFiltro: "070022" }), ["a"]);
 });
@@ -50,9 +51,11 @@ test("Recebendo proposta: fim das propostas já passado sai; sem data, vale a si
     { id: "bll-habilitacao", situacaoCompraNome: "HABILITAÇÃO" },
     { id: "sem-data", situacaoCompraNome: "Recebendo propostas" },
     { id: "revogado", encerramento: "2027-01-10T09:00:00", situacaoCompraNome: "Revogada" },
+    { id: "fieam-hoje", encerramento: "2026-12-27T00:00:00" }, // só a data: vale até 23:59 de hoje
+    { id: "fieam-ontem", encerramento: "2026-12-26T00:00:00" },
   ];
-  assert.deepEqual(filtrar(lista, { situacaoFiltro: "recebendo_proposta" }), ["aberto", "sem-data"]);
-  assert.equal(filtrar(lista, { situacaoFiltro: "todos" }).length, 5, "'Todas' não filtra");
+  assert.deepEqual(filtrar(lista, { situacaoFiltro: "recebendo_proposta" }), ["aberto", "sem-data", "fieam-hoje"]);
+  assert.equal(filtrar(lista, { situacaoFiltro: "todos" }).length, 7, "'Todas' não filtra");
 });
 
 test("excluir por palavra inteira: 'ar' não tira 'material hospitalar'", () => {
@@ -65,6 +68,8 @@ test("número com o ano já dentro não repete o ano", () => {
   assert.equal(numeroComAno("33", "2026"), "33/2026");
   assert.equal(numeroComAno("", 2026), "");
   assert.equal(numeroComAno("10", null), "");
+  assert.equal(numeroComAno("5/2025", 2026), "5/2025", "ano diferente já no número");
+  assert.equal(numeroComAno("010/26", 2026), "010/26", "ano com 2 dígitos");
 });
 
 test("valor 0 no cartão sai como 'Não informado'", () => {
@@ -72,5 +77,19 @@ test("valor 0 no cartão sai como 'Não informado'", () => {
 });
 
 test("resultado da busca sem duplicado entre fontes e do mais recente para o mais antigo", () => {
-  assert.match(html, /resultados = semDuplicadoEntreFontes\(resultados\)\.sort\(\(a, b\) => quando\(b\) - quando\(a\)\);/);
+  assert.match(html, /resultados = semDuplicadoEntreFontes\(resultados, \{ localExigido: true \}\)\.sort\(\(a, b\) => quando\(b\) - quando\(a\)\);/);
+});
+
+test("busca: texto padrão igual em municípios diferentes não junta; mesmo município junta; vínculo do robô junta", () => {
+  const dedup = new Function(`${["normalizar", "controlePncpDe", "semDuplicadoEntreFontes"].map(funcao).join("\n")}; return semDuplicadoEntreFontes;`)();
+  const texto = "aquisição de gêneros alimentícios para a merenda escolar da rede municipal de ensino, conforme termo de referência";
+  const coari = { id: "coari-pncp", numeroControlePNCP: "1-1-000001/2026", objeto: texto, uf: "AM", municipio: "Coari", publicacao: "2026-12-20" };
+  const tefe = { id: "tefe-diario", fonte: "Diário AAM", numeroControlePNCP: "fonte:x:1", objeto: texto, uf: "AM", municipio: "Tefé", publicacao: "2026-12-20" };
+  const semMunicipio = { id: "sem-mun", fonte: "Diário AAM", numeroControlePNCP: "fonte:x:2", objeto: texto, uf: "AM", publicacao: "2026-12-20" };
+  const coariDiario = { ...tefe, id: "coari-diario", numeroControlePNCP: "fonte:x:3", municipio: "Coari" };
+  const ligado = { ...semMunicipio, id: "ligado", numeroControlePNCP: "fonte:x:4", numeroControlePncpVinculado: "1-1-000001/2026", vinculoRegra: 2 };
+  const ids = (l, o) => dedup(l, o).map((r) => r.id);
+  assert.deepEqual(ids([coari, tefe, semMunicipio, coariDiario, ligado], { localExigido: true }), ["coari-pncp", "tefe-diario", "sem-mun"]);
+  // Calendário do boletim continua como antes (texto longo igual junta sem olhar o local).
+  assert.deepEqual(ids([coari, tefe]), ["coari-pncp"]);
 });
