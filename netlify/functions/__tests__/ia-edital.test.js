@@ -446,3 +446,42 @@ test("chamarIA usa o Gemini primeiro, com o contrato estruturado, e a Groq só c
     if (anterior === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = anterior;
   }
 });
+
+test("enfileirarDossie só diz ok quando gravou na fila; falha de infraestrutura volta sem status (não bloqueia)", async () => {
+  const fetchOriginal = global.fetch;
+  const chaveOriginal = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const { enfileirarDossie } = require("../_dossies_persistidos");
+  try {
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const semChave = await enfileirarDossie("1-1-000001/2026");
+    assert.equal(semChave.ok, false);
+    assert.equal(semChave.status, undefined);
+    assert.match(semChave.motivo, /chave/);
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "teste";
+    global.fetch = async () => ({ ok: false, status: 500 });
+    const recusado = await enfileirarDossie("1-1-000001/2026");
+    assert.deepEqual([recusado.ok, recusado.status], [false, undefined]);
+    assert.match(recusado.motivo, /HTTP 500/);
+    global.fetch = async () => { throw new TypeError("rede"); };
+    assert.equal((await enfileirarDossie("1-1-000001/2026")).ok, false);
+    global.fetch = async () => ({ ok: true });
+    assert.equal((await enfileirarDossie("1-1-000001/2026")).ok, true);
+  } finally {
+    global.fetch = fetchOriginal;
+    if (chaveOriginal === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = chaveOriginal;
+  }
+});
+
+test("aviso do ZIP grande só promete o robô com a fila confirmada a tempo; senão, frase neutra", async () => {
+  const { avisosComFila } = require("../lib/ia-edital").__test;
+  const { AVISO_LINK, AVISO_ROBO } = require("../_pergunta_pdf");
+  const avisos = [`ZIP com PDF grande demais para abrir na hora (tr.pdf). ${AVISO_LINK}`, "outro aviso"];
+  assert.match((await avisosComFila(avisos, Promise.resolve({ ok: true })))[0], new RegExp(AVISO_ROBO.slice(0, 20)));
+  assert.deepEqual(await avisosComFila(avisos, Promise.resolve({ ok: false, motivo: "fila sem chave de serviço" })), avisos);
+  assert.deepEqual(await avisosComFila(avisos, Promise.resolve(null)), avisos);
+  assert.deepEqual(await avisosComFila(avisos, null), avisos);
+  const lenta = new Promise((ok) => setTimeout(() => ok({ ok: true }), 200));
+  const inicio = Date.now();
+  assert.deepEqual(await avisosComFila(avisos, lenta, 30), avisos);
+  assert.ok(Date.now() - inicio < 150, "não espera a fila além do prazo");
+});

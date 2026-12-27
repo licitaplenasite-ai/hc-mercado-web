@@ -323,11 +323,12 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
           // o .doc/.rar ou o PDF escaneado sumiam e o anexo aparecia como lido por inteiro (revisão 27/12/2026).
           const arquivos = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/i.test(e.entryName));
           const entradas = arquivos.filter((e) => /\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName));
-          // Planilha, desenho, imagem e texto de apoio só viram aviso informativo (não deixam a leitura "parcial" nem
-          // travam defesa/cache); documento (.doc, .odt, .rar, .7z…) que pode ter exigência continua pendência.
+          // Planilha, desenho, xml e texto de apoio só viram aviso informativo (não deixam a leitura "parcial" nem
+          // travam defesa/cache). Imagem pode ser o TR escaneado e documento (.doc, .odt, .rar…) pode ter exigência:
+          // continuam pendência.
           for (const e of arquivos) {
             if (entradas.includes(e)) continue;
-            if (/\.(xlsx?|ods|csv|dwg|dxf|jpe?g|png|xml|txt)$/i.test(e.entryName)) entradasZipInformativas.push(e.entryName);
+            if (/\.(xlsx?|ods|csv|dwg|dxf|xml|txt)$/i.test(e.entryName)) entradasZipInformativas.push(e.entryName);
             else entradasZipPuladas.push(`${e.entryName} (formato não lido automaticamente)`);
           }
           const prioritariasZip = entradas.filter((e) => PALAVRAS_DOCUMENTO_PRINCIPAL.test(e.entryName));
@@ -1490,7 +1491,8 @@ exports.handler = async (event) => {
         if (ehRoboInterno && cacheDoBlob) await salvarDossiePersistido(edital.numeroControlePNCP, cache);
         const novaLeitura = !ehRoboInterno && pedidoDeNovaLeitura(body, cache);
         const fila = novaLeitura ? await enfileirarDossie(edital.numeroControlePNCP, { novaLeitura: true, usuario: sessao.userId }) : { ok: true };
-        if (!fila.ok) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
+        // Só o teto diário (429) bloqueia; falha da fila sem status segue respondendo (fail-open).
+        if (!fila.ok && fila.status) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
         return {
           statusCode: 200,
           headers,
@@ -1525,7 +1527,7 @@ exports.handler = async (event) => {
   if (modo === "resumo" && edital.numeroControlePNCP) {
     if (!ehRoboInterno) {
       const fila = await enfileirarDossie(edital.numeroControlePNCP, { usuario: sessao.userId });
-      if (!fila.ok) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
+      if (!fila.ok && fila.status) return { statusCode: fila.status, headers, body: JSON.stringify({ erro: fila.erro }) };
     }
     // Opt-in apenas do processo de homologação local; nenhum parâmetro do cliente ativa a leitura.
     if (!ehRoboInterno && process.env.LEITURA_DOCUMENTAL_LOCAL === "1" && fichaIdentificada(edital)) {
@@ -1597,7 +1599,7 @@ exports.handler = async (event) => {
   const documental = require("../_pergunta_documental");
   const pagamento = modo === "pergunta" && documental.responderPagamento(textoEdital, pergunta);
   if (pagamento) return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(pagamento, coberturaLeitura?.parcial, false), estrutura: null, textoEdital, fonteLida, motivoFonteNaoLida,
-    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false, coberturaLeitura?.documentosNaoLidos), erro: null }) };
+    evidencias: documental.citacoesPagamento(textoEdital, pergunta, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, false, coberturaLeitura?.documentosNaoLidos, coberturaLeitura?.documentosInformativos), erro: null }) };
   if (modo !== "resumo" && !haProvedorConfigurado(process.env)) {
     // Texto para o cliente; o nome das variáveis (GEMINI_API_KEY etc.) fica só no log do servidor.
     console.warn("ia-edital: nenhum provedor de IA configurado (GEMINI_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_AI_TOKEN ou GROQ_API_KEY)");
@@ -1632,7 +1634,7 @@ exports.handler = async (event) => {
     // evidencias/avisos: citação estruturada da Plena (trecho literal, documento, página, cláusula e link oficial),
     // montada aqui a partir das fontes validadas; o texto da IA nunca vira link nem página.
     return { statusCode: 200, headers, body: JSON.stringify({ resposta: documental.avisarCobertura(resposta, coberturaLeitura?.parcial, contexto.selecaoParcial), estrutura: null, textoEdital: textoEdital || null, fonteLida, motivoFonteNaoLida,
-      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial, coberturaLeitura?.documentosNaoLidos), erro: null }) };
+      evidencias: documental.citacoesDocumentais(r.texto, contexto.fontes, edital.numeroControlePNCP), avisos: documental.avisosDeCobertura(coberturaLeitura?.parcial, contexto.selecaoParcial, coberturaLeitura?.documentosNaoLidos, coberturaLeitura?.documentosInformativos), erro: null }) };
   }
 
   // modo === "resumo"
@@ -1810,6 +1812,17 @@ exports.handler = async (event) => {
 };
 
 // Pergunta sem dossiê pronto (ou de fonte fora do PNCP): lê o PDF na hora com o Gemini (_pergunta_pdf.js).
+// A fila roda em paralelo ao download; o resultado só decide o aviso do ZIP grande: promete o robô só com
+// fila confirmada em até `ms`; sem resposta a tempo (ou falha), fica a frase neutra do link.
+async function avisosComFila(avisos, fila, ms = 3000) {
+  if (!fila) return avisos;
+  let relogio;
+  const res = await Promise.race([fila, new Promise((ok) => { relogio = setTimeout(() => ok(null), ms); })]);
+  clearTimeout(relogio);
+  const { AVISO_LINK, AVISO_ROBO } = require("../_pergunta_pdf");
+  return res?.ok ? avisos.map((a) => a.replace(AVISO_LINK, AVISO_ROBO)) : avisos;
+}
+
 // Mesma cota diária da pergunta com dossiê; a leitura completa entra na fila para as próximas perguntas.
 const CAMPOS_FICHA_PERGUNTA = ["objeto", "orgao", "numero", "modalidade", "municipio", "uf", "encerramento", "dataAbertura", "valor", "fonte"];
 async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInterno }) {
@@ -1823,10 +1836,12 @@ async function perguntarLendoPdf({ edital, pergunta, headers, sessao, ehRoboInte
   const base = pncp ? { ...edital, ...((await buscarFichaCanonica(numero)) || {}) } : edital;
   const ficha = Object.fromEntries(CAMPOS_FICHA_PERGUNTA.filter((c) => base[c] !== undefined && base[c] !== null && base[c] !== "")
     .map((c) => [c, String(base[c]).slice(0, 2000)]));
-  const leituraPedida = Boolean((await fila)?.ok);
-  const r = await require("../_pergunta_pdf").responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
-    pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura, leituraPedida });
+  const leitorPdf = require("../_pergunta_pdf");
+  const r = await leitorPdf.responderLendoPdf({ edital: { numeroControlePNCP: numero, link: edital.link }, ficha,
+    pergunta: require("../_cpf").semCpf(pergunta.trim()), selecionar: selecionarDocumentosParaLeitura });
+  r.avisos = await avisosComFila(r.avisos, fila);
   return { statusCode: 200, headers, body: JSON.stringify({ resposta: [r.resposta, ...r.avisos].join("\n\n"), estrutura: null, fonteLida: r.lidoDoPdf, leituraNaHora: true,
     documento: r.documento, avisos: r.avisos, evidencias: [], dossieEmPreparacao: pncp, erro: null }) };
 }
 exports.__test.perguntarLendoPdf = perguntarLendoPdf;
+exports.__test.avisosComFila = avisosComFila;

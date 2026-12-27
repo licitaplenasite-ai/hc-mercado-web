@@ -161,6 +161,10 @@ async function pdfDoZip(bytes) {
 }
 const ehPdf = (bytes) => String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-";
 
+// Fim do aviso do ZIP grande: promete o robô só quando a leitura entrou mesmo na fila.
+const AVISO_ROBO = "Já pedi a leitura completa ao robô: pergunte de novo em alguns minutos.";
+const AVISO_LINK = "Abra o PDF pelo link do edital.";
+
 // Baixa o primeiro candidato que for PDF e couber no limite. Retorna { doc, bytes } ou null, com avisos.
 async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar, leituraPedida = false) {
   for (const doc of candidatos) {
@@ -174,7 +178,7 @@ async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar, leituraPe
     if (ehPdf(bytes)) return { doc, bytes };
     const doZip = String.fromCharCode(...bytes.subarray(0, 4)) === "PK\u0003\u0004" ? await pdfDoZip(bytes) : null;
     if (doZip?.bytes) return { doc: { ...doc, nome: `${doc.nome} (${doZip.nome})` }, bytes: doZip.bytes };
-    if (doZip?.grandes) avisos.push(`O arquivo "${doc.nome}" é um ZIP com PDF grande demais para abrir na hora (${doZip.grandes.slice(0, 3).join(", ")}). ${leituraPedida ? "Já pedi a leitura completa ao robô: pergunte de novo em alguns minutos." : "Abra o PDF pelo link do edital."}`);
+    if (doZip?.grandes) avisos.push(`O arquivo "${doc.nome}" é um ZIP com PDF grande demais para abrir na hora (${doZip.grandes.slice(0, 3).join(", ")}). ${leituraPedida ? AVISO_ROBO : AVISO_LINK}`);
     // DOCX/imagem/ZIP sem PDF: o Gemini não lê; tenta o próximo documento.
   }
   return null;
@@ -285,4 +289,4 @@ async function responderLendoPdf({ edital, pergunta, ficha, selecionar, leituraP
   return { resposta: formatarResposta(j, baixado.doc.nome), documento: { nome: baixado.doc.nome, url: baixado.doc.url }, avisos, lidoDoPdf: true };
 }
 
-module.exports = { responderLendoPdf, documentosDaPagina, urlPermitida, MAX_BYTES_PDF };
+module.exports = { responderLendoPdf, documentosDaPagina, urlPermitida, MAX_BYTES_PDF, AVISO_ROBO, AVISO_LINK };
