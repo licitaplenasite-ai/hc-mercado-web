@@ -218,3 +218,25 @@ test("bomba de zip: arquivo acima de 40 MB e soma acima de 60 MB não são desco
     assert.equal(r.coberturaLeitura.parcial, true);
   } finally { global.fetch = originalFetch; }
 });
+
+test("zip com planilha, .doc, .rar, imagem e mais de 12 PDFs: tudo que não vira texto fica como não lido (revisão 27/12)", async () => {
+  const zip = new AdmZip();
+  zip.addFile("edital.docx", docxComTexto(`Prazo de entrega de 15 dias corridos contados do empenho. ${"Demais condições no termo de referência. ".repeat(6)}`));
+  for (const nome of ["planilha.xlsx", "modelo.doc", "anexos.rar", "foto.jpg"]) zip.addFile(nome, Buffer.from("conteudo"));
+  zip.addFile("corrompido.pdf", Buffer.from("%PDF-1.4 lixo"));
+  for (let i = 1; i <= 12; i++) zip.addFile(`extra${i}.pdf`, Buffer.from("%PDF-1.4 lixo"));
+  const corpo = zip.toBuffer();
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => /\/arquivos$/.test(url)
+    ? new Response(JSON.stringify([{ sequencialDocumento: 1, titulo: "anexos.zip" }]))
+    : new Response(corpo);
+  try {
+    const r = await __test.buscarTextoEdital(NUMERO, { ocrPDF: null });
+    assert.match(r.texto || "", /Prazo de entrega de 15 dias/);
+    const aviso = r.coberturaLeitura.documentosNaoLidos.join(" | ");
+    for (const nome of ["planilha.xlsx", "modelo.doc", "anexos.rar", "foto.jpg"]) assert.match(aviso, new RegExp(`${nome.replace(".", "\\.")} \\(formato não lido`));
+    assert.match(aviso, /corrompido\.pdf \((arquivo corrompido|sem texto)/);
+    assert.match(aviso, /limite de 12 arquivos por zip/);
+    assert.equal(r.coberturaLeitura.parcial, true);
+  } finally { global.fetch = originalFetch; }
+});

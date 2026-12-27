@@ -144,6 +144,8 @@ async function pdfDoZip(bytes) {
       compactado: dv.getUint32(p + 20, true), tamanho: dv.getUint32(p + 24, true), local: dv.getUint32(p + 42, true) });
     p += 46 + tamNome + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
   }
+  // PDF comprimido grande não é aberto aqui (CPU): quem chama avisa que a leitura do robô vai responder.
+  const grandes = entradas.filter((e) => /\.pdf$/i.test(e.nome) && e.metodo === 8 && e.compactado > MAX_COMPACTADO_ZIP).map((e) => e.nome.split("/").pop());
   const pdfs = entradas.filter((e) => /\.pdf$/i.test(e.nome) && (e.metodo === 0 || (e.metodo === 8 && e.compactado <= MAX_COMPACTADO_ZIP)) && e.local + 30 <= bytes.length)
     .sort((a, b) => pesoNome(a.nome) - pesoNome(b.nome) || b.tamanho - a.tamanho);
   for (const e of pdfs) {
@@ -155,7 +157,7 @@ async function pdfDoZip(bytes) {
       if (conteudo && ehPdf(conteudo)) return { nome: e.nome.split("/").pop(), bytes: conteudo };
     } catch (_) { /* entrada corrompida: tenta a próxima */ }
   }
-  return null;
+  return grandes.length ? { grandes } : null;
 }
 const ehPdf = (bytes) => String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-";
 
@@ -171,7 +173,8 @@ async function baixarPrimeiroPdf(candidatos, fetchFn, avisos, validar) {
     if (!bytes) { grande(`mais de ${MAX_BYTES_PDF / 1048576} MB`); continue; }
     if (ehPdf(bytes)) return { doc, bytes };
     const doZip = String.fromCharCode(...bytes.subarray(0, 4)) === "PK\u0003\u0004" ? await pdfDoZip(bytes) : null;
-    if (doZip) return { doc: { ...doc, nome: `${doc.nome} (${doZip.nome})` }, bytes: doZip.bytes };
+    if (doZip?.bytes) return { doc: { ...doc, nome: `${doc.nome} (${doZip.nome})` }, bytes: doZip.bytes };
+    if (doZip?.grandes) avisos.push(`O arquivo "${doc.nome}" é um ZIP com PDF grande demais para abrir na hora (${doZip.grandes.slice(0, 3).join(", ")}). Já pedi a leitura completa ao robô: pergunte de novo em alguns minutos.`);
     // DOCX/imagem/ZIP sem PDF: o Gemini não lê; tenta o próximo documento.
   }
   return null;

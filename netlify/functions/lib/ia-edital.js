@@ -309,28 +309,34 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
             return texto ? [texto] : [];
           }
 
-          const entradas = zip.getEntries().filter((e) => !e.isDirectory && (/\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName)));
+          // Todo arquivo de dentro do zip que não vira texto fica registrado (com o motivo): sem isso a planilha,
+          // o .doc/.rar ou o PDF escaneado sumiam e o anexo aparecia como lido por inteiro (revisão 27/12/2026).
+          const arquivos = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/i.test(e.entryName));
+          const entradas = arquivos.filter((e) => /\.(pdf|docx)$/i.test(e.entryName) || profundidade === 0 && /\.zip$/i.test(e.entryName));
+          for (const e of arquivos) if (!entradas.includes(e)) entradasZipPuladas.push(`${e.entryName} (formato não lido automaticamente)`);
           const prioritariasZip = entradas.filter((e) => PALAVRAS_DOCUMENTO_PRINCIPAL.test(e.entryName));
           const ordemZip = [...prioritariasZip, ...entradas.filter((e) => !prioritariasZip.includes(e))];
+          for (const e of ordemZip.slice(12)) entradasZipPuladas.push(`${e.entryName} (limite de 12 arquivos por zip)`);
           const textos = [];
-          for (const entrada of ordemZip.slice(0, 12)) {
+          for (const [k, entrada] of ordemZip.slice(0, 12).entries()) {
             try {
               // Bomba de descompactação: o tamanho declarado é conferido antes de abrir e o real depois.
               if (entrada.header.size > MAX_BYTES_ENTRADA_ZIP || entrada.header.size > orcamento.restante) {
-                entradasZipPuladas.push(entrada.entryName);
+                entradasZipPuladas.push(`${entrada.entryName} (limite de descompactação do zip)`);
                 continue;
               }
               const conteudo = entrada.getData();
               orcamento.restante -= conteudo.length;
               if (conteudo.length > MAX_BYTES_ENTRADA_ZIP || orcamento.restante < 0) {
-                entradasZipPuladas.push(entrada.entryName);
+                for (const e of ordemZip.slice(k, 12)) entradasZipPuladas.push(`${e.entryName} (limite de descompactação do zip)`);
                 break;
               }
               if (/\.zip$/i.test(entrada.entryName)) { textos.push(...await textosDoArquivo(conteudo, profundidade + 1, orcamento)); continue; }
               const texto = /\.docx$/i.test(entrada.entryName) ? await textoDeDocx(conteudo) : await textoDePdf(conteudo);
               if (texto) textos.push(`\n--- ${entrada.entryName} ---\n${texto}`);
+              else entradasZipPuladas.push(`${entrada.entryName} (sem texto extraível; pode ser escaneado)`);
             } catch (eInterno) {
-              // tenta o próximo arquivo dentro do zip
+              entradasZipPuladas.push(`${entrada.entryName} (arquivo corrompido ou ilegível)`);
             }
           }
           return textos;
@@ -440,7 +446,7 @@ async function buscarTextoEdital(numeroControlePNCP, { limiteDocumentos = MAX_DO
         }
         if (!textos.length) throw new Error("Formato ilegível ou documento sem texto");
         documentosLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento})`);
-        if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): ${entradasZipPuladas.join(", ")} não aberto(s) (limite de descompactação do zip)`);
+        if (entradasZipPuladas.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}): não lido(s) dentro do zip: ${entradasZipPuladas.join("; ")}`);
         if (paginasPoucoTexto.length) documentosNaoLidos.push(`${doc.titulo || "Documento"} (#${doc.sequencialDocumento}), páginas ${paginasPoucoTexto.join(", ")}: pouco texto extraível; conferir imagens e tabelas`);
         for (const texto of textos) {
           const rotulo = `${doc.titulo || doc.tipoDocumentoNome || "Documento"} (#${doc.sequencialDocumento})`;

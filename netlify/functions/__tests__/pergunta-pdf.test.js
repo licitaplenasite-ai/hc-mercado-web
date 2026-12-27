@@ -166,5 +166,6 @@ test("PDF comprimido acima de 512 KB dentro do ZIP não é descompactado na hora
   const r = await responderLendoPdf({ edital: { numeroControlePNCP: NUMERO }, pergunta: "?", ficha, selecionar, env, fetchFn });
   assert.equal(r.lidoDoPdf, false);
   assert.match(r.resposta, /https:\/\/pncp\.gov\.br\/app\/editais\//);
+  assert.match(r.avisos.join(" "), /ZIP com PDF grande demais.*EDITAL\.pdf.*leitura completa ao robô/);
   assert.equal(chamadas.some((c) => c.url.includes("generativelanguage")), false);
 });
