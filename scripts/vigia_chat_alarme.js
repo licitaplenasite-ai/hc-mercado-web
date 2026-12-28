@@ -120,7 +120,7 @@ async function rodar({ rest = require("./supabase_dados").restFetch, agora = Dat
     c.sem_email = await chatSemEmail(rest, agora);
     if (c.sem_email && !(await jaAvisou())) {
       await avisar(`${c.sem_email} aviso(s) do chat do pregoeiro esperam e-mail há mais de ${PRESO_MIN} min: o envio está falhando ` +
-        "(confira o ZEPTOMAIL_TOKEN e o log do vigia) ou o pregão não tem e-mail de quem cadastrou", [], { env: { ...env, GITHUB_RUN_ID: "" }, buscar });
+        "(confira o ZEPTOMAIL_TOKEN e o log do vigia) ou o robô de lembretes parou", [], { env: { ...env, GITHUB_RUN_ID: "" }, buscar });
       estado = { ...estado, sem_email_em: new Date(agora).toISOString() };
       await salvarEstado(estado);
       c.avisou = true;
