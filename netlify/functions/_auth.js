@@ -193,8 +193,8 @@ async function exigirUsuarioAprovado(event) {
 
 // Teto por IP das rotas sem login (teste de ataque 19/11, M5: script anônimo esgotava a cota do Cloudflare ou fazia
 // o PNCP/Compras.gov bloquear nosso IP de saída). Desde 20/11 os proxies pncp-*/comprasgov-* exigem login aprovado
-// (exigirAprovadoComLimite, que mantém este teto diário por IP); sem login, só com o teto por IP, ficam pncp-baixar
-// (link aberto pelo navegador, sem cabeçalho de token), busca-publica e convenios-publico (landing).
+// (exigirAprovadoComLimite, que mantém este teto diário por IP); sem login, só com o teto por IP, fica só pncp-baixar
+// (link aberto pelo navegador, sem cabeçalho de token). A landing não chama nenhuma function.
 // IP: só o cabeçalho que a própria plataforma define (mesma regra de portal-cliente.js): cf-connecting-ip no runtime
 // do Workers, x-nf-client-connection-ip fora dele. O banco recebe HMAC-SHA256(chave de serviço, IP), nunca o IP.
 // Sem IP confiável (ambiente local) ou sem chave de serviço não limita; falha do contador também não bloqueia
@@ -243,7 +243,7 @@ async function contarUso(identidade, funcao) {
 }
 const funcaoDoMinuto = (nomeFuncao) => `${nomeFuncao}@${new Date().toISOString().slice(0, 16)}`;
 
-// porMinuto > 0 soma um teto curto por IP (páginas e links sem login, como pncp-baixar e a busca da landing).
+// porMinuto > 0 soma um teto curto por IP (páginas e links sem login, como pncp-baixar).
 async function limitarPorIp(event, nomeFuncao, limite = LIMITE_PROXY_POR_IP, porMinuto = 0) {
   const ip = ipConfiavel(event);
   if (!ip || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { ok: true };
