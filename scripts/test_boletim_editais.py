@@ -1331,3 +1331,5 @@ def test_sesc_am_do_sistema_s_chega_ao_email_como_no_painel(monkeypatch):
     def fora(caminho):
         raise RuntimeError("fora do ar")
     assert be.somar_sistema_s({"AM": []}, {"AM"}, ler=fora) == {"AM": []}  # falha não derruba o boletim
+    for ruim in ("x", [None], {"a": 1}, [1, "y"]):  # blob mal formado não derruba a rodada
+        assert be.somar_sistema_s({"AM": []}, {"AM"}, ler=lambda _p, r=ruim: [{"dado": {"registros": r}}]) == {"AM": []}

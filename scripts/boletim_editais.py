@@ -701,14 +701,20 @@ def somar_sistema_s(pool, ufs, ler=None):
         log("AVISO: Sistema S/AM indisponivel (" + str(e) + "); boletim segue sem ele.")
         return pool
     somadas = 0
-    for r in registros:
-        uf = str(r.get("uf") or "").upper()
-        situacao = str(r.get("situacao") or "").lower()
-        # Mesma regra do painel (sistemaSEstaAberta): so o que esta aberto ou em processo.
-        if (uf in ufs and r.get("numero") and r.get("fonte") not in FONTES_SISTEMA_S_JA_EM_FONTES_EXTRAS
-                and ("aberto" in situacao or "processo" in situacao)):
-            pool.setdefault(uf, []).append(edital_sistema_s(r))
-            somadas += 1
+    # Blob mal formado (gravacao parcial, edicao manual) nunca pode derrubar a rodada de todos os clientes.
+    try:
+        for r in registros if isinstance(registros, list) else []:
+            if not isinstance(r, dict):
+                continue
+            uf = str(r.get("uf") or "").upper()
+            situacao = str(r.get("situacao") or "").lower()
+            # Mesma regra do painel (sistemaSEstaAberta): so o que esta aberto ou em processo.
+            if (uf in ufs and r.get("numero") and r.get("fonte") not in FONTES_SISTEMA_S_JA_EM_FONTES_EXTRAS
+                    and ("aberto" in situacao or "processo" in situacao)):
+                pool.setdefault(uf, []).append(edital_sistema_s(r))
+                somadas += 1
+    except Exception as e:
+        log("AVISO: Sistema S/AM lido so em parte (" + str(e) + ").")
     log("Sistema S/AM somado ao boletim: " + str(somadas) + ".")
     return pool
 
