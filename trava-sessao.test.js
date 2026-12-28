@@ -316,3 +316,32 @@ test('fora das três leituras nada muda: outro select de clientes, contagem (Pre
   assert.equal(t.idas.length, 4);
   assert.deepEqual(chavesConta(t.ctx.sessionStorage), []);
 });
+
+// 28/12 (dono: "o voltar do Chrome vai aleatório"): no painel solto (destino do login) as seções do menu são botões com
+// replaceState (sem entrada no histórico); o voltar saía do sistema. Fora da casca, o clique em seção ou link do menu
+// entra na casca com replace (a tela solta não fica no histórico) e o botão da tela não chega a trocar a seção.
+function rodarSolta() {
+  const ida = [], ouvintes = {};
+  const ctx = {
+    location: { pathname: '/painel.html', search: '?edicao=1', hash: '#oportunidades', href: 'https://x.test/painel.html?edicao=1#oportunidades',
+      origin: 'https://x.test', replace: (u) => ida.push(u), assign: () => { throw new Error('assign deixa a tela solta no histórico'); } },
+    URL, document: { documentElement: { style: {} }, currentScript: { dataset: {} }, addEventListener: (t, f, cap) => { if (t === 'click' && cap === true) ouvintes.click = f; } },
+  };
+  ctx.window = ctx;
+  vm.runInNewContext(fonteTrava.slice(fonteTrava.indexOf('/* Casca única (25/11, casca.js)')), ctx);
+  return { ida, clicar: (alvo) => { const ev = { button: 0, target: { closest: () => alvo }, preventDefault() { ev.prevenido = true; }, stopImmediatePropagation() { ev.parado = true; } }; ouvintes.click(ev); return ev; } };
+}
+test('fora da casca, botão de seção do menu entra na casca com replace e não troca a seção da tela solta', () => {
+  const { ida, clicar } = rodarSolta();
+  const ev = clicar({ dataset: { alvo: 'boletim' }, hasAttribute: () => false });
+  assert.deepEqual(ida, ['/app#/painel?edicao=1#boletim']);
+  assert.ok(ev.prevenido && ev.parado);
+});
+test('fora da casca, link do menu para outra tela entra na casca com replace; link de fora segue', () => {
+  const { ida, clicar } = rodarSolta();
+  clicar({ href: 'https://x.test/processos.html?x=1', dataset: {}, hasAttribute: () => false });
+  assert.deepEqual(ida, ['/app#/processos?x=1']);
+  const ev = clicar({ href: 'https://www.hclicitacoes.com/', dataset: {}, hasAttribute: () => false });
+  assert.equal(ev.prevenido, undefined);
+  assert.equal(ida.length, 1);
+});

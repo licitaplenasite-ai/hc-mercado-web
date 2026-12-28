@@ -68,7 +68,8 @@
         if (sim) b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       }
       for (const p of area.querySelectorAll('[data-aba-painel]')) p.toggleAttribute('data-ativa', p.dataset.abaPainel === aba);
-      if (gravar && aberto && lerAba(win.location?.hash) !== aba) win.history?.replaceState?.(null, '', `${win.location.pathname}${win.location.search}#aba=${aba}`);
+      // history.state fica: guarda o marcador do processo (historico-processo.js) e o de modal (voltar-fecha-modal.js).
+      if (gravar && aberto && lerAba(win.location?.hash) !== aba) win.history?.replaceState?.(win.history.state, '', `${win.location.pathname}${win.location.search}#aba=${aba}`);
       if (focar) $(`aba-${aba}`)?.focus();
     }
 

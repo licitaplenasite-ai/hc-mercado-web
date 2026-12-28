@@ -276,14 +276,19 @@
     if (/^\/app(\.html)?$/.test(location.pathname)) return;
     document.addEventListener("click", function (ev) {
       if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-      var a = ev.target && ev.target.closest && ev.target.closest("#menu-principal a[href]");
-      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
-      var u = new URL(a.href, location.href);
+      var a = ev.target && ev.target.closest && ev.target.closest("#menu-principal a[href], #menu-principal button[data-alvo]");
+      if (!a || a.target === "_blank" || (a.hasAttribute && a.hasAttribute("download"))) return;
+      // 28/12 (dono: "o voltar do Chrome vai para outra ferramenta"): no painel solto (o login cai nele) as seções do menu
+      // são botões que só fazem replaceState, sem entrada no histórico; o voltar saía do sistema. O 1º clique em seção
+      // também entra na casca, onde cada troca é uma entrada.
+      var u = a.dataset && a.dataset.alvo ? new URL(location.pathname + location.search + "#" + a.dataset.alvo, location.href) : new URL(a.href, location.href);
       var tela = /^\/([a-z0-9-]+?)(?:\.html)?$/i.exec(u.pathname);
       if (u.origin !== location.origin || !tela) return;
       ev.preventDefault();
-      location.assign("/app#/" + tela[1] + u.search + u.hash);
-    });
+      ev.stopImmediatePropagation();
+      // replace: a tela solta sai do histórico; o voltar da casca não cai de novo nela (e dela de volta na casca).
+      location.replace("/app#/" + tela[1] + u.search + u.hash);
+    }, true);
     return;
   }
   var raiz = document.documentElement;

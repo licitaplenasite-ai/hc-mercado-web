@@ -28,6 +28,7 @@
       globalThis.location.replace('/login?voltar=' + encodeURIComponent('/sistema' + globalThis.location.search) + (codigo ? '&aviso=' + codigo : ''));
     };
   }
+  let historico = null; // historico-processo.js: liga depois do ctrl (um chama o outro)
   const ctrl = C.criarControlador({
     autenticacao,
     pedirLogin,
@@ -59,6 +60,7 @@
     abas: globalThis.LicitaProcessoAbas || null,
     confirmar: (mensagem) => globalThis.confirm(mensagem),
     busca: globalThis.location.search,
+    aoAbrirProcesso: (c) => historico?.abriu(c),
     // "Mudou algo no edital?" do Hoje segue a empresa da vista ('' = todas); o próprio módulo some sem dados ou sem a tabela.
     aoMudarVista: (empresaId) => {
       if (cliente) void globalThis.LicitaMonitorProcesso?.montarHoje({ alvo: doc.getElementById('hoje-monitor'), cliente, abrir: (e, p) => ctrl.abrirProcesso(e, p), empresaId });
@@ -77,11 +79,19 @@
     f.elements.password.value = '';
     ctrl.entrar(email, password);
   });
+  // Retorno na hora do clique (28/12, dono: "clico em Abrir processo e não abre"): a consulta leva segundos.
+  function abrirComAviso(botao) {
+    if (botao.disabled) return;
+    const texto = botao.textContent;
+    botao.disabled = true;
+    botao.textContent = 'Abrindo…';
+    Promise.resolve(ctrl.abrirProcesso(botao.dataset.empresa, botao.dataset.processo)).catch(() => {}).finally(() => { botao.disabled = false; botao.textContent = texto; });
+  }
   // Delegação: os botões são recriados a cada renderização do Hoje.
   doc.getElementById('hoje-lista').addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     const abrir = alvo ? alvo.closest('button[data-processo]') : null;
-    if (abrir) { ctrl.abrirProcesso(abrir.dataset.empresa, abrir.dataset.processo); return; }
+    if (abrir) { abrirComAviso(abrir); return; }
     const preparo = alvo ? alvo.closest('button[data-preparar-empresa]') : null;
     if (preparo) { ctrl.prepararEmpresa(preparo.dataset.prepararEmpresa); return; }
     const novo = alvo ? alvo.closest('button[data-novo-empresa]') : null;
@@ -90,7 +100,7 @@
   // Meu dia: "Abrir processo" de prazo, sessão ou certidão abre o processo na própria tela (os links vão direto).
   doc.getElementById('hoje-meu-dia')?.addEventListener('click', (ev) => {
     const abrir = ev.target instanceof Element ? ev.target.closest('button[data-processo]') : null;
-    if (abrir) ctrl.abrirProcesso(abrir.dataset.empresa, abrir.dataset.processo);
+    if (abrir) abrirComAviso(abrir);
   });
   const formNovo = doc.getElementById('form-novo-processo');
   formNovo.addEventListener('submit', (ev) => {
@@ -102,7 +112,10 @@
     ctrl.fecharNovoProcesso();
     formNovo.reset();
   });
-  doc.getElementById('voltar-hoje').addEventListener('click', () => { ctrl.voltarHoje(); });
+  if (typeof globalThis.criarHistoricoProcesso === 'function') {
+    historico = globalThis.criarHistoricoProcesso(globalThis, { reabrir: (e, p) => ctrl.abrirProcesso(e, p), voltar: () => ctrl.voltarHoje() });
+  }
+  doc.getElementById('voltar-hoje').addEventListener('click', () => { if (historico) historico.voltarPeloBotao(); else ctrl.voltarHoje(); });
   doc.getElementById('sair').addEventListener('click', () => { ctrl.sair(); });
   doc.getElementById('tentar').addEventListener('click', () => { ctrl.tentarNovamente(); });
   doc.getElementById('empresa-ativa').addEventListener('change', (ev) => { ctrl.selecionarEmpresa(ev.currentTarget.value); });

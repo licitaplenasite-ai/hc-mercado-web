@@ -162,3 +162,59 @@ test('primeira abertura: esqueleto enquanto consulta, e o catálogo é guardado 
   assert.deepEqual(guardados.map((g) => [g.nome, g.empresa]), [['hoje:catalogo', HCM]]);
   assert.equal('accessToken' in guardados[0].dado, false, 'o token nunca vai para o salvo');
 });
+
+// 28/12 (dono: "clico em Abrir processo e não abre"): a consulta leva segundos e nada aparecia. Regras: aviso na hora,
+// limpo ao abrir; clique duplo não faz duas consultas; abrir avisa o histórico (voltar do Chrome volta ao Hoje).
+test('abrir processo mostra "Abrindo o processo…" na hora, limpa ao abrir, clique duplo consulta uma vez e avisa o histórico', async () => {
+  const g = carregar();
+  const dom = criarDom();
+  let consultas = 0, soltar;
+  const fetch = async (url) => {
+    if (url === '/qa/login') return { ok: true, status: 200, json: async () => ({}) };
+    if (url === '/qa/session') return { ok: true, status: 200, json: async () => CATALOGO };
+    if (url === '/api/kit-documentos') { consultas++; await new Promise((r) => { soltar = r; }); return { ok: true, status: 200, json: async () => ({ empresa: { id: HCM, razaoSocial: 'HCM' }, processo: { id: 'p-hcm', numero: '90001/2026' }, itens: [] }) }; }
+    throw new Error('rota não prevista: ' + url);
+  };
+  const abertos = [];
+  const ctrl = g.LicitaPlenaComercialControlador.criarControlador({ doc: dom, fetch, storage: memoria({ [CHAVE]: HCM }), kit: { montar: () => ({ fechar() {} }) },
+    identificacao: { montar: () => ({ abrir() {}, limpar() {}, fechar() {} }) }, aoAbrirProcesso: (c) => abertos.push(c) });
+  await ctrl.entrar('x', 'y');
+  const p1 = ctrl.abrirProcesso(HCM, 'p-hcm');
+  const p2 = ctrl.abrirProcesso(HCM, 'p-hcm');
+  assert.equal(p1, p2, 'segundo clique segue a mesma abertura');
+  assert.equal(dom.getElementById('app-aviso').textContent, 'Abrindo o processo…');
+  await new Promise((r) => setImmediate(r));
+  soltar();
+  await p1;
+  assert.equal(consultas, 1);
+  assert.equal(dom.getElementById('app-aviso').textContent, '');
+  assert.equal(ctrl.estado().visao, 'processo');
+  assert.equal(JSON.stringify(abertos), JSON.stringify([{ empresaId: HCM, processoId: 'p-hcm' }]));
+  ctrl.voltarHoje();
+  await ctrl.abrirProcesso(HCM, 'p-hcm'); // mesmo processo já montado: só reexibe, mas ganha entrada no histórico de novo
+  assert.equal(abertos.length, 2);
+});
+
+test('com token do supabase-js à mão, o pedido não espera a consulta da sessão que corre ao fundo', async () => {
+  const g = carregar();
+  const chamadas = [];
+  let soltarSessao;
+  const auth = {
+    sessao: ({ comCatalogo } = {}) => (comCatalogo ? new Promise((r) => { soltarSessao = () => r({ estado: 'ok', sessao: CATALOGO }); }) : Promise.resolve({ estado: 'ok', sessao: CATALOGO })),
+    token: async () => 'tok',
+  };
+  const fetch = async (url, op) => { chamadas.push([url, op?.headers?.Authorization]); return { ok: false, status: 403, json: async () => ({}) }; };
+  const salvo = { lerDados: () => ({ dado: { ...CATALOGO, accessToken: undefined } }), guardarDados() {} };
+  const contexto = { globalThis: { URLSearchParams, EstadoTela: salvo } };
+  for (const f of ['app-comercial-core.js', 'app-comercial-controlador.js', 'meu-dia.js']) vm.runInNewContext(fs.readFileSync(f, 'utf8'), contexto);
+  const dom = criarDom();
+  const ctrl = contexto.globalThis.LicitaPlenaComercialControlador.criarControlador({ doc: dom, fetch, storage: memoria({ [CHAVE]: HCM }), autenticacao: auth,
+    kit: { montar: () => ({ fechar() {} }) }, identificacao: { montar: () => ({ abrir() {}, limpar() {}, fechar() {} }) } });
+  const inicio = ctrl.iniciar();
+  await new Promise((r) => setImmediate(r));
+  await ctrl.abrirProcesso(HCM, 'p-hcm');
+  assert.deepEqual(chamadas, [['/api/kit-documentos', 'Bearer tok']], 'consultou sem esperar o catálogo ao fundo');
+  soltarSessao();
+  await inicio;
+  void g;
+});

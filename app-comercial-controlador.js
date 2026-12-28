@@ -5,6 +5,7 @@
   const CORE = global.LicitaPlenaComercialCore;
   const MSG = {
     carregando: 'Verificando sua sessão…',
+    abrindoProcesso: 'Abrindo o processo…',
     entrando: 'Entrando…',
     encerrando: 'Encerrando sessão…',
     sessaoExpirada: 'Sua sessão expirou. Entre novamente.',
@@ -105,11 +106,12 @@
 
   // pedirLogin(mensagem): produção não tem formulário próprio; quando a casca cai no login, quem chama redireciona
   // para o login.html. Sem ele (QA), o formulário da própria página continua sendo usado.
-  function criarControlador({ doc, fetch, storage, kit, identificacao, itens = null, portal = globalThis.LicitaPortalCliente || null, esteira = null, anterior = null, monitor = null, documentos = null, robo = null, abas = null, confirmar = null, autenticacao = null, pedirLogin = null, busca = '', aoMudarVista = null }) {
+  function criarControlador({ doc, fetch, storage, kit, identificacao, itens = null, portal = globalThis.LicitaPortalCliente || null, esteira = null, anterior = null, monitor = null, documentos = null, robo = null, abas = null, confirmar = null, autenticacao = null, pedirLogin = null, busca = '', aoMudarVista = null, aoAbrirProcesso = null }) {
     const auth = autenticacao || autenticacaoQA(fetch);
     const el = (id) => doc.getElementById(id);
     let epoca = 0;
     let atual = null;
+    let abrindo = null;
     let ocupado = false;
     let sessao = null;
     let autorizados = [];
@@ -473,8 +475,13 @@
     // caminho QA, para o fetch sair no mesmo instante de antes.
     async function requisitarAutenticado(url, op = {}) {
       // Tela desenhada com o catálogo salvo (sem token): o pedido espera a consulta da sessão que corre ao fundo.
-      if (consultaAoFundo) await consultaAoFundo;
-      const token = auth.token ? await auth.token() : sessao?.accessToken;
+      // 28/12 (dono: "clico em Abrir processo e não abre"): com o token do supabase-js já à mão, não espera o catálogo
+      // inteiro; o servidor confere empresa e processo do mesmo jeito.
+      let token = auth.token ? await auth.token() : null;
+      if (!token) {
+        if (consultaAoFundo) await consultaAoFundo;
+        token = auth.token ? await auth.token() : sessao?.accessToken;
+      }
       const headers = { ...(op.headers || {}) };
       if (token) headers.Authorization = 'Bearer ' + token;
       return fetch(url, { ...op, headers });
@@ -599,6 +606,8 @@
       // Kit só monta com processo: contexto sem processoId nunca chega aqui.
       if (!candidato || typeof candidato.processoId !== 'string' || !candidato.processoId) return;
       const e = epoca;
+      // A consulta leva alguns segundos: sem este aviso o clique parecia não ter feito nada (28/12, dono).
+      aviso(MSG.abrindoProcesso, 'carregando');
       let falha = false;
       let consulta = null;
       const [confirmado] = await CORE.autorizarContextos([candidato], async (c) => {
@@ -673,8 +682,11 @@
         },
       });
       kitDoItem.atual = componente;
+      aviso('', '');
       atualizarVisao();
       el('area-titulo')?.focus?.();
+      // Entrada no histórico do navegador (app-comercial.js): o voltar do Chrome volta ao Hoje, não a outra ferramenta.
+      try { aoAbrirProcesso?.({ empresaId: contexto.empresaId, processoId: contexto.processoId }); } catch { /* histórico é opcional */ }
     }
 
     // Catálogo (empresas, processos, avisos do Hoje) na tela. false: conta sem empresa autorizada (tela de convite).
@@ -866,11 +878,17 @@
       // Mesmo par ainda montado: só reexibe o módulo (rascunho e contexto preservados, sem remontar).
       if (atual && componente && atual.empresaId === empresaId && atual.processoId === processoId) {
         if (visao !== 'processo') { visao = 'processo'; atualizarVisao(); el('area-titulo')?.focus?.(); }
+        try { aoAbrirProcesso?.({ empresaId, processoId }); } catch { /* histórico é opcional */ }
         return;
       }
       if (!podeTrocar()) return;
+      // Clique duplo no mesmo "Abrir processo" enquanto a consulta corre: segue a abertura que já está em andamento.
+      const chave = empresaId + '|' + processoId;
+      if (abrindo && abrindo.chave === chave && abrindo.epoca === epoca) return abrindo.p;
       ++epoca;
-      return selecionar(contexto);
+      const p = selecionar(contexto).finally(() => { if (abrindo && abrindo.p === p) abrindo = null; });
+      abrindo = { chave, p, epoca };
+      return p;
     }
 
     // Cadastro de processo: formulário no Hoje, só para empresa autorizada da descoberta.
