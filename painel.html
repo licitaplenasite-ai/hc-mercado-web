@@ -8583,9 +8583,8 @@
   function precisaAtualizarBoletim(base, cache, ultimaTentativa = 0) {
     const agora = Date.now();
     if (ultimaTentativa && agora - ultimaTentativa < BOL_REVALIDACAO_MS) return false;
-    // Filtro sem lista guardada (palavra nova, empresa nova): a base do robô só casa pelo objeto; o achado nos itens
-    // vem da busca do PNCP. Sem isto "papel A4" só aparecia no dia seguinte, pelo e-mail (27/12, RYMO).
-    if (!cache) return true;
+    // Decisão do dono (27/12): o Boletim é programação diária; palavra nova ou empresa nova vale da próxima rodada do
+    // robô em diante, sem consultar o PNCP na hora. Histórico é do "Encontrar licitações" (não sobrecarregar).
     if (agora - Date.parse(cache?.atualizadoAoVivoEm) < BOL_FRESCOR_MS) return false;
     const cobertura = Object.values(base?.coberturaPorUf || {});
     const datas = cobertura.length ? cobertura : [{ atualizadoEm: base?.atualizadoEm }];
