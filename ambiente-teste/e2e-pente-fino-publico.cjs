@@ -51,22 +51,15 @@ async function main() {
 
       await passo(`${tam} página de venda: links, âncoras, texto e rolagem`, p, async () => {
         await p.goto(SITE + '/index.html');
-        await p.waitForFunction(() => !/Carregando/.test(document.getElementById('cv-preview-lista').innerText), null, { timeout: 20000 });
         const n = await linksVivos(p);
         const t = await textoLimpo(p);
         exigir(/14 dias/.test(t) && !/\b5 dias/.test(t), 'dias de teste incoerentes');
-        exigir(/(Chegou 1 nova|Chegaram \d+ novas) licitaç/.test(await p.innerText('#email-titulo')), 'boletim de exemplo fora do formato do e-mail');
+        exigir(/(Chegou 1 nova|Chegaram \d+ novas) licitaç/.test(await p.innerText('.mail .ola')), 'boletim de exemplo fora do formato do e-mail');
         exigir(await semRolagemLateral(p), 'rolagem lateral');
         exigir(errosJs(p).length === 0, errosJs(p).join(' | '));
         return `${n} links internos ok`;
       });
-      await passo(`${tam} página de venda: busca vazia avisa, sugestão busca, tema e perguntas`, p, async () => {
-        await p.click('#busca-botao');
-        exigir(await p.isVisible('#busca-erro'), 'busca vazia sem aviso');
-        await p.click('.sugestao >> nth=0');
-        await p.waitForFunction(() => !/Consultando/.test(document.getElementById('busca-resultados').innerText) && document.getElementById('busca-resultados').innerText.trim(), null, { timeout: 20000 });
-        const res = await p.innerText('#busca-resultados');
-        exigir(/licitaç|Nenhuma licitação|não respondeu/i.test(res), 'busca sem resposta: ' + res.slice(0, 120));
+      await passo(`${tam} página de venda: tema e perguntas`, p, async () => {
         await p.click('#tema'); exigir(await p.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'tema');
         await p.click('#tema');
         for (const s of await p.$$('#perguntas summary')) await s.click();

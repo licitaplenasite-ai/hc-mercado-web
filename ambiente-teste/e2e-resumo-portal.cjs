@@ -116,19 +116,7 @@ async function main() {
       return `${chamadasIA.length} chamada(s) ao /api/ia-edital, todas do cache (doCache=true)`;
     });
 
-    const pub = await novaPagina(navegador);
-    await passo('busca pública: selo "Portal: …" e link "Acessar local da disputa"', pub, async () => {
-      await pub.goto(SITE + '/index.html');
-      await pub.fill('#busca-termo', TERMO); await pub.click('#busca-botao');
-      const li = pub.locator('#busca-resultados li.op', { hasText: TERMO }).first();
-      await li.waitFor({ timeout: 20000 }).catch(async () => { throw new Error('sem resultado: ' + (await pub.innerText('#busca-resultados')).slice(0, 300)); });
-      const chip = (await li.locator('.chip-portal').innerText()).trim();
-      exigir(chip === 'Portal: Compras.gov.br', `chip: "${chip}"`);
-      const a = li.getByRole('link', { name: /Acessar local da disputa/ });
-      exigir(await a.getAttribute('href') === LINK && await a.getAttribute('target') === '_blank', 'href/target do link');
-      await li.screenshot({ path: path.join(PRINTS, 'busca-publica-portal.png') });
-      return chip;
-    });
+    // busca pública saiu da landing (27/12): página de fora é só informação.
   } finally {
     await navegador.close();
     await servico('DELETE', `/rest/v1/dossies_editais?numero_controle_pncp=eq.${encodeURIComponent(NUMERO)}`).catch(() => {});
