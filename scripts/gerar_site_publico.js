@@ -425,7 +425,7 @@ function montarIndex(html, artigos) {
   const blog = `<ul class="grade-blog">${artigos.slice(0, 3).map((a) => `<li>${imgCapa(a.slug, "grade-blog-capa")}<p class="sobretitulo">${esc(CATEGORIAS[a.categoria])}</p><h3><a href="/blog/${a.slug}">${esc(a.titulo)}</a></h3><p>${esc(a.resumo)}</p></li>`).join("")}</ul>`;
   let saida = trocarBloco(html, "seo-cabeca", cabeca);
   saida = trocarBloco(saida, "do-blog", blog);
-  saida = trocarBloco(saida, "ferramentas", `<ul class="ferr-grade">${FERRAMENTAS.map((f) => cartaoFerramenta(f)).join("")}</ul>`);
+  // A grade de ferramentas do index é feita à mão (bento com telas ilustradas, 27/12); o gerador não a reescreve mais.
   return trocarBloco(saida, "mapa-do-site", mapaDoSite());
 }
 
