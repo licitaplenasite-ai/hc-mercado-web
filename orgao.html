@@ -316,6 +316,9 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       const escolhido = b.itens[b.ativo >= 0 ? b.ativo : 0];
       if (escolhido) { location.href = F.linkFicha({ cnpj: escolhido.cnpj, nome: escolhido.nome }); return; }
       if (b.semCatalogo && termo.length >= 3) { location.href = F.linkFicha({ nome: termo }); return; }
+      // 28/12 (varredura): sem resultado o botão só punha o foco no campo, e parecia não funcionar.
+      erro.textContent = 'Nenhum órgão encontrado com esse termo. Confira a grafia, tente a cidade, a sigla ou o CNPJ, ou tire o filtro de estado.';
+      campo.setAttribute('aria-invalid', 'true');
       campo.focus();
     });
     if (campo.value.trim()) b.pendente = pesquisar();

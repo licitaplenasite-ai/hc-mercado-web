@@ -6404,15 +6404,19 @@
         const empresaId = empresaOperacionalId;
         const edital = lerMapa("kanban-editais")[id];
         const status = lerMapa("status-licitacao")[id];
+        // 28/12 (varredura): a sincronização leva 2 s ou mais; sem texto o botão parecia travado.
+        const conteudoBtn = btn.innerHTML; // guarda o ícone junto
         btn.disabled = true;
+        btn.textContent = "Abrindo…";
         try {
           const pendente = sincronizacoesOperacionais.get(`${empresaId}:${id}`);
           if (pendente) await pendente;
           else await agendarSincronizacaoDossie(id, edital, status, true, empresaId);
-          if (empresaOperacionalId !== empresaId) return;
+          if (empresaOperacionalId !== empresaId) { btn.disabled = false; btn.innerHTML = conteudoBtn; return; }
           window.location.href = `processos?origem=${encodeURIComponent(id)}`;
         } catch (erro) {
           btn.disabled = false;
+          btn.innerHTML = conteudoBtn;
           avisarSincronizacaoOperacional("Não foi possível abrir o dossiê. Confira a empresa ativa e tente novamente.", true);
         }
       });

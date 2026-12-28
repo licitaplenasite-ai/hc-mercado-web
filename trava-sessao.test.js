@@ -352,3 +352,29 @@ test('fora da casca, .click() por código no botão de seção segue na tela sol
   assert.equal(ev.prevenido, undefined);
   assert.equal(ev.parado, undefined);
 });
+
+// 28/12 (varredura PC): na casca, o "Menu" do topo da tela segue a largura da JANELA (casca), não a do iframe.
+// Janela larga (menu lateral fixo): classe ausente, o CSS esconde o botão. Janela estreita: classe presente, botão aparece.
+function rodarNaCasca(larguraCelular) {
+  const classes = new Set(), ouvintesMq = [];
+  const mq = { matches: larguraCelular, addEventListener: (t, f) => { if (t === 'change') ouvintesMq.push(f); } };
+  const raiz = { style: {}, classList: { add: (c) => classes.add(c), toggle: (c, v) => (v ? classes.add(c) : classes.delete(c)) } };
+  const ctx = {
+    location: { pathname: '/painel.html', search: '', hash: '', href: 'https://x.test/painel.html', origin: 'https://x.test' },
+    URL, history: { pushState() {}, replaceState() {} },
+    document: { documentElement: raiz, head: { appendChild() {} }, currentScript: { dataset: {} }, createElement: () => ({}), addEventListener() {} },
+    addEventListener() {},
+  };
+  ctx.window = ctx;
+  ctx.parent = { __casca: { urlMudou() {}, desviar() {}, dadosMudaram() {}, gaveta() {}, pronta() {}, empresaMudou() {}, irAoLogin() {} }, matchMedia: () => mq };
+  vm.runInNewContext(fonteTrava.slice(fonteTrava.indexOf('/* Casca única (25/11, casca.js)')), ctx);
+  return { classes, mudar: (v) => { mq.matches = v; ouvintesMq.forEach((f) => f()); } };
+}
+test('na casca, o botão Menu da tela segue a largura da janela da casca (não a do iframe)', () => {
+  const larga = rodarNaCasca(false);
+  assert.ok(larga.classes.has('lp-na-casca'));
+  assert.ok(!larga.classes.has('lp-casca-celular'), 'janela larga: menu lateral fixo, o botão some');
+  larga.mudar(true);
+  assert.ok(larga.classes.has('lp-casca-celular'), 'janela estreitou: o botão volta a abrir a gaveta');
+  assert.ok(rodarNaCasca(true).classes.has('lp-casca-celular'));
+});

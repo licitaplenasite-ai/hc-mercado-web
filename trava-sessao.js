@@ -300,8 +300,15 @@
   raiz.classList.add("lp-na-casca");
   var estilo = document.createElement("style");
   estilo.textContent = ".lp-na-casca #menu-principal,.lp-na-casca #nav-gaveta-fundo{display:none!important}"
-    + "@media (min-width:769px){.lp-na-casca #nav-gaveta-btn,.lp-na-casca header .header-marca,.lp-na-casca header .app-marca,.lp-na-casca header .topo-marca-linha>.marca{display:none!important}}";
+    + ".lp-na-casca:not(.lp-casca-celular) #nav-gaveta-btn,.lp-na-casca:not(.lp-casca-celular) header .header-marca,.lp-na-casca:not(.lp-casca-celular) header .app-marca,.lp-na-casca:not(.lp-casca-celular) header .topo-marca-linha>.marca{display:none!important}";
   (document.head || raiz).appendChild(estilo);
+  // 28/12 (varredura): o @media aqui media o iframe (~616px com a janela em 769–1000px), não a janela; o "Menu" aparecia
+  // ao lado do menu lateral fixo e abria uma gaveta invisível. Vale a mesma regra da casca: a janela de topo até 768px.
+  var mqCelular = null;
+  try { mqCelular = window.parent.matchMedia ? window.parent.matchMedia("(max-width: 768px)") : null; } catch (e) { mqCelular = null; }
+  function marcarCelular() { raiz.classList.toggle("lp-casca-celular", !!(mqCelular && mqCelular.matches)); }
+  marcarCelular();
+  if (mqCelular && mqCelular.addEventListener) mqCelular.addEventListener("change", marcarCelular);
   document.addEventListener("click", function (ev) {
     if (!(ev.target && ev.target.closest && ev.target.closest("#nav-gaveta-btn"))) return;
     ev.stopImmediatePropagation();
