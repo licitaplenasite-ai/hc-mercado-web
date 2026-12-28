@@ -177,7 +177,46 @@
     return { texto, itens, bloqueadas, resto: Math.max(afazer.length - maximo, 0) };
   }
 
-  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, quadroAuditoria, quadroCobertura };
+  // Contato com o cliente (vender e acompanhar o teste): o dono abre o WhatsApp com a mensagem pronta, nada sai sozinho.
+  // Telefone do cadastro vem formatado "(92) 98193-7781"; sem DDD válido = sem botão.
+  function numeroWhatsApp(telefone) {
+    let n = String(telefone || '').replace(/\D/g, '');
+    if (n.length === 10 || n.length === 11) n = '55' + n;
+    return /^55\d{10,11}$/.test(n) ? n : null;
+  }
+  const diaMes = (iso) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' });
+  // c: { nome, categoria (pendente|teste|ativo|gratis|suspenso), teste_ate, email_confirmado (true|false|null = sem dado) }.
+  function mensagemContato(c, base) {
+    const nome = String((c && c.nome) || '').trim().split(/\s+/)[0] || 'tudo bem';
+    const site = (p) => new URL(p, base).href;
+    if (c.email_confirmado === false) {
+      return `Olá, ${nome}! Aqui é do LicitaPlena. Vi que você criou a sua conta, mas o e-mail ainda não foi confirmado. `
+        + 'Procure a mensagem "Confirme seu e-mail" (olhe também o spam), clique no botão e entre com o seu e-mail e senha. Se precisar, eu te ajudo por aqui.';
+    }
+    if (c.categoria === 'teste') {
+      return `Olá, ${nome}! Aqui é do LicitaPlena. Seu teste com tudo liberado vai${c.teste_ate ? ` até ${diaMes(c.teste_ate)}` : ' por 14 dias'}. `
+        + 'Quer ajuda para deixar o boletim com as palavras certas do seu ramo? Posso te mostrar em 10 minutos.';
+    }
+    if (c.categoria === 'gratis') {
+      return `Olá, ${nome}! Aqui é do LicitaPlena. Seu teste terminou e o boletim por e-mail continua chegando. `
+        + `Para voltar a ter tudo (resumo de edital com IA, Encontrar licitações, chat do pregoeiro), os planos estão aqui: ${site('assinar.html')}. O pagamento é por Pix.`;
+    }
+    return `Olá, ${nome}! Aqui é do LicitaPlena. Passando para saber se está tudo certo com o sistema e se posso ajudar em algo.`;
+  }
+  function linkWhatsApp(telefone, texto) {
+    const n = numeroWhatsApp(telefone);
+    return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto)}` : null;
+  }
+  // Cadastros dos últimos N dias (o mais novo primeiro), só titulares: colaborador convidado não é venda nova.
+  function cadastrosRecentes(contas, agora, dias = 7) {
+    const limite = agora - dias * 86400000;
+    return (Array.isArray(contas) ? contas : [])
+      .filter((c) => c && c.criado_em && new Date(c.criado_em).getTime() >= limite && !(c.titular_id && c.titular_id !== c.id))
+      .sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+  }
+
+  const api = { ROBOS, TOTAL_UFS, haQuanto, classificarRobo, coberturaEstados, motivoFalhaBoletim, alarmesSaude, resumoPreConsulta, resumoFontesExtras, quadroAuditoria, quadroCobertura,
+    numeroWhatsApp, mensagemContato, linkWhatsApp, cadastrosRecentes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AdminPainel = api;
 })();

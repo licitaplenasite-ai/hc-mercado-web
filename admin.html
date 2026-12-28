@@ -373,6 +373,11 @@
         <div id="lista-avisos" class="carregando">Carregando...</div>
       </div>
       <div class="cards-resumo" id="cards-resumo"><div class="carregando">Carregando resumo...</div></div>
+      <div class="cartao-lista" style="padding:20px 24px;margin-top:20px;">
+        <h3 style="margin-top:0;">Cadastros novos (últimos 7 dias)</h3>
+        <p class="nota-equipe">Quem acabou de criar a conta e está no teste de 14 dias. Chame no WhatsApp enquanto o interesse está quente: a mensagem já vem pronta, você confere e envia.</p>
+        <div class="tabela-rolavel" id="conteudo-novos"><div class="carregando">Carregando...</div></div>
+      </div>
     </div>
     <div id="secao-clientes" style="display:none;">
       <h2 class="titulo-tela">Clientes e assinaturas</h2>
@@ -386,12 +391,13 @@
       </div>
       <div class="erro" id="erro-auto-aprovacao" style="margin-bottom:14px;"></div>
       <div class="filtros barra-filtros" role="group" aria-label="Filtrar clientes">
-        <button type="button" data-filtro="pendente" class="ativo">Pendentes</button>
+        <!-- Com a aprovação automática ligada, ninguém fica pendente: abrir em "Todos" (mais novo primeiro). -->
+        <button type="button" data-filtro="todos" class="ativo">Todos</button>
         <button type="button" data-filtro="teste">Em teste</button>
         <button type="button" data-filtro="ativo">Ativos</button>
-        <button type="button" data-filtro="gratis">Grátis</button>
+        <button type="button" data-filtro="gratis">Teste encerrado</button>
         <button type="button" data-filtro="suspenso">Suspensos</button>
-        <button type="button" data-filtro="todos">Todos</button>
+        <button type="button" data-filtro="pendente">Pendentes</button>
         <input type="search" id="busca-clientes" placeholder="Buscar nome, e-mail, CNPJ ou nº do cliente" aria-label="Buscar cliente">
       </div>
       <div class="cartao-lista">
@@ -599,7 +605,8 @@
 
 <script>
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  let filtroAtual = "pendente";
+  let filtroAtual = "todos";
+  let acessoContas = {}; // id -> { email_confirmado_em, ultimo_acesso } (admin_acesso_contas; vazio se o SQL ainda não rodou)
   let todosClientes = [];
 
   SenhaCaptchaUi.ligarOlhosDaSenha(document);
@@ -953,6 +960,7 @@
       configurarAcessoEquipe();
       atualizarBotaoAutoAprovacao();
       carregarHoje();
+      void carregarClientes(); // também enche "Cadastros novos" na tela Hoje
     }
   }
 
@@ -1150,10 +1158,26 @@
     const { data, error } = await sb.rpc("admin_listar_contas");
     if (error) {
       document.getElementById("conteudo-lista").innerHTML = '<div class="vazio">Erro ao carregar: ' + escapeHtml(error.message) + '. Tente de novo em instantes.</div>';
+      document.getElementById("conteudo-novos").innerHTML = '<div class="vazio">Cadastros indisponíveis agora.</div>';
       return;
     }
     todosClientes = data || [];
+    const acesso = await sb.rpc("admin_acesso_contas");
+    acessoContas = acesso.error ? {} : acesso.data || {};
     renderizarLista();
+    renderizarNovos();
+  }
+
+  function renderizarNovos() {
+    const alvo = document.getElementById("conteudo-novos");
+    const novos = AdminPainel.cadastrosRecentes(todosClientes, Date.now(), 7);
+    alvo.innerHTML = novos.length ? `<table><thead><tr><th>Cliente</th><th>Contato</th><th>Situação</th><th>Ações</th></tr></thead><tbody>${novos.map((c) => {
+      const cat = categoriaConta(c);
+      return `<tr><td><strong>${escapeHtml(c.nome)}</strong><br><span class="sub">${escapeHtml(c.empresa || "-")}${c.cnpj ? " · " + escapeHtml(c.cnpj) : ""}</span></td>
+        <td>${escapeHtml(c.email)}<br><span class="sub">${escapeHtml(c.telefone || "sem telefone")}</span></td>
+        <td><span class="badge ${cat}">${NOMES_CATEGORIA[cat]}</span><br><span class="sub">cadastro ${dataBr(c.criado_em)}</span>${linhaAcesso(c)}</td>
+        <td><div class="acoes">${botaoWhatsApp(c)}<button type="button" class="btn-detalhe" data-abrir-conta="${escapeHtml(c.id)}">Abrir cliente</button></div></td></tr>`;
+    }).join("")}</tbody></table>` : '<div class="vazio">Nenhum cadastro novo nos últimos 7 dias.</div>';
   }
 
   function categoriaConta(c) {
@@ -1163,7 +1187,22 @@
     if (c.efetivo?.plano === "gratis") return "gratis";
     return "ativo";
   }
-  const NOMES_CATEGORIA = { pendente: "Pendente", suspenso: "Suspenso", teste: "Em teste", gratis: "Grátis", ativo: "Ativo" };
+  const NOMES_CATEGORIA = { pendente: "Pendente", suspenso: "Suspenso", teste: "Em teste", gratis: "Teste encerrado", ativo: "Ativo" };
+  // E-mail confirmado e último acesso (sem o SQL admin_acesso_contas_20261228.sql, não mostra nada).
+  function linhaAcesso(c) {
+    const a = acessoContas[c.id];
+    if (!a) return "";
+    if (!a.email_confirmado_em) return '<br><span class="badge pendente">E-mail não confirmado</span>';
+    return `<br><span class="sub">${a.ultimo_acesso ? "último acesso " + dataBr(a.ultimo_acesso) : "nunca entrou"}</span>`;
+  }
+  function botaoWhatsApp(c) {
+    const a = acessoContas[c.id], cat = categoriaConta(c);
+    // "Teste encerrado" de quem já pagou e venceu é cobrança (aba Cobrança), não fim de teste: mensagem neutra.
+    const categoria = cat === "gratis" && c.assinatura?.situacao !== "teste" ? "vencida" : cat;
+    const link = AdminPainel.linkWhatsApp(c.telefone, AdminPainel.mensagemContato({ nome: c.nome, categoria, teste_ate: c.efetivo?.teste_ate,
+      email_confirmado: a ? Boolean(a.email_confirmado_em) : null }, location.href));
+    return link ? `<a class="btn-secundario" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : "";
+  }
 
   function renderizarLista() {
     const alvo = document.getElementById("conteudo-lista");
@@ -1180,7 +1219,7 @@
       const colaborador = c.titular_id && c.titular_id !== c.id;
       const plano = colaborador ? `<span class="sub">Colaborador de ${escapeHtml(c.titular_nome || "-")}</span>`
         : `${escapeHtml(e.nome || "-")}${e.plano !== e.plano_contratado && e.nome_contratado ? `<br><span class="sub">contratado: ${escapeHtml(e.nome_contratado)}</span>` : ""}${c.assinatura?.plano_solicitado ? `<br><span class="sub">pediu: ${escapeHtml(nomePlano(c.assinatura.plano_solicitado))}</span>` : ""}`;
-      const situacao = `<span class="badge ${cat}">${NOMES_CATEGORIA[cat]}</span>${cat === "teste" && e.teste_ate ? `<br><span class="sub">até ${dataBr(e.teste_ate)}</span>` : ""}${c.assinatura?.vence_em ? `<br><span class="sub">vence ${dataBr(c.assinatura.vence_em)}</span>` : ""}${c.criado_em ? `<br><span class="sub">cadastro ${dataBr(c.criado_em)}</span>` : ""}`;
+      const situacao = `<span class="badge ${cat}">${NOMES_CATEGORIA[cat]}</span>${cat === "teste" && e.teste_ate ? `<br><span class="sub">até ${dataBr(e.teste_ate)}</span>` : ""}${c.assinatura?.vence_em ? `<br><span class="sub">vence ${dataBr(c.assinatura.vence_em)}</span>` : ""}${c.criado_em ? `<br><span class="sub">cadastro ${dataBr(c.criado_em)}</span>` : ""}${linhaAcesso(c)}`;
       html += `<tr>
         <td><strong>${escapeHtml(c.nome)}</strong><br><span class="sub">${escapeHtml(c.empresa || "-")}${c.cnpj ? " · " + escapeHtml(c.cnpj) : ""}</span>${c.codigo != null ? `<br><span class="sub">Identificação do cliente: ${escapeHtml(String(c.codigo))}</span>` : ""}</td>
         <td>${escapeHtml(c.email)}<br><span class="sub">${escapeHtml(c.telefone || "-")}</span></td>
@@ -1190,6 +1229,7 @@
         <td>${c.uso_hoje}<br><span class="sub">${c.uso_30d} em 30 dias</span></td>
         <td><div class="acoes">
           <button class="btn-detalhe" data-detalhe="${escapeHtml(c.id)}">Abrir cliente</button>
+          ${botaoWhatsApp(c)}
           ${c.status !== "aprovado" ? `<button class="btn-aprovar" data-id="${escapeHtml(c.id)}" data-acao="aprovado">Aprovar</button>` : ""}
           ${c.status === "pendente" ? `<button class="btn-rejeitar" data-id="${escapeHtml(c.id)}" data-acao="rejeitado">Rejeitar</button>` : ""}
           ${c.status === "rejeitado" ? `<button class="btn-reverter" data-id="${escapeHtml(c.id)}" data-acao="pendente">Voltar para pendente</button>` : ""}
