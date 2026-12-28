@@ -27,8 +27,8 @@ function chaveLink() {
   const segredo = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return segredo ? crypto.createHmac("sha256", segredo).update("pncp-baixar-link-v1").digest() : null;
 }
-function assinatura(chave, cnpj, ano, sequencial, documento, nome, exp) {
-  return crypto.createHmac("sha256", chave).update([cnpj, ano, sequencial, documento, nome, exp].join("|")).digest("hex");
+function assinatura(chave, cnpj, ano, sequencial, documento, nome, exp, ver) {
+  return crypto.createHmac("sha256", chave).update([cnpj, ano, sequencial, documento, nome, exp, ver ? "1" : "0"].join("|")).digest("hex");
 }
 function linkAssinadoValido(q, cnpj, ano, sequencial, documento, nome) {
   const chave = chaveLink();
@@ -36,11 +36,9 @@ function linkAssinadoValido(q, cnpj, ano, sequencial, documento, nome) {
   const agora = Math.floor(Date.now() / 1000);
   // Vencido, ou com validade maior que a que o servidor dá (folga de 60 s para relógio), não vale.
   if (!chave || !exp || exp < agora || exp > agora + VALIDADE_LINK_S + 60 || typeof q.sig !== "string") return false;
-  const esperado = assinatura(chave, cnpj, ano, sequencial, documento, nome, exp);
+  const esperado = assinatura(chave, cnpj, ano, sequencial, documento, nome, exp, q.ver === "1");
   if (q.sig.length !== esperado.length) return false;
-  let dif = 0;
-  for (let i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ q.sig.charCodeAt(i);
-  return dif === 0;
+  return crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(q.sig));
 }
 
 exports.handler = async (event) => {
@@ -63,10 +61,13 @@ exports.handler = async (event) => {
     const usuario = await exigirUsuarioAprovado(event);
     if (!usuario.ok) return json(usuario.status, { erro: usuario.erro });
     if (q.assinar === "1") {
+      // Teto próprio para pedir link: cada pedido consulta o Supabase Auth (revisão 27/12).
+      const limAssinar = await limitarPorIp(event, "pncp-baixar-assinar", 600, 30);
+      if (!limAssinar.ok) return json(limAssinar.status, { erro: limAssinar.erro });
       const chave = chaveLink();
       if (!chave) return json(503, { erro: "Não foi possível preparar o arquivo agora. Tente de novo em instantes." });
       const exp = Math.floor(Date.now() / 1000) + VALIDADE_LINK_S;
-      const sig = assinatura(chave, cnpj, ano, sequencial, documento, nomeArquivo, exp);
+      const sig = assinatura(chave, cnpj, ano, sequencial, documento, nomeArquivo, exp, q.ver === "1");
       const nome = encodeURIComponent(q.nome || "edital.pdf");
       const link = `/api/pncp-baixar?cnpj=${cnpj}&ano=${ano}&sequencial=${sequencial}&documento=${documento}&nome=${nome}&exp=${exp}&sig=${sig}${q.ver === "1" ? "&ver=1" : ""}`;
       return json(200, { link });
