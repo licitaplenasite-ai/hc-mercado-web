@@ -18,7 +18,6 @@ import * as m0 from "../../netlify/functions/admin-excluir-cliente.js";
 import * as m1 from "../../netlify/functions/comprasgov-marca.js";
 import * as m2 from "../../netlify/functions/comprasgov-marcas-produto.js";
 import * as m3 from "../../netlify/functions/comprasgov-precos.js";
-import * as m4 from "../../netlify/functions/convenios-publico.js";
 import * as m5 from "../../netlify/functions/despesas-fornecedor.js";
 import * as m6 from "../../netlify/functions/enviar-resumo-edital.js";
 import * as m7 from "../../netlify/functions/gerar-checklist.js";
@@ -37,8 +36,6 @@ import * as m18 from "../../netlify/functions/kit-documentos.js";
 // Sistema CRM (/sistema): cadastro de processo e catálogo de empresas/processos do usuário.
 import * as m19 from "../../netlify/functions/criar-processo.js";
 import * as m20 from "../../netlify/functions/contextos-operacao.js";
-// Busca pública da landing (sem login; só colunas públicas, até 6 linhas, cache curto).
-import * as m21 from "../../netlify/functions/busca-publica.js";
 // Portal do cliente: página pública (sem login, desligada sem PORTAL_CLIENTE_LIGADO=1) e gestão dos links (logado).
 import * as m22 from "../../netlify/functions/portal-cliente.js";
 import * as m23 from "../../netlify/functions/portal-cliente-links.js";
@@ -95,7 +92,6 @@ const ROTAS = {
   "kit-documentos": m18,
   "criar-processo": m19,
   "contextos-operacao": m20,
-  "busca-publica": m21,
   "portal-cliente": m22,
   "portal-cliente-links": m23,
   "licitacao-anterior": m24,
@@ -121,7 +117,6 @@ const ROTAS = {
   "comprasgov-marca": m1,
   "comprasgov-marcas-produto": m2,
   "comprasgov-precos": m3,
-  "convenios-publico": m4,
   "despesas-fornecedor": m5,
   "enviar-duvida": m15,
   "enviar-resumo-edital": m6,
@@ -134,11 +129,6 @@ const ROTAS = {
   "pncp-itens": m12,
   "pncp-proxy": m13,
   sancoes: m14,
-};
-
-// Mesma regra do netlify.toml para a prévia pública da landing (vale só se o handler não definir).
-const CACHE_PADRAO = {
-  "convenios-publico": "public, max-age=300, stale-while-revalidate=3600",
 };
 
 // Os handlers leem process.env dentro da função (exceto GROQ_MODEL, lido na avaliação do módulo, que
@@ -164,5 +154,5 @@ export async function onRequest(context) {
   const modulo = ROTAS[nome];
   const handler = (modulo.default || modulo).handler || modulo.handler;
   // waitUntil: o Workers corta o que ainda roda depois da resposta; com ele, a renovação do cache (_cache_publico.js) termina.
-  return executarHandler(handler, context.request, { cacheControlPadrao: CACHE_PADRAO[nome], waitUntil: context.waitUntil?.bind(context) });
+  return executarHandler(handler, context.request, { waitUntil: context.waitUntil?.bind(context) });
 }

@@ -2,7 +2,7 @@
 // Portal onde a disputa acontece (pedido do dono, 19/11): o PNCP traz em cada contratação
 // "usuarioNome" (sistema que publicou) e "linkSistemaOrigem" (página do processo nesse sistema).
 // Aqui o nome vira o rótulo amigável que o licitante conhece e o link só passa se for http(s).
-// Sem DOM nem rede: painel.html, sistema.html (CRM) e a function busca-publica usam este arquivo.
+// Sem DOM nem rede: painel.html e sistema.html (CRM) usam este arquivo.
 // Variações levantadas numa amostra real de 1.350 contratações (_historico/portais-origem-pncp-20261119.md).
 (function (raiz) {
   "use strict";

@@ -54,13 +54,6 @@ test("multiValueHeaders gera um cabeçalho por valor", () => {
   assert.deepEqual(resposta.headers.getSetCookie(), ["a=1", "b=2"]);
 });
 
-test("Cache-Control padrão só entra quando o handler não define o seu", () => {
-  const padrao = "public, max-age=300, stale-while-revalidate=3600";
-  assert.equal(resultadoParaResponse({ statusCode: 200, body: "{}" }, { cacheControlPadrao: padrao }).headers.get("cache-control"), padrao);
-  const proprio = resultadoParaResponse({ statusCode: 200, headers: { "Cache-Control": "no-store" }, body: "{}" }, { cacheControlPadrao: padrao });
-  assert.equal(proprio.headers.get("cache-control"), "no-store");
-});
-
 test("executarHandler entrega o event ao handler e devolve o corpo JSON", async () => {
   const resposta = await executarHandler(async (event) => ({ statusCode: 201, body: JSON.stringify({ metodo: event.httpMethod, cnpj: event.queryStringParameters.cnpj }) }),
     new Request("https://x.test/api/sancoes?cnpj=9"));
