@@ -1300,3 +1300,36 @@ def test_hora_do_email_diz_o_fuso():
     agora = _br(2026, 12, 28, 7, 5)
     assert be.montar_assunto(None, agora).endswith("07:05 (horário de Brasília)")
     assert be._processado({"processado_em": agora}).endswith("(horário de Brasília)")
+
+
+def test_sesc_am_do_sistema_s_chega_ao_email_como_no_painel(monkeypatch):
+    # Auditoria 28/12: o SESC/AM (blob sistema_s_am) aparecia no Boletim do painel e nunca no e-mail.
+    agora = be.datetime(2026, 12, 28, 10, 0, tzinfo=be.timezone(be.timedelta(hours=-3)))
+    registros = [
+        {"fonte": "SESC/AM", "entidade": "SESC", "uf": "AM", "numero": "PE 40/2026", "dataPublicacao": "28/12/2026",
+         "dataAbertura": "20/01/2027", "modalidade": "Pregão Eletrônico", "situacao": "Aberto",
+         "objeto": "Aquisição de material de limpeza", "link": "https://www.sesc-am.com.br/licitacao/"},
+        {"fonte": "SESC/AM", "entidade": "SESC", "uf": "AM", "numero": "PE 41/2026", "dataPublicacao": "28/12/2026",
+         "dataAbertura": "20/01/2027", "situacao": "Fechado", "objeto": "Material de limpeza"},
+        # SENAC/AM já chega como fonte:senac_am (coletar_fontes_extras.js): do blob não entra, senão vem em dobro.
+        {"fonte": "SENAC/AM", "entidade": "SENAC", "uf": "AM", "numero": "PE 7/2026", "dataAbertura": "02/01/2027",
+         "situacao": "Em processo", "objeto": "Material de limpeza"},
+    ]
+    pedidos = []
+    def ler(caminho):
+        pedidos.append(caminho)
+        return [{"dado": {"registros": registros}}]
+    pool = be.somar_sistema_s({}, {"AM"}, ler=ler)
+    assert pedidos == ["dados_robo?chave=eq.sistema_s_am&select=dado"]
+    assert [e["numeroControlePNCP"] for e in pool["AM"]] == ["PE 40/2026"]
+    e = pool["AM"][0]
+    assert e["dataPublicacaoPncp"] == "2026-12-28" and e["dataSessao"] == "2027-01-20"
+    assert be.link_pncp(e) == "https://www.sesc-am.com.br/licitacao/"
+    assert be.filtrar_por_palavra_chave(pool["AM"], ["material de limpeza"]) == [e]
+    assert be.editais_do_dia(pool["AM"], {be.date(2026, 12, 28)}, agora) == [e]
+    assert be.somar_sistema_s({}, {"SP"}, ler=ler) == {}  # UF fora do filtro não entra
+    def fora(caminho):
+        raise RuntimeError("fora do ar")
+    assert be.somar_sistema_s({"AM": []}, {"AM"}, ler=fora) == {"AM": []}  # falha não derruba o boletim
+    for ruim in ("x", [None], {"a": 1}, [1, "y"]):  # blob mal formado não derruba a rodada
+        assert be.somar_sistema_s({"AM": []}, {"AM"}, ler=lambda _p, r=ruim: [{"dado": {"registros": r}}]) == {"AM": []}

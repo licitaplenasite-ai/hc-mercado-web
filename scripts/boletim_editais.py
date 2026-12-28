@@ -589,7 +589,7 @@ def buscar_pool_por_uf(lista_ufs):
             falhas += 1
             pool[uf] = abertas_da_coleta(uf)
         time.sleep(1.2)
-    return somar_fontes_fora_pncp(pool, lista_ufs)
+    return somar_sistema_s(somar_fontes_fora_pncp(pool, lista_ufs), {str(u).upper() for u in lista_ufs})
 
 
 # Reserva (18/12: PNCP sem responder por 6 min deixou AM e RR vazios na rodada das 13h): os editais abertos da UF que o
@@ -670,6 +670,52 @@ def somar_fontes_fora_pncp(pool, lista_ufs, hoje=None):
         # Fica com o que ja entrou; o boletim do PNCP segue.
         log("AVISO: oportunidades fora do PNCP carregadas so em parte (" + str(e) + ").")
     log("Oportunidades fora do PNCP somadas ao boletim: " + str(somadas) + ".")
+    return pool
+
+
+# Auditoria 28/12: o SESC/AM (scripts/coletar_sistema_s_am.js, blob dados_robo "sistema_s_am") aparecia no Boletim do
+# painel (buscarExtrasSistemaS) e nunca no e-mail. Mesmo formato e mesmo numero do painel (r.numero). O SENAC/AM do blob
+# fica de fora: ja chega como fonte:senac_am (coletar_fontes_extras.js) e entraria duas vezes.
+FONTES_SISTEMA_S_JA_EM_FONTES_EXTRAS = {"SENAC/AM"}
+
+
+def _data_br_para_iso(texto):
+    m = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", str(texto or "").strip())
+    return m.group(3) + "-" + m.group(2) + "-" + m.group(1) if m else None
+
+
+def edital_sistema_s(r):
+    return edital_fora_do_pncp({
+        "objeto": r.get("objeto"), "publicacao": _data_br_para_iso(r.get("dataPublicacao")),
+        "dataSessao": _data_br_para_iso(r.get("dataAbertura")), "modalidadeNome": r.get("modalidade"),
+        "orgao": (r.get("entidade") or "Sistema S") + "/" + (r.get("uf") or ""), "uf": r.get("uf"),
+        "numeroControlePNCP": r.get("numero"), "link": r.get("link"), "fonte": r.get("fonte"), "fonteId": "sistema_s_am",
+    })
+
+
+def somar_sistema_s(pool, ufs, ler=None):
+    try:
+        linhas = (ler or _get_json)("dados_robo?chave=eq.sistema_s_am&select=dado")
+        registros = ((linhas[0].get("dado") if linhas else None) or {}).get("registros") or []
+    except Exception as e:
+        log("AVISO: Sistema S/AM indisponivel (" + str(e) + "); boletim segue sem ele.")
+        return pool
+    somadas = 0
+    # Blob mal formado (gravacao parcial, edicao manual) nunca pode derrubar a rodada de todos os clientes.
+    try:
+        for r in registros if isinstance(registros, list) else []:
+            if not isinstance(r, dict):
+                continue
+            uf = str(r.get("uf") or "").upper()
+            situacao = str(r.get("situacao") or "").lower()
+            # Mesma regra do painel (sistemaSEstaAberta): so o que esta aberto ou em processo.
+            if (uf in ufs and r.get("numero") and r.get("fonte") not in FONTES_SISTEMA_S_JA_EM_FONTES_EXTRAS
+                    and ("aberto" in situacao or "processo" in situacao)):
+                pool.setdefault(uf, []).append(edital_sistema_s(r))
+                somadas += 1
+    except Exception as e:
+        log("AVISO: Sistema S/AM lido so em parte (" + str(e) + ").")
+    log("Sistema S/AM somado ao boletim: " + str(somadas) + ".")
     return pool
 
 

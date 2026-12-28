@@ -37,6 +37,14 @@ test("palavra inteira: obra não acha manobra; radical do cadastro continua come
   assert.ok(C.casa("Medicamentos básicos", ["medicament"]));
 });
 
+test("obra solto não casa com mão de obra; mão de obra continua achando (auditoria 28/12)", () => {
+  assert.equal(C.casa("Prestação de serviços de mão de obra terceirizada de limpeza", ["obra"]), false);
+  assert.equal(C.casa("Mão-de-obra temporária", ["obras"]), false);
+  assert.ok(C.casa("Execução de obra de reforma, com fornecimento de mão de obra", ["obra"]));
+  assert.ok(C.casa("Prestação de serviços de mão de obra terceirizada", ["mão de obra"]));
+  assert.equal(C.termoQueCasa("Mão de obra de limpeza", ["obra", "limpeza"]), "limpeza");
+});
+
 test("termo vazio ou só de ligação nunca casa tudo", () => {
   assert.equal(C.casa("qualquer coisa", ["de", ""]), false);
   assert.equal(C.casa("", ["caldeira"]), false);
