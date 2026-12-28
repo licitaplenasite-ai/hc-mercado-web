@@ -218,3 +218,33 @@ test('com token do supabase-js à mão, o pedido não espera a consulta da sess�
   await inicio;
   void g;
 });
+
+// Revisão 28/12: saiu da tela (casca) com "Abrindo…" em curso: a abertura é cancelada, o processo não monta escondido,
+// o histórico não é avisado e o aviso não fica preso.
+test('cancelarAbertura: saiu da tela durante "Abrindo…" — não monta, não avisa o histórico, limpa o aviso', async () => {
+  const g = carregar();
+  const dom = criarDom();
+  let soltar;
+  const fetch = async (url) => {
+    if (url === '/qa/login') return { ok: true, status: 200, json: async () => ({}) };
+    if (url === '/qa/session') return { ok: true, status: 200, json: async () => CATALOGO };
+    if (url === '/api/kit-documentos') { await new Promise((r) => { soltar = r; }); return { ok: true, status: 200, json: async () => ({ empresa: { id: HCM, razaoSocial: 'HCM' }, processo: { id: 'p-hcm', numero: '90001/2026' }, itens: [] }) }; }
+    throw new Error('rota não prevista: ' + url);
+  };
+  const abertos = [];
+  const ctrl = g.LicitaPlenaComercialControlador.criarControlador({ doc: dom, fetch, storage: memoria({ [CHAVE]: HCM }), kit: { montar: () => ({ fechar() {} }) },
+    identificacao: { montar: () => ({ abrir() {}, limpar() {}, fechar() {} }) }, aoAbrirProcesso: (c) => abertos.push(c) });
+  await ctrl.entrar('x', 'y');
+  ctrl.cancelarAbertura(); // nada em curso: não mexe em nada
+  const epocaAntes = ctrl.estado().epoca;
+  const p = ctrl.abrirProcesso(HCM, 'p-hcm');
+  await new Promise((r) => setImmediate(r));
+  ctrl.cancelarAbertura();
+  assert.equal(dom.getElementById('app-aviso').textContent, '');
+  soltar();
+  await p;
+  assert.equal(ctrl.estado().visao, 'hoje');
+  assert.equal(ctrl.estado().kitMontado, false);
+  assert.equal(abertos.length, 0);
+  assert.equal(ctrl.estado().epoca, epocaAntes + 2);
+});

@@ -616,7 +616,11 @@
         consulta = r;
         return r;
       });
-      if (e !== epoca || tela !== 'area') return;
+      if (e !== epoca || tela !== 'area') {
+        // Abertura obsoleta (outra ação mudou a época): sem outra abertura em curso, o "Abrindo…" não pode ficar preso.
+        if (!(abrindo && abrindo.epoca === epoca) && el('app-aviso')?.textContent === MSG.abrindoProcesso) aviso('', '');
+        return;
+      }
       if (!confirmado) {
         if (!falha) {
           autorizados = autorizados.filter((a) => !(a.empresaId === candidato.empresaId && a.processoId === candidato.processoId));
@@ -891,6 +895,16 @@
       return p;
     }
 
+    // Saiu da tela (casca) com "Abrindo…" em curso: a abertura é cancelada. Montar com a tela escondida empilhava a
+    // entrada do processo (historico-processo.js) fora da vista e o voltar/avançar ficava "aleatório" (28/12, revisor).
+    function cancelarAbertura() {
+      if (!abrindo || abrindo.epoca !== epoca) return;
+      ++epoca;
+      abrindo = null;
+      restaurarSeletores();
+      if (el('app-aviso')?.textContent === MSG.abrindoProcesso) aviso('', '');
+    }
+
     // Cadastro de processo: formulário no Hoje, só para empresa autorizada da descoberta.
     function abrirNovoProcesso(empresaId) {
       if (tela !== 'area' || visao !== 'hoje' || criandoNovo) return;
@@ -992,6 +1006,7 @@
       selecionarEmpresa,
       selecionarProcesso,
       abrirProcesso,
+      cancelarAbertura,
       voltarHoje,
       // Filtro de empresa do Hoje (o mesmo do seletor do Meu dia): id da empresa ou '' = "Todas as empresas".
       filtrarHoje: mudarVista,

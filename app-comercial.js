@@ -113,8 +113,14 @@
     formNovo.reset();
   });
   if (typeof globalThis.criarHistoricoProcesso === 'function') {
-    historico = globalThis.criarHistoricoProcesso(globalThis, { reabrir: (e, p) => ctrl.abrirProcesso(e, p), voltar: () => ctrl.voltarHoje() });
+    // reabrir devolve false quando o processo não ficou aberto (403, confirm cancelado): o histórico tira o marcador.
+    historico = globalThis.criarHistoricoProcesso(globalThis, {
+      reabrir: async (e, p) => { await ctrl.abrirProcesso(e, p); return ctrl.estado().visao === 'processo'; },
+      voltar: () => ctrl.voltarHoje(),
+    });
   }
+  // Saiu da tela com "Abrindo…" em curso: cancela (montar escondido empilhava entrada invisível no histórico).
+  globalThis.addEventListener('lp:casca-visivel', (ev) => { if (ev.detail && ev.detail.visivel === false) ctrl.cancelarAbertura(); });
   doc.getElementById('voltar-hoje').addEventListener('click', () => { if (historico) historico.voltarPeloBotao(); else ctrl.voltarHoje(); });
   // Menu "Hoje" da casca (ou link para /sistema) com um processo aberto: mostra a lista do Hoje, como o botão "Voltar para
   // Hoje" (o processo continua montado, rascunho junto). 28/12, varredura no celular.

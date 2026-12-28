@@ -278,6 +278,9 @@
       if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
       var a = ev.target && ev.target.closest && ev.target.closest("#menu-principal a[href], #menu-principal button[data-alvo]");
       if (!a || a.target === "_blank" || (a.hasAttribute && a.hasAttribute("download"))) return;
+      // .click() por código no botão de seção (ajuda, IA, relatórios abrem a seção e preenchem campos): segue na página,
+      // senão o painel recarregava na casca e perdia o que o código preencheu. Só o clique de gente vai para a casca.
+      if (a.dataset && a.dataset.alvo && ev.isTrusted === false) return;
       // 28/12 (dono: "o voltar do Chrome vai para outra ferramenta"): no painel solto (o login cai nele) as seções do menu
       // são botões que só fazem replaceState, sem entrada no histórico; o voltar saía do sistema. O 1º clique em seção
       // também entra na casca, onde cada troca é uma entrada.

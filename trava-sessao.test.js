@@ -329,7 +329,7 @@ function rodarSolta() {
   };
   ctx.window = ctx;
   vm.runInNewContext(fonteTrava.slice(fonteTrava.indexOf('/* Casca única (25/11, casca.js)')), ctx);
-  return { ida, clicar: (alvo) => { const ev = { button: 0, target: { closest: () => alvo }, preventDefault() { ev.prevenido = true; }, stopImmediatePropagation() { ev.parado = true; } }; ouvintes.click(ev); return ev; } };
+  return { ida, clicar: (alvo, isTrusted = true) => { const ev = { button: 0, isTrusted, target: { closest: () => alvo }, preventDefault() { ev.prevenido = true; }, stopImmediatePropagation() { ev.parado = true; } }; ouvintes.click(ev); return ev; } };
 }
 test('fora da casca, botão de seção do menu entra na casca com replace e não troca a seção da tela solta', () => {
   const { ida, clicar } = rodarSolta();
@@ -344,4 +344,11 @@ test('fora da casca, link do menu para outra tela entra na casca com replace; li
   const ev = clicar({ href: 'https://www.hclicitacoes.com/', dataset: {}, hasAttribute: () => false });
   assert.equal(ev.prevenido, undefined);
   assert.equal(ida.length, 1);
+});
+test('fora da casca, .click() por código no botão de seção segue na tela solta (fluxos que preenchem e clicam)', () => {
+  const { ida, clicar } = rodarSolta();
+  const ev = clicar({ dataset: { alvo: 'mercado' }, hasAttribute: () => false }, false);
+  assert.deepEqual(ida, []);
+  assert.equal(ev.prevenido, undefined);
+  assert.equal(ev.parado, undefined);
 });
