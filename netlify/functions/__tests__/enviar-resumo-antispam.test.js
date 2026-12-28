@@ -116,3 +116,10 @@ test("sem chave de envio a cota de destinatários não é consumida", async () =
     assert.equal(cotas.get("u1|enviar_resumo_destinatarios"), undefined);
   } finally { process.env.ZEPTOMAIL_TOKEN = "chave-de-teste"; }
 });
+
+test("nome de arquivo fica legível; .me/.sa/.zip de golpe são desarmados", () => {
+  const { desarmarLinks } = require("../enviar-resumo-edital").__test;
+  assert.equal(desarmarLinks("Termo de Referencia.pdf e anexo.docx"), "Termo de Referencia.pdf e anexo.docx");
+  assert.equal(desarmarLinks("Fulano LTDA.ME"), "Fulano LTDA.ME");
+  assert.equal(desarmarLinks("golpe.me golpe.sa evil.zip"), "golpe[.]me golpe[.]sa evil[.]zip");
+});

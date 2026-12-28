@@ -23,6 +23,8 @@ const DOMINIOS_LINK_PERMITIDOS = ["gov.br", "licitaplena.com.br", "portaldecompr
 const PADRAO_LINK = /(?:\bhttps?:\/\/|\bwww\.)[^\s<>"']+|(?<![@\w.-])(?:[a-z0-9-]+\.)*[a-z0-9][a-z0-9-]*[a-z0-9]\.[a-z]{2,24}(?![a-z0-9\u00c0-\u024f])(?:\/[^\s<>"']*)?/gi;
 // Sigla de empresa colada ao nome ("Fulano LTDA.ME", "Construtora.EPP") não é domínio.
 const SIGLAS_EMPRESA = new Set(["me", "epp", "sa", "ltda", "eireli", "mei"]);
+// Extensão de arquivo ("Termo de Referencia.pdf") não é domínio. zip fica de fora: .zip é domínio real usado em golpe.
+const EXTENSOES_ARQUIVO = new Set(["pdf", "doc", "docx", "xls", "xlsx", "odt", "ods", "csv", "txt", "jpg", "jpeg", "png", "rar"]);
 
 // Corpo HTML compartilhado com a impressão do painel (resumo-email.js): uma fonte só.
 const ResumoEmail = require("../../resumo-email");
@@ -86,7 +88,10 @@ function normalizarDestinatarios(destinos) {
 // Link de fora vira texto que nenhum leitor de e-mail transforma em link ("hxxps://site[.]com"). O HTML segue escapado.
 function desarmarLinks(texto) {
   return String(texto).replace(PADRAO_LINK, (link) => {
-    if (!/^(?:https?:\/\/|www\.)/i.test(link) && SIGLAS_EMPRESA.has(link.split(".").pop().toLowerCase())) return link;
+    const partes = link.toLowerCase().split("."), fim = partes.pop();
+    // Sigla só passa quando tudo antes também é sigla ("LTDA.ME"); "golpe.me" é domínio e é desarmado.
+    if (!/^(?:https?:\/\/|www\.)/i.test(link)
+      && (EXTENSOES_ARQUIVO.has(fim) || (SIGLAS_EMPRESA.has(fim) && partes.every((x) => SIGLAS_EMPRESA.has(x))))) return link;
     let host = "";
     try { host = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.toLowerCase(); } catch { host = ""; }
     if (host && DOMINIOS_LINK_PERMITIDOS.some((d) => host === d || host.endsWith(`.${d}`))) return link;
