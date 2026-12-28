@@ -173,3 +173,9 @@ test("noPeriodo: data só com dia não some no 1º dia do filtro (compara o dia,
   assert.equal(B.noPeriodo({ publicacao: "2026-12-20T23:30:00" }, "", "2026-12-20", "2026-12-20"), true);
   assert.equal(B.noPeriodo({ publicacao: null }, "", "2026-12-01", ""), false);
 });
+
+test("modalidade: 'Chamada Pública' cai em chamamento e registro só com 'modalidade' (fonte fora do PNCP) também filtra", () => {
+  const lista = [ed("Merenda", { modalidadeNome: "Chamada Pública" }), { objeto: "BLL", modalidade: "Pregão Eletrônico" }, ed("Obra", { modalidadeNome: "Concorrência - Eletrônica" })];
+  assert.deepEqual(B.filtrarExtra(lista, { modalidade: "chamamento" }).map((r) => r.objeto), ["Merenda"]);
+  assert.deepEqual(B.filtrarExtra(lista, { modalidade: "pregao" }).map((r) => r.objeto), ["BLL"]);
+});

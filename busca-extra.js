@@ -21,7 +21,12 @@
   const ME_EPP = /exclusiv\w*\b.{0,60}\b(me|epp|mei|microempresas?|pequeno porte)\b|\b(me|epp)\s*\/\s*(me|epp)\b.{0,30}exclusiv/;
   const exclusivaMeEpp = (r) => ME_EPP.test(norm(r && r.objeto));
   const ehSrp = (r) => (r && r.srp === true) || /registro de precos?\b|\bsrp\b|\bata de registro\b/.test(norm(r && r.objeto));
-  const modalidadeDe = (r) => Object.keys(MODALIDADES).find((k) => norm(r && r.modalidadeNome).includes(k)) || "";
+  // "Chamada Pública" (PNAE, fontes fora do PNCP) entra em "Chamamento / chamada pública", como diz o rótulo (auditoria 28/12).
+  const APELIDOS_MODALIDADE = { chamamento: ["chamamento", "chamada publica"] };
+  const modalidadeDe = (r) => {
+    const n = norm(r && (r.modalidadeNome || r.modalidade));
+    return Object.keys(MODALIDADES).find((k) => (APELIDOS_MODALIDADE[k] || [k]).some((a) => n.includes(a))) || "";
+  };
   // Modo de disputa do PNCP (modoDisputaNome): "Aberto", "Fechado", "Aberto-Fechado", "Fechado-Aberto", "Dispensa Com Disputa".
   const MODOS_DISPUTA = { aberto: "Aberto", "aberto-fechado": "Aberto e fechado", fechado: "Fechado", "dispensa-com-disputa": "Dispensa com disputa", "nao-se-aplica": "Não se aplica" };
   function modoDisputaDe(r) {

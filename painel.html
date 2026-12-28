@@ -6824,7 +6824,8 @@
       if (resp.status === 429) erroPncpPorUrl.set(url, ((await resp.json().catch(() => null)) || {}).erro || "");
       return null;
     }).catch(() => null).then((dados) => {
-      if (dados) entrada.em = Date.now(); else if (jsonPncpGuardado.get(url) === entrada) jsonPncpGuardado.delete(url);
+      // { erro, itens: [] } com 200 (pncp-itens com o PNCP fora) não fica guardado: a próxima abertura tenta de novo.
+      if (dados && !dados.erro) entrada.em = Date.now(); else if (jsonPncpGuardado.get(url) === entrada) jsonPncpGuardado.delete(url);
       return dados;
     });
     jsonPncpGuardado.set(url, entrada);
@@ -6969,7 +6970,7 @@
             // (modalidadeNome, tipoInstrumentoConvocatorioNome, ...). Sem esse mapeamento,
             // esses 4 campos apareciam como "Não informado" em qualquer licitação vinda só
             // da busca ao vivo (ainda não coletada pelo robô), mesmo a API já os trazendo.
-            // Amparo legal, modo de disputa, registro de preço, valores e número/ano/processo
+            // Amparo legal, modo de disputa, registro de preço e processo
             // não existem nessa resposta enxuta de busca (só no endpoint completo de detalhe,
             // que o robô consulta) — por isso continuam "Não informado" até o robô coletar.
             modalidadeNome: item.modalidade_licitacao_nome || null,
@@ -6981,6 +6982,10 @@
             // Sem ele o filtro de faixa de valor descartava todo edital vindo só da busca ao vivo (auditoria 27/12).
             valorTotalEstimado: item.valor_total_estimado ?? null,
             codigoUnidade: item.unidade_codigo || null,
+            // A busca traz número e ano ("0042", "2026"): sem eles o cartão saía só "Dispensa" e o filtro de número
+            // não achava edital vindo só da busca ao vivo (auditoria 28/12).
+            numeroCompra: item.numero || null,
+            anoCompra: item.ano || null,
             esferaId: item.esfera_id || null,
             usuarioNome: item.usuario_nome || null,
             linkSistemaOrigem: item.link_sistema_origem || null,
@@ -7018,7 +7023,7 @@
       try { return JSON.parse(texto); } catch (e) { return null; }
     }
 
-    const consultasUf = ufsSelecionadas.length ? ufsSelecionadas : [""];
+    const consultasUf = consultasPorUf(ufsSelecionadas, opcoes.ufsJuntas);
     const primeirasConsultas = consultasUf.flatMap((ufConsulta) => consultas.map((termo) => ({ termo, ufConsulta })));
     const primeirasPaginas = await emLotes(primeirasConsultas.map(({ termo, ufConsulta }) => () => buscarPagina(termo, 1, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
     const demais = [];
@@ -7050,6 +7055,15 @@
     return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais, parcial };
   }
   const MAX_CONFERIR_ITENS = 40;
+  // Estados de cada consulta à busca do PNCP. Padrão (boletim): uma por estado. juntar (Encontrar Licitações): com as 27
+  // marcadas é a busca nacional, igual a nenhuma; com mais de UFS_SEPARADAS_MAX vai uma só com "AM|PA|..." (a API aceita a
+  // barra; vírgula devolve 0). Antes, "todos os estados" com 2 palavras eram 54+ pedidos, batia o teto de 150 e a tela
+  // avisava "mostrando parte" depois de ~1 min (auditoria 28/12).
+  const UFS_SEPARADAS_MAX = 6;
+  function consultasPorUf(ufs, juntar) {
+    if (!ufs.length || (juntar && ufs.length >= 27)) return [""];
+    return juntar && ufs.length > UFS_SEPARADAS_MAX ? [ufs.join("|")] : ufs;
+  }
   // Itens já lidos nesta sessão: "Carregar mais" e filtros repetem a busca sem pedir de novo.
   const itensConferidos = new Map();
   async function itensBatemComTermos(numeroControle, palavras) {
@@ -7057,7 +7071,7 @@
     if (!partes) return false;
     if (!itensConferidos.has(numeroControle)) {
       const dados = await jsonPncpCompartilhado(`/api/pncp-itens?cnpj=${partes.cnpj}&ano=${partes.ano}&sequencial=${partes.sequencial}`);
-      if (!dados || !Array.isArray(dados.itens)) return false; // falha não fica guardada: tenta na próxima busca
+      if (!dados || dados.erro || !Array.isArray(dados.itens)) return false; // falha não fica guardada: tenta na próxima busca
       itensConferidos.set(numeroControle, dados.itens.map((it) => it.descricao || ""));
     }
     // Só o nome do item (começo da descrição): "evento" no meio da ficha técnica de uma caixa de som não é compra de evento.
@@ -9493,7 +9507,7 @@
       // extra caso o robô já tenha visto algo que a busca ao vivo não trouxe nesta página.
       // A base salva é lida junto com a busca ao vivo (antes, só depois dela: duas esperas somadas).
       const cachePromessa = carregarOportunidadesSupabase(ufs, false);
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, opPaginasPorTermo, { status: situacaoFiltro });
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, opPaginasPorTermo, { status: situacaoFiltro, ufsJuntas: true });
       let resultados = resp.encontrados;
       const falhaConexao = resp.falhaConexao;
       let avisoFonte = "";

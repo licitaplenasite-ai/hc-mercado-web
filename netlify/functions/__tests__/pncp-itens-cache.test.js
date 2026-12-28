@@ -28,3 +28,29 @@ test("pncp-itens: lista com itens fica guardada (2ª abertura não vai ao PNCP);
     global.fetch = original;
   }
 });
+
+test("pncp-itens: PNCP fora no meio da paginação vira erro, não lista cortada guardada; 404 na 1ª página é compra sem itens", async () => {
+  require("../_cache_publico")._limparMemoria();
+  const original = global.fetch;
+  const cheia = Array.from({ length: 100 }, (_, i) => ({ numeroItem: i + 1, descricao: `Item ${i + 1}` }));
+  let modo = "falha-pag2";
+  global.fetch = async (url) => {
+    if (modo === "404") return { ok: false, status: 404 };
+    if (modo === "503") return { ok: false, status: 503 };
+    return /pagina=1&/.test(url) ? { ok: true, json: async () => cheia } : { ok: false, status: 503 };
+  };
+  const ev = (seq) => ({ queryStringParameters: { cnpj: "12345678000190", ano: "2026", sequencial: seq } });
+  try {
+    const a = JSON.parse((await handler(ev("8"))).body);
+    assert.match(a.erro, /PNCP indisponível \(503\)/);
+    assert.deepEqual(a.itens, []);
+    modo = "503";
+    assert.match(JSON.parse((await handler(ev("9"))).body).erro, /503/, "5xx na 1ª página não vira '0 itens'");
+    modo = "404";
+    const c = JSON.parse((await handler(ev("10"))).body);
+    assert.equal(c.erro, null);
+    assert.deepEqual(c.itens, []);
+  } finally {
+    global.fetch = original;
+  }
+});

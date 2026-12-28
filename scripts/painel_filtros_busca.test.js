@@ -93,3 +93,21 @@ test("busca: texto padrão igual em municípios diferentes não junta; mesmo mun
   // Calendário do boletim continua como antes (texto longo igual junta sem olhar o local).
   assert.deepEqual(ids([coari, tefe]), ["coari-pncp"]);
 });
+
+test("busca ao vivo copia número e ano da compra (cartão e filtro de número), e item com erro não fica guardado", () => {
+  assert.match(html, /numeroCompra: item\.numero \|\| null,\n\s*anoCompra: item\.ano \|\| null,/);
+  assert.match(html, /if \(!dados \|\| dados\.erro \|\| !Array\.isArray\(dados\.itens\)\) return false;/);
+  assert.match(html, /if \(dados && !dados\.erro\) entrada\.em = Date\.now\(\);/);
+  assert.deepEqual(filtrar([{ id: "vivo", numeroCompra: "0042", anoCompra: "2026" }, { id: "outro", numeroCompra: "7", anoCompra: "2026" }], { codigoFiltro: "0042/2026" }), ["vivo"]);
+});
+
+test("Encontrar junta os estados numa consulta (27 = nacional); o boletim segue uma consulta por estado", () => {
+  const consultasPorUf = new Function(`${html.match(/ {2}const UFS_SEPARADAS_MAX = .*\n/)[0]}${funcao("consultasPorUf")}; return consultasPorUf;`)();
+  const todas = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
+  assert.deepEqual(consultasPorUf([], true), [""]);
+  assert.deepEqual(consultasPorUf(todas, true), [""]);
+  assert.deepEqual(consultasPorUf(["AM", "PA"], true), ["AM", "PA"], "poucos estados: uma por estado, mais fundo em cada um");
+  assert.deepEqual(consultasPorUf(["AC", "AM", "AP", "PA", "RO", "RR", "TO"], true), ["AC|AM|AP|PA|RO|RR|TO"]);
+  assert.deepEqual(consultasPorUf(todas, false), todas, "boletim sem mudança");
+  assert.match(html, /opPaginasPorTermo, \{ status: situacaoFiltro, ufsJuntas: true \}\)/);
+});
