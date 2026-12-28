@@ -68,12 +68,20 @@
     if (doTexto.has(p)) return true;
     return ehRadical(p) && listaTexto.some((w) => w.startsWith(p));
   }
+  // Auditoria 28/12: "obra" (construtora) trazia "mão de obra terceirizada de limpeza". No casar, "obra" dentro de
+  // "mão de obra" não conta, salvo se o próprio termo tem "mão" (quem procura "mão de obra" continua achando).
+  const semMaoDeObra = (lista) => lista.filter((p, i) => !(p === "obra" && lista[i - 1] === "mao") && !(p === "mao" && lista[i + 1] === "obra"));
   // Primeiro termo do cliente que casa com o texto, ou null.
   function termoQueCasa(texto, termos) {
     const lista = palavras(texto);
     if (!lista.length) return null;
     const doTexto = new Set(lista);
-    const casaCom = (t, conjunto, ordem) => t.alternativas.some((ps) => ps.every((p) => palavraCasa(p, conjunto, ordem)));
+    const casaCom = (t, conjunto, ordem) => t.alternativas.some((ps) => {
+      if (ps.includes("mao")) return ps.every((p) => palavraCasa(p, conjunto, ordem));
+      const trecho = semMaoDeObra(ordem);
+      const doTrecho = new Set(trecho);
+      return ps.every((p) => palavraCasa(p, doTrecho, trecho));
+    });
     // 09/12, busca de "eventos": entravam "aquisição de camisetas [...] destinados ao atendimento dos eventos" e
     // "captação de cotas de patrocínio para custeio dos eventos". O termo só de passagem não vale quando:
     // - o órgão está pedindo patrocínio (não compra nada), salvo se o cliente procura patrocínio;
