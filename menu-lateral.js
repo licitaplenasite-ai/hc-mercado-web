@@ -151,6 +151,11 @@
     // pointerdown, não click: no iPhone o toque em área sem nada clicável não gera click no document e o menu ficava aberto.
     document.addEventListener('pointerdown', (ev) => { if (!caixa.hidden && !caixa.contains(ev.target) && !conta.contains(ev.target)) abrir(false); });
     document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !caixa.hidden) { abrir(false); conta.focus(); } });
+    // 28/12 (varredura no celular): o voltar do navegador fecha o menu da conta (voltar-fecha-modal.js), como os modais.
+    if (typeof window.criarPilhaVoltar === 'function') window.criarPilhaVoltar(window, [{ el: caixa, aberto: () => !caixa.hidden, fechar: () => abrir(false) }]);
+    // Troca de tela na casca com o menu aberto: fecha. Depois da troca (setTimeout): a casca já contou a troca, então o
+    // fechamento não dá history.back() (desfaria a troca de tela).
+    window.addEventListener('lp:casca-visivel', (ev) => { if (ev.detail && ev.detail.visivel === false && !caixa.hidden) setTimeout(() => abrir(false), 0); });
   }
 
   function sessaoGuardada() {

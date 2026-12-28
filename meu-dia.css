@@ -12,8 +12,8 @@
 .md-resumo { margin: var(--space-4) 0 0; color: var(--text-primary); font: var(--text-body-lg); display: flex; align-items: baseline; gap: var(--space-8); flex-wrap: wrap; }
 .md-numero { font-family: var(--fonte-titulo, Georgia, serif); font-weight: 600; font-size: 44px; line-height: 1; color: var(--marca-titulo); letter-spacing: -0.02em; }
 .md-contagem { margin: var(--space-4) 0 0; color: var(--text-secondary); font: var(--text-label); }
-.md-filtro { display: grid; gap: var(--space-4); font: var(--text-label); color: var(--text-secondary); min-width: 220px; }
-.md-filtro select { min-height: 44px; padding: 0 var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-default); color: var(--text-primary); font: var(--text-body); }
+.md-filtro { display: grid; gap: var(--space-4); font: var(--text-label); color: var(--text-secondary); min-width: 220px; max-width: 100%; }
+.md-filtro select { max-width: 100%; min-height: 44px; padding: 0 var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-default); color: var(--text-primary); font: var(--text-body); }
 .md-falha { margin: 0 0 var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--attention-border); border-radius: var(--radius-control); background: var(--attention-bg); color: var(--attention-text); font: var(--text-label); }
 
 .md-grupo { margin-top: var(--space-16); }
@@ -51,7 +51,9 @@ details.md-grupo > summary { cursor: pointer; list-style: revert; }
 /* Celular do pátio: botão embaixo, largura toda; nada estoura a largura da tela. */
 @media (max-width: 640px) {
   .meu-dia { padding: var(--space-16); }
-  .md-filtro { min-width: 0; width: 100%; }
+  .md-filtro { min-width: 0; width: 100%; grid-template-columns: minmax(0, 1fr); }
+  /* 28/12 (celular 375 px): o select media 660 px (nome longo da empresa) e saía da tela. */
+  .md-filtro select { width: 100%; min-width: 0; }
   .md-numero { font-size: 38px; }
   .md-item { grid-template-columns: minmax(0, 1fr); grid-template-areas: "topo" "corpo" "acoes"; padding: var(--space-12); }
   .md-acoes { justify-content: flex-start; }

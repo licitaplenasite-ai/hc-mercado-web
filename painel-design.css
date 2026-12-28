@@ -201,6 +201,9 @@
     #header-ajuda-btn, #header-tema-btn, .header-sair, #header-bell-btn, .header-acoes .header-badge, #header-user-nome { display: none; }
     .header-acoes #celular-btn, .lp-ajuda-flutuante.so-celular { display: none !important; } /* ajuda e celular estão no menu da conta */
     .header-topo { flex-wrap: nowrap; min-height: 44px; }
+    /* 28/12: mesma altura (56 px) do topo das outras telas (menu-lateral.css, topo-1linha); antes 44 + 16 de folga + borda = 61. */
+    header { display: flex; align-items: center; height: 56px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+    header > .header-topo { flex: 1 1 auto; min-width: 0; }
     #nav-gaveta-btn { width: 44px; min-width: 44px; padding: 0; font-size: 22px; }
     .menu-conta-item.so-celular { display: block; }
     .header-topo { justify-content: flex-start; }
@@ -208,7 +211,7 @@
     .header-nome { font-size: 15px; }
   }
   @media (max-width: 360px) {
-    header { padding: 8px; }
+    header { padding: 0 8px; }
     .header-topo, .header-acoes { gap: 4px; }
     #nav-gaveta-btn { padding: 0 8px; }
     .header-acoes .header-icone-btn { width: 36px; }

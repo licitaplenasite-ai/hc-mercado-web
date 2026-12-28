@@ -116,6 +116,12 @@
     historico = globalThis.criarHistoricoProcesso(globalThis, { reabrir: (e, p) => ctrl.abrirProcesso(e, p), voltar: () => ctrl.voltarHoje() });
   }
   doc.getElementById('voltar-hoje').addEventListener('click', () => { if (historico) historico.voltarPeloBotao(); else ctrl.voltarHoje(); });
+  // Menu "Hoje" da casca (ou link para /sistema) com um processo aberto: mostra a lista do Hoje, como o botão "Voltar para
+  // Hoje" (o processo continua montado, rascunho junto). 28/12, varredura no celular.
+  globalThis.addEventListener('lp:casca-pedida', () => {
+    if (ctrl.estado().visao === 'hoje') return;
+    if (historico) historico.voltarPeloBotao(); else ctrl.voltarHoje();
+  });
   doc.getElementById('sair').addEventListener('click', () => { ctrl.sair(); });
   doc.getElementById('tentar').addEventListener('click', () => { ctrl.tentarNovamente(); });
   doc.getElementById('empresa-ativa').addEventListener('change', (ev) => { ctrl.selecionarEmpresa(ev.currentTarget.value); });

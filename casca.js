@@ -159,17 +159,20 @@
     if (!u) return;
     const tela = telaDe(u.pathname), destino = '/' + tela + u.search + u.hash;
     let t = vivas.get(tela);
+    // Tela já viva mostrada de novo sem recarregar, pelo endereço puro (menu): a tela decide o que fazer (o Hoje volta à
+    // lista, historico-processo.js). Link com parâmetros (/sistema?empresa=..&processo=..) pede aquilo e não avisa.
+    let reaberta = !!t && !u.search;
     if (t && t.empresaMudou && t.empresa !== undefined && t.empresa === empresaAtiva()) t.empresaMudou = false; // trocou e voltou: nada mudou
     if (!t) t = criar(tela, destino);
     else if (recarregarAoMostrar(t, empresaAtiva())) {
       // Pré-carregada e nunca vista, com a empresa ativa trocada: abre de novo (nada digitado nela) já na empresa certa,
       // como abriria sem a pré-carga. Outras gravações seguem o aviso "Atualize esta tela" de sempre (avisarMudanca).
-      recarregar(t, (w) => w.location.replace(destino));
+      reaberta = false; recarregar(t, (w) => w.location.replace(destino));
     } else if (t.empresaMudou && semAlteracoesConfirmado(t)) {
       // A empresa ativa mudou em outra tela: a tela que garante não ter nada digitado (__lpTemAlteracoes() === false)
       // abre de novo já na empresa nova. As outras ficam como estão e o aviso pede para atualizar (avisarMudanca):
       // recarregar sozinha perderia em silêncio o que a pessoa digitou (palavras do Boletim, anotação, pergunta à Plena).
-      recarregar(t, (w) => {
+      reaberta = false; recarregar(t, (w) => {
         // Mesmo endereço com # (/painel#boletim) não recarrega com replace: só rolaria até a seção.
         if (w.location.pathname + w.location.search === u.pathname + u.search) { w.history.replaceState(w.history.state, '', destino); w.location.reload(); } else w.location.replace(destino);
       });
@@ -177,7 +180,7 @@
       const atual = urlDa(t);
       if (!atual || (u.search && u.search !== atual.search)) {
         // Parâmetros novos (link "Abrir no Funil", ficha de outro órgão): só esta tela carrega de novo; a casca não.
-        recarregar(t, (w) => w.location.replace(destino));
+        reaberta = false; recarregar(t, (w) => w.location.replace(destino));
       } else if (u.hash && u.hash !== atual.hash) {
         // Só a seção (#boletim, #kanban): navegação dentro da mesma página, sem recarregar nem criar entrada.
         // O popstate/hashchange que a troca de # dispara na tela (trava-sessao.js -> urlMudou) não pode reescrever o
@@ -193,7 +196,7 @@
     }
     pedida = t;
     marcarMenu(itemDoMenu(tela, u.hash || (tela === 'painel' && u.searchParams.has('edicao') ? 'boletim' : '')));
-    quandoPronta(t, () => { if (pedida === t) exibir(t, historico, u.hash ? rotaDe(u) : ''); });
+    quandoPronta(t, () => { if (pedida === t) exibir(t, historico, u.hash ? rotaDe(u) : '', reaberta); });
   }
 
   // Só troca a classe de dois itens: nada é redesenhado, nada rola, nada muda de tamanho.
@@ -214,7 +217,7 @@
     marcarMenu(itemDoMenu(t.tela, secao));
   }
 
-  function exibir(t, historico, pedidaRota) {
+  function exibir(t, historico, pedidaRota, reaberta = false) {
     if (t.pronta && !t.empresaMudou) t.empresa = empresaAtiva(); // empresa que esta tela passa a mostrar
     const antes = ativa;
     if (antes && antes !== t) {
@@ -245,6 +248,8 @@
       focar(t);
       avisarMudanca(t);
     }
+    // Pedida pelo menu ou por link (push), sem recarregar: a tela recebe o aviso (o Hoje com processo aberto volta à lista).
+    if (historico === 'push' && reaberta) { try { t.frame.contentWindow.dispatchEvent(new t.frame.contentWindow.CustomEvent('lp:casca-pedida')); } catch { /* entre documentos */ } }
     descartarSobras();
   }
 

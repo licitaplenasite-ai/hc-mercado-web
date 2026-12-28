@@ -1793,6 +1793,9 @@
     const nav = porId("menu-principal"), gaveta = porId("nav-gaveta-fundo"), etapas = porId("etapas-dialogo");
     if (nav && gaveta) itens.push({ el: nav, aberto: () => nav.classList.contains("gaveta-aberta"), fechar: () => gaveta.click() });
     if (etapas) itens.push({ el: etapas, aberto: () => etapas.open, fechar: () => etapas.close() });
+    // 28/12 (celular): gaveta "Filtros" do Encontrar Licitações e das outras colunas de filtros (filtros-coluna.js).
+    document.querySelectorAll(".layout-filtros .filtros-coluna").forEach((coluna) => itens.push({ el: coluna,
+      aberto: () => coluna.classList.contains("gaveta-aberta"), fechar: () => coluna.closest(".layout-filtros").filtrosColuna?.abrirGaveta(false) }));
     window.criarPilhaVoltar(window, itens);
   });
 </script>
@@ -8061,7 +8064,25 @@
       return null;
     }
   }
+  // 28/12 (varredura no celular): cada troca de palavra/estado/empresa deixava uma cópia (~290 KB) e o navegador
+  // chegou a 3,1 de 5 MB; cheio, o login não grava a sessão. Fica a chave que vai ser gravada e as mais recentes até
+  // CACHE_BOLETIM_MAX no total (troca entre empresas da assessoria segue abrindo na hora); v2 e anteriores saem.
+  // Só apaga hc_boletim_resultado_*: filtro salvo, sessão e o resto ficam.
+  const CACHE_BOLETIM_MAX = 3;
+  function podarCacheBoletim(armazenamento, chaveAtual) {
+    const prefixo = `hc_boletim_resultado_v${BOL_CACHE_VERSAO}:`;
+    const salvoEm = (k) => { try { return Date.parse(JSON.parse(armazenamento.getItem(k) || "null")?.salvoEm) || 0; } catch (e) { return 0; } };
+    const chaves = [];
+    for (let i = 0; i < armazenamento.length; i++) chaves.push(armazenamento.key(i));
+    const atuais = [];
+    for (const k of chaves) {
+      if (!k || !k.startsWith("hc_boletim_resultado_") || k === chaveAtual) continue;
+      if (k.startsWith(prefixo)) atuais.push(k); else armazenamento.removeItem(k);
+    }
+    atuais.sort((a, b) => salvoEm(b) - salvoEm(a)).slice(CACHE_BOLETIM_MAX - 1).forEach((k) => armazenamento.removeItem(k));
+  }
   function salvarCacheResultadoBoletim(filtro, resultados, atualizadoAoVivoEm = null) {
+    try { podarCacheBoletim(localStorage, chaveCacheBoletim(filtro)); } catch (e) { /* sem armazenamento */ }
     try {
       localStorage.setItem(chaveCacheBoletim(filtro), JSON.stringify({
         salvoEm: new Date().toISOString(),
