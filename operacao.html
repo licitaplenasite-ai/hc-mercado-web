@@ -488,7 +488,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
   }
   // 28/12 (varredura): window.open depois do await (link assinado) é barrado como pop-up em rede lenta. A aba abre vazia
   // ainda no clique e recebe o endereço quando o link chega; sem opener, a página aberta não alcança esta.
-  async function abrirArquivo(caminho) { const janela = window.open("", "_blank"); if (janela) janela.opener = null; const { data, error } = await sb.storage.from("operacao-documentos").createSignedUrl(caminho, 60); if (error) { janela?.close(); aviso("Não foi possível abrir o arquivo agora. Tente de novo em instantes.", "erro"); return; } if (janela) janela.location.href = data.signedUrl; else aviso("O navegador bloqueou a nova aba. Permita pop-ups do LicitaPlena e clique de novo.", "erro"); }
+  async function abrirArquivo(caminho) { const janela = window.open("", "_blank"); if (janela) janela.opener = null; let data, error; try { ({ data, error } = await sb.storage.from("operacao-documentos").createSignedUrl(caminho, 60)); } catch (e) { error = e; } if (error) { janela?.close(); aviso("Não foi possível abrir o arquivo agora. Tente de novo em instantes.", "erro"); return; } if (janela) janela.location.href = data.signedUrl; else aviso("O navegador bloqueou a nova aba. Permita pop-ups do LicitaPlena e clique de novo.", "erro"); }
   function novoDocumento(d, secao) {
     const f = $("form-documento"); f.reset(); $("doc-id").value = d?.id || "";
     // "Carregar PDF" de uma seção: tipo e emissor já vêm escolhidos; a validade a pessoa lê no PDF e digita.

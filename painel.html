@@ -6413,6 +6413,8 @@
           if (pendente) await pendente;
           else await agendarSincronizacaoDossie(id, edital, status, true, empresaId);
           if (empresaOperacionalId !== empresaId) { btn.disabled = false; btn.innerHTML = conteudoBtn; return; }
+          // Na casca o painel não recarrega ao ir para Processos: o botão precisa voltar ao normal antes de sair.
+          btn.disabled = false; btn.innerHTML = conteudoBtn;
           window.location.href = `processos?origem=${encodeURIComponent(id)}`;
         } catch (erro) {
           btn.disabled = false;

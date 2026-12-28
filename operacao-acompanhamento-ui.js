@@ -284,7 +284,7 @@
       // Aba aberta ainda no clique (depois do await o navegador barra como pop-up); sem opener, como o "noopener" de antes.
       const janela = window.open("", "_blank");
       if (janela) janela.opener = null;
-      const { data: assinado, error } = await sb.storage.from("operacao-documentos").createSignedUrl(anexo.arquivo_caminho, 60);
+      let assinado, error; try { ({ data: assinado, error } = await sb.storage.from("operacao-documentos").createSignedUrl(anexo.arquivo_caminho, 60)); } catch (e) { error = e; } // exceção não pode deixar a aba vazia aberta
       if (error) { janela?.close(); aviso("Não foi possível abrir o anexo: " + mensagemErro(error), "erro"); return; }
       if (janela) janela.location.href = assinado.signedUrl;
       else aviso("O navegador bloqueou a nova aba. Permita pop-ups do LicitaPlena e clique de novo.", "erro");

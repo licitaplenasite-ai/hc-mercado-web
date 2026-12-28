@@ -283,7 +283,7 @@ input::placeholder{color:var(--text-secondary);opacity:1}
         try { itens = ((await chamarPncp({ acao: 'buscar', q: termo })).orgaos || []).map((o) => ({ ...o, doPncp: true })); falhou = false; } catch { /* segue com a mensagem de nada achado */ }
       }
       if (meu !== b.seq) return; // chegou depois de uma busca mais nova
-      b.termo = chave; b.itens = itens; b.ativo = -1;
+      b.termo = chave; b.itens = itens; b.ativo = -1; b.falhou = falhou;
       desenharLista();
       if (itens.length) status.textContent = `${itens.length === 1 ? '1 órgão encontrado' : itens.length + ' órgãos encontrados'}. Setas para escolher, Enter para abrir.`;
       else if (tipo === 'cnpj') status.textContent = 'CNPJ fora do nosso catálogo: Enter abre a ficha com os dados do PNCP.';
@@ -317,7 +317,8 @@ input::placeholder{color:var(--text-secondary);opacity:1}
       if (escolhido) { location.href = F.linkFicha({ cnpj: escolhido.cnpj, nome: escolhido.nome }); return; }
       if (b.semCatalogo && termo.length >= 3) { location.href = F.linkFicha({ nome: termo }); return; }
       // 28/12 (varredura): sem resultado o botão só punha o foco no campo, e parecia não funcionar.
-      erro.textContent = 'Nenhum órgão encontrado com esse termo. Confira a grafia, tente a cidade, a sigla ou o CNPJ, ou tire o filtro de estado.';
+      erro.textContent = b.falhou ? 'Não foi possível buscar agora. Tente de novo em instantes.'
+        : 'Nenhum órgão encontrado com esse termo. Confira a grafia, tente a cidade, a sigla ou o CNPJ' + (ufsMarcadas().length ? ', ou tire o filtro de estado.' : '.');
       campo.setAttribute('aria-invalid', 'true');
       campo.focus();
     });
