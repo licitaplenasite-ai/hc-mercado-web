@@ -74,6 +74,12 @@ test("rodarRj: 1 leitura para 2 clientes no mesmo processo; só órgão gravado;
   assert.equal(de_novo.novas, 0);
 });
 
+test("rodarRj: pregão com sessão do CRM há mais de 15 dias sai da leitura (não fica lido para sempre)", async () => {
+  const { rest, chamadas } = restFalso([]);
+  await rodarRj({ rest, ler: async () => assert.fail("sem processo não lê"), agora: () => Date.parse("2026-12-28T12:00:00Z") });
+  assert.match(decodeURIComponent(chamadas[0].caminho), /&or=\(data_sessao\.is\.null,data_sessao\.gte\.2026-12-13T12:00:00\.000Z\)/);
+});
+
 test("rodarRj: página sem histórico conta falha e não grava", async () => {
   const { rest, chamadas } = restFalso([proc(1)]);
   const c = await rodarRj({ rest, ler: async () => "<html>fora do ar</html>" });

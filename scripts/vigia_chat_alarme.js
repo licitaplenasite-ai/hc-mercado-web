@@ -72,19 +72,31 @@ async function religar({ env, buscar }) {
   }
 }
 
+// Aviso do chat gravado (alerta) e sem e-mail há mais de 15 min (até 72 h, quando o lembretes fecha sem enviar): o envio
+// falhou (ZeptoMail fora, token vencido) ou o pregão não tem e-mail de destino. Antes isso só ficava no log, sem alarme.
+const PRESO_MIN = 15;
+async function chatSemEmail(rest, agora) {
+  const ate = encodeURIComponent(new Date(agora - PRESO_MIN * 60000).toISOString());
+  const desde = encodeURIComponent(new Date(agora - 72 * 3600000).toISOString());
+  return (await (await rest(`operacao_monitor_mudancas?tipo=eq.chat&alerta=eq.true&avisado_em=is.null&detectado_em=lt.${ate}` +
+    `&detectado_em=gt.${desde}&select=id&limit=100`)).json()).length;
+}
+
 async function rodar({ rest = require("./supabase_dados").restFetch, agora = Date.now(), env = process.env, buscar = globalThis.fetch,
   limiteMin = LIMITE_MIN, avisar = avisarQueParou,
   lerEstado = () => require("./supabase_dados").buscarBlob("dados_robo", CHAVE),
   salvarEstado = (e) => require("./supabase_dados").salvarBlob("dados_robo", CHAVE, e),
   lerEstadoSerpro = () => require("./supabase_dados").buscarBlob("dados_robo", CHAVE_ESTADO) } = {}) {
-  const c = { processos: 0, minutos: null, alarma: false, avisou: false, religar: null };
+  const c = { processos: 0, minutos: null, alarma: false, avisou: false, religar: null, sem_email: 0 };
+  let estado = null;
+  const jaAvisou = async () => { estado ??= (await lerEstado()) || {}; return agora - Date.parse(estado.avisado_em || "") < ENTRE_AVISOS_MS; };
   if (emHorario(agora, limiteMin)) {
     const ids = await processosEsperados(rest, agora - limiteMin * 60000, { env, lerEstadoSerpro });
     c.processos = ids.length;
     if (ids.length) {
       const linhas = await (await rest(`operacao_monitor_processos?processo_id=in.(${ids.join(",")})&select=chat_lido_em,criado_em&limit=2000`)).json();
       const sinais = linhas.map((l) => Date.parse(l.chat_lido_em || l.criado_em || "") || 0);
-      const estado = (await lerEstado()) || {};
+      estado ??= (await lerEstado()) || {};
       const d = decidir({ agora, sinais, limiteMin, avisadoEm: estado.avisado_em });
       Object.assign(c, { minutos: d.minutos, alarma: d.alarma });
       if (d.alarma) {
@@ -99,13 +111,21 @@ async function rodar({ rest = require("./supabase_dados").restFetch, agora = Dat
         }
       }
     }
+    c.sem_email = await chatSemEmail(rest, agora);
+    if (c.sem_email && !c.avisou && !(await jaAvisou())) {
+      await avisar(`${c.sem_email} aviso(s) do chat do pregoeiro esperam e-mail há mais de ${PRESO_MIN} min: o envio está falhando ` +
+        "(confira o ZEPTOMAIL_TOKEN e o log do vigia) ou o pregão não tem e-mail de quem cadastrou", [], { env: { ...env, GITHUB_RUN_ID: "" }, buscar });
+      await salvarEstado({ avisado_em: new Date(agora).toISOString() });
+      c.avisou = true;
+    }
   }
   console.log(`${LOG} ${JSON.stringify(c)}`);
   return c;
 }
 
 if (require.main === module) {
-  rodar().catch((e) => { console.error(`${LOG} ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
+  // Aviso preso também deixa o run vermelho no GitHub: se o e-mail está quebrado, o aviso acima pode não sair.
+  rodar().then((c) => { if (c.sem_email) process.exitCode = 1; }).catch((e) => { console.error(`${LOG} ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { decidir, processosEsperados, religar, rodar };
+module.exports = { decidir, processosEsperados, religar, rodar, chatSemEmail };

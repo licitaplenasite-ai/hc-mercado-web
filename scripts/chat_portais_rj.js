@@ -21,6 +21,7 @@ const { semCpf } = require("../netlify/functions/_cpf");
 
 const RJ = "https://www.compras.rj.gov.br";
 const STATUS_FORA = "perdido,arquivado,contratado";
+const DEPOIS_MS = 15 * 24 * 3600000; // mesma janela do chat_portais.js
 const MAX_PROCESSOS = 60; // shortcut: lê todos os processos RJ ativos a cada rodada; com volume, filtrar pela janela da sessão como o PCP.
 
 // Link -> forma única do link do processo (só idLic), ou null se não é a página pública do Compras RJ.
@@ -69,8 +70,11 @@ async function conferirRobots(ler) {
 }
 
 // Rodada: processos ativos com link do Compras RJ -> 1 leitura por link (vários clientes no mesmo processo = 1 acesso).
+// Sessão do CRM há mais de 15 dias (a mesma janela do PCP) sai da leitura: sem isso o pregão era lido para sempre.
 async function rodarRj({ rest = require("./supabase_dados").restFetch, ler = criarLeitor(), agora = Date.now } = {}) {
+  const desde = encodeURIComponent(new Date(agora() - DEPOIS_MS).toISOString());
   const procs = await (await rest(`operacao_processos?status=not.in.(${STATUS_FORA})&url_origem=ilike.${encodeURIComponent("*compras.rj.gov.br/EditaisLicitacoes/detalhar.action*")}` +
+    `&or=(data_sessao.is.null,data_sessao.gte.${desde})` +
     `&select=id,organizacao_id,empresa_id,url_origem,criado_por,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)&limit=${MAX_PROCESSOS}`)).json();
   const porLink = new Map();
   for (const p of procs) {
@@ -112,7 +116,7 @@ if (require.main === module) {
     const minutos = Math.min(350, Math.max(1, Number(valor) || 350));
     tarefa = (async () => {
       await conferirRobots(ler);
-      return vigiar({ minutos, parar: avisarQueParou, rodada: async () => { const c = await rodarRj({ ler }); executarAvisos(); return c; } });
+      return vigiar({ minutos, parar: (motivo, usuarios) => avisarQueParou(`Compras RJ: ${motivo}`, usuarios), rodada: async () => { const c = await rodarRj({ ler }); executarAvisos(); return c; } });
     })();
   } else if (arg) {
     tarefa = (async () => {

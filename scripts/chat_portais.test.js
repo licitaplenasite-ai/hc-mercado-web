@@ -75,6 +75,18 @@ test("mudancasDoPortal: 1ª leitura com 200 mensagens velhas citando a empresa n
   assert.equal(muds[0].detalhe.cita_empresa, true);
 });
 
+test("mudancasDoPortal: vigia parado mais de 30 min não perde a mensagem do período (processo já lido antes)", () => {
+  // Última leitura às 13:00; o vigia ficou fora e voltou às 14:05. A mensagem das 13:20 tem 45 min: antes entrava sem aviso.
+  const msg = { autor: "Pregoeiro", data_hora: "2026-11-30T13:20:00", texto: "Empresa arrematante, envie a proposta ajustada." };
+  const [semLeitura] = mudancasDoPortal([msg], { link: LINK, agora: AGORA });
+  assert.equal(semLeitura.alerta, false, "1ª leitura: mais de 30 min continua histórico");
+  const [comLeitura] = mudancasDoPortal([msg], { link: LINK, agora: AGORA, lidoEm: Date.parse("2026-11-30T13:00:00-03:00") });
+  assert.equal(comLeitura.alerta, true);
+  // O que já era velho antes da última leitura (menos a folga de 30 min) continua sem aviso: troca de link não vira tempestade.
+  const [antiga] = mudancasDoPortal([{ ...msg, data_hora: "2026-11-30T11:00:00" }], { link: LINK, agora: AGORA, lidoEm: Date.parse("2026-11-30T13:00:00-03:00") });
+  assert.equal(antiga.alerta, false);
+});
+
 test("rodar: 1 leitura por link mesmo com 2 clientes, grava por processo e não lê Compras.gov", async () => {
   const chamadas = [], lidos = [];
   const linhas = [

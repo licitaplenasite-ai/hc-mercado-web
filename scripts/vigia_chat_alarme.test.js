@@ -10,8 +10,9 @@ const json = (corpo) => ({ ok: true, status: 200, json: async () => corpo });
 const ENV = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "99" };
 
 // Banco falso: 1 processo do PCP (p1) e, com as chaves do Serpro, 1 compra do Compras.gov (p2).
-const fazRest = ({ pcp = true, lidoEm = ha(60) } = {}) => async (caminho) => json(
-  caminho.includes("data_sessao=lte.") ? []
+const fazRest = ({ pcp = true, lidoEm = ha(60), presos = 0 } = {}) => async (caminho) => json(
+  caminho.startsWith("operacao_monitor_mudancas?") ? Array.from({ length: presos }, (_, i) => ({ id: i }))
+  : caminho.includes("data_sessao=lte.") ? []
     : caminho.startsWith("operacao_monitor_processos?processo_id=in.") ? [{ chat_lido_em: lidoEm, criado_em: ha(9000) }]
       : caminho.includes("id_compra=not.is.null") ? [{ processo_id: "p2", id_compra: "92500105900012026", encerramento_propostas: ha(120), situacao: null }]
         : caminho.startsWith("operacao_monitor_processos?select") ? (pcp ? [{ processo_id: "p1", link_portal: LINK, encerramento_propostas: ha(120) }] : [])
@@ -113,4 +114,20 @@ test("log só com contagens e status: nunca link, token ou repositório", async 
   const log = linhas.join("\n");
   assert.match(log, /"processos":1/);
   assert.ok(!/https?:|portaldecompras|o\/r|"t"/.test(log));
+});
+
+test("aviso do chat preso sem e-mail há mais de 15 min avisa a equipe (1 vez por hora), mesmo com o vigia lendo", async () => {
+  const { feito, opcoes } = cenario({ rest: fazRest({ lidoEm: ha(2), presos: 3 }) });
+  const c = await rodar(opcoes);
+  assert.equal(c.alarma, false);
+  assert.equal(c.sem_email, 3);
+  assert.equal(feito.avisos.length, 1);
+  assert.match(feito.avisos[0].motivo, /3 aviso\(s\) do chat do pregoeiro esperam e-mail/);
+  assert.ok(feito.salvo?.avisado_em);
+  const repetido = cenario({ rest: fazRest({ lidoEm: ha(2), presos: 3 }), avisadoEm: ha(30) });
+  assert.equal((await rodar(repetido.opcoes)).avisou, false);
+  assert.equal(repetido.feito.avisos.length, 0);
+  const limpo = cenario({ rest: fazRest({ lidoEm: ha(2) }) });
+  assert.equal((await rodar(limpo.opcoes)).sem_email, 0);
+  assert.equal(limpo.feito.avisos.length, 0);
 });
