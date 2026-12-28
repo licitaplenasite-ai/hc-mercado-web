@@ -650,6 +650,9 @@
       password: senha,
       options: {
         captchaToken,
+        // O link do e-mail de confirmação volta para a tela de entrada (mesmo endereço já liberado no Supabase para
+        // "Esqueci minha senha"); sem isso o cliente caía na página inicial e não sabia o próximo passo.
+        emailRedirectTo: window.location.origin + "/login.html",
         data: {
           nome, cargo, empresa, cnpj, porte_empresa, segmento, telefone, aceite_termos: true,
           atividades, estados_interesse, como_conheceu, quantidade_funcionarios,

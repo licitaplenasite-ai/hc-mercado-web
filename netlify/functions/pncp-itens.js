@@ -60,8 +60,10 @@ async function lerItens(cnpj, ano, sequencial, paginado, paginaPedida) {
         signal: ctrl.signal,
       });
       if (!resp.ok) {
-        if (paginado) throw new Error(`PNCP indisponível (${resp.status})`);
-        break;
+        // 404/204 na 1ª página: compra sem itens publicados. Outra falha (5xx, 429, ou no meio da paginação) vira erro:
+        // antes virava "0 itens" ou uma lista cortada guardada 10 min como se fosse a completa (auditoria 28/12).
+        if (!paginado && pagina === 1 && (resp.status === 404 || resp.status === 204)) break;
+        throw new Error(`PNCP indisponível (${resp.status})`);
       }
       const dados = await resp.json();
       const lote = Array.isArray(dados) ? dados : (dados.data || []);

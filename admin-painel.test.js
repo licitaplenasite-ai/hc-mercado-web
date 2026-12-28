@@ -146,3 +146,36 @@ test("vigia de cobertura: sem registro explica quando roda; com registro ordena,
   assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, completo: false } }, AGORA).texto, /lidos só em parte/);
   assert.match(A.quadroCobertura({ em: ha(1), afazer: [], pncp: { ok: true, reaproveitadoDe: "2026-11-02T09:23:00Z" } }, AGORA).texto, /mantido da rodada de 2026-11-02/);
 });
+
+test('contato por WhatsApp: telefone do cadastro vira número com 55; sem DDD não tem link', () => {
+  assert.equal(A.numeroWhatsApp('(92) 98193-7781'), '5592981937781');
+  assert.equal(A.numeroWhatsApp('5592981937781'), '5592981937781');
+  assert.equal(A.numeroWhatsApp('98193-7781'), null);
+  assert.equal(A.numeroWhatsApp(null), null);
+  assert.equal(A.linkWhatsApp('', 'oi'), null);
+  assert.match(A.linkWhatsApp('(92) 3333-4444', 'Olá, Ana!'), /^https:\/\/wa\.me\/559233334444\?text=Ol%C3%A1%2C%20Ana!$/);
+});
+
+test('mensagemContato: e-mail não confirmado vem antes de tudo; teste, teste encerrado e ativo têm texto próprio', () => {
+  const base = 'https://licitaplena.com.br/admin.html';
+  assert.match(A.mensagemContato({ nome: 'Ana Souza', categoria: 'teste', email_confirmado: false }, base), /^Olá, Ana!.*ainda não foi confirmado/);
+  assert.match(A.mensagemContato({ nome: 'Ana', categoria: 'teste', teste_ate: '2027-01-10T03:59:59Z', email_confirmado: true }, base), /vai até 10\/01/);
+  assert.match(A.mensagemContato({ nome: 'Ana', categoria: 'teste', email_confirmado: null }, base), /vai por 14 dias/);
+  const fim = A.mensagemContato({ nome: '', categoria: 'gratis' }, base);
+  assert.match(fim, /^Olá, tudo bem!.*https:\/\/licitaplena\.com\.br\/assinar\.html/);
+  assert.doesNotMatch(fim, /grátis|gratuito/i, 'não existe plano grátis (decisão do dono)');
+  assert.match(A.mensagemContato({ nome: 'Rui', categoria: 'ativo' }, base), /está tudo certo/);
+});
+
+test('cadastrosRecentes: só os últimos 7 dias, sem colaborador convidado, o mais novo primeiro', () => {
+  const contas = [
+    { id: 'a', criado_em: ha(24 * 8) },
+    { id: 'b', criado_em: ha(30) },
+    { id: 'c', criado_em: ha(2) },
+    { id: 'd', criado_em: ha(5), titular_id: 'x' },
+    { id: 'e', criado_em: ha(10), titular_id: 'e' },
+    { id: 'f' },
+  ];
+  assert.deepEqual(A.cadastrosRecentes(contas, AGORA).map((c) => c.id), ['c', 'e', 'b']);
+  assert.deepEqual(A.cadastrosRecentes(null, AGORA), []);
+});
