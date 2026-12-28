@@ -1,7 +1,7 @@
 // Envio individual do resumo de edital pelo e-mail transacional do LicitaPlena.
 // O token do ZeptoMail fica exclusivamente nas variáveis de ambiente da Netlify;
 // nunca é entregue ao navegador.
-const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario } = require("./_auth");
+const { cabecalhosPadrao, exigirUsuarioAprovado, verificarLimiteDiario, SUPABASE_URL, SUPABASE_ANON_KEY } = require("./_auth");
 const { criarSolicitacao, blocoDecisao, marcarEnvio } = require("./_decisao_oportunidade");
 
 const ZEPTOMAIL_URL = "https://api.zeptomail.com/v1.1/email";
@@ -10,6 +10,14 @@ const NOME_REMETENTE = "LicitaPlena";
 // Respostas do cliente vão para a caixa que o dono lê (o remetente do domínio não tem caixa de entrada).
 const RESPONDER_PARA = "licitaplena@licitaplena.com.br";
 const MAX_DESTINATARIOS_POR_ENVIO = 10;
+// Auditoria 28/12, M2: teto de DESTINATÁRIOS por conta e por dia (não por chamada), para um cadastro novo não
+// usar o remetente do domínio como disparador de spam e queimar a reputação no ZeptoMail (o boletim sai por ele).
+// shortcut: 30 para todos; o _auth.js não expõe se a conta está no teste (a sugestão era 10/dia no teste).
+// Quando consumir_uso_plano devolver "em teste", usar o teto menor para essas contas.
+const MAX_DESTINATARIOS_POR_DIA = 30;
+// Links no texto livre só ficam clicáveis para estes domínios (pncp.gov.br entra por gov.br).
+const DOMINIOS_LINK_PERMITIDOS = ["gov.br", "licitaplena.com.br"];
+const PADRAO_LINK = /(?:\bhttps?:\/\/|\bwww\.)[^\s<>"']+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|br|io|info|biz|xyz|top|site|online|app|dev|me|co|ly|link|click|shop|ru|cn)\b(?:\/[^\s<>"']*)?/gi;
 
 // Corpo HTML compartilhado com a impressão do painel (resumo-email.js): uma fonte só.
 const ResumoEmail = require("../../resumo-email");
@@ -70,12 +78,45 @@ function normalizarDestinatarios(destinos) {
   return [...unicos];
 }
 
+// Link de fora vira texto que nenhum leitor de e-mail transforma em link ("hxxps://site[.]com"). O HTML segue escapado.
+function desarmarLinks(texto) {
+  return String(texto).replace(PADRAO_LINK, (link) => {
+    let host = "";
+    try { host = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.toLowerCase(); } catch { host = ""; }
+    if (host && DOMINIOS_LINK_PERMITIDOS.some((d) => host === d || host.endsWith(`.${d}`))) return link;
+    return link.replace(/^http/i, "hxxp").replace(/\./g, "[.]");
+  });
+}
+const desarmarTudo = (v) => typeof v === "string" ? desarmarLinks(v)
+  : Array.isArray(v) ? v.map(desarmarTudo)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, desarmarTudo(x)])) : v;
+
+// Quem mandou, no rodapé fixo: o destinatário sabe que não é o LicitaPlena falando. Lê com o token do próprio
+// usuário (a RLS de clientes só mostra a própria linha); sem resposta, fica o e-mail do login.
+async function nomeDoRemetente(event, usuario) {
+  const auth = event.headers?.authorization || event.headers?.Authorization || "";
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/clientes?id=eq.${encodeURIComponent(usuario.userId)}&select=nome,empresa`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: auth }, signal: globalThis.AbortSignal.timeout(5000),
+    });
+    const [c] = r.ok ? await r.json() : [];
+    const nome = String(c?.nome || "").trim(), empresa = String(c?.empresa || "").trim();
+    const texto = nome && empresa && nome !== empresa ? `${nome} (${empresa})` : nome || empresa;
+    if (texto) return texto.slice(0, 160);
+  } catch { /* cai no e-mail do login */ }
+  return String(usuario.email || "um usuário").slice(0, 160);
+}
+function rodapeRemetente(nome) {
+  const texto = `Enviado por ${desarmarLinks(nome)} pelo LicitaPlena`;
+  return { texto, html: `<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #dce5f0;color:#66778e;font-size:12px;">${ResumoEmail.escapeHtml(texto)}</p>` };
+}
+
 function resposta(event, statusCode, body) {
   return { statusCode, headers: cabecalhosPadrao(event), body: JSON.stringify(body) };
 }
 
-function montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao) {
-  return ResumoEmail.montarHtml(texto, linkEdital, resumoEstruturado, edital, blocoDecisao(tokenDecisao));
+function montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao, rodapeHtml = "") {
+  return ResumoEmail.montarHtml(desarmarLinks(texto), linkEdital, desarmarTudo(resumoEstruturado), desarmarTudo(edital), rodapeHtml + blocoDecisao(tokenDecisao));
 }
 
 const LIMITE_TESTE_CHAT = 3; // por usuário e por dia: é só para conferir que chega (e que não caiu no spam)
@@ -146,6 +187,18 @@ exports.handler = async (event) => {
   }
   if (!texto) return resposta(event, 400, { erro: "Não há conteúdo para enviar." });
 
+  // Um contador por destinatário; para no primeiro barrado e envia só aos liberados (cota não é gasta à toa).
+  const liberados = [];
+  let barrado = null;
+  for (const destino of destinos) {
+    const cota = await verificarLimiteDiario(usuario.userId, "enviar_resumo_destinatarios", MAX_DESTINATARIOS_POR_DIA);
+    if (!cota.ok) { barrado = cota; break; }
+    liberados.push(destino);
+  }
+  if (!liberados.length) {
+    return resposta(event, barrado.status, { erro: barrado.status === 429 ? "Você chegou ao limite de destinatários por hoje. O envio volta amanhã." : barrado.erro });
+  }
+
   const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
   if (!token) {
     return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
@@ -156,9 +209,10 @@ exports.handler = async (event) => {
     // Não usamos variáveis antigas de remetente/resposta, pois uma delas pode apontar para
     // domínio não verificado e fazer o ZeptoMail rejeitar toda a mensagem.
     const remetente = REMETENTE_PADRAO;
+    const rodape = rodapeRemetente(await nomeDoRemetente(event, usuario));
     // Cada chamada recebe apenas um destinatário, para que e-mails de clientes
     // nunca apareçam uns para os outros no cabeçalho da mensagem.
-    for (const destino of destinos) {
+    for (const destino of liberados) {
       const tokenDecisao = dados.solicitarDecisao === true
         ? await criarSolicitacao(usuario.userId, dados.empresaId, destino, edital) : null;
       let api;
@@ -174,8 +228,8 @@ exports.handler = async (event) => {
           to: [{ email_address: { address: destino, ...(nomeDestino ? { name: nomeDestino } : {}) } }],
           reply_to: [{ address: RESPONDER_PARA, name: NOME_REMETENTE }],
           subject: assunto,
-          htmlbody: montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao),
-          textbody: texto + (tokenDecisao ? `\n\nInforme se deseja participar: https://licitaplena.com.br/responder-oportunidade.html#token=${tokenDecisao}` : ""),
+          htmlbody: montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao, rodape.html),
+          textbody: desarmarLinks(texto) + `\n\n${rodape.texto}` + (tokenDecisao ? `\n\nInforme se deseja participar: https://licitaplena.com.br/responder-oportunidade.html#token=${tokenDecisao}` : ""),
         }),
       }); } catch (erro) { await marcarEnvio(tokenDecisao, usuario.userId, 'incerto'); throw erro; }
       await marcarEnvio(tokenDecisao, usuario.userId, api.ok ? 'enviado' : 'falhou');
@@ -183,17 +237,22 @@ exports.handler = async (event) => {
         const corpo = await api.text();
         const erro = mensagemErroZepto(api.status, corpo);
         console.error("ZeptoMail recusou o envio:", api.status, erro);
-        return resposta(event, 502, { erro: destinos.length > 1 ? `O envio parou depois de algumas mensagens. ${erro}` : erro });
+        return resposta(event, 502, { erro: liberados.length > 1 ? `O envio parou depois de algumas mensagens. ${erro}` : erro });
       }
     }
-    return resposta(event, 200, { ok: true, quantidade: destinos.length, mensagem: "E-mail enviado com sucesso." });
+    if (barrado) {
+      const fora = destinos.slice(liberados.length);
+      return resposta(event, 200, { ok: true, quantidade: liberados.length, naoEnviados: fora,
+        mensagem: `E-mail enviado para ${liberados.length} de ${destinos.length} destinatários. Os demais (${fora.join(", ")}) passaram do limite de destinatários por hoje.` });
+    }
+    return resposta(event, 200, { ok: true, quantidade: liberados.length, mensagem: "E-mail enviado com sucesso." });
   } catch (e) {
     console.error("Falha ao enviar resumo por e-mail:", e.message);
     return resposta(event, e.status || 502, { erro: e.status ? e.message : "Não foi possível enviar o e-mail agora. Tente novamente em instantes." });
   }
 };
 
-exports.__test = { emailValido, normalizarDestinatarios, linkPncpValido, montarHtml, montarConteudoEstruturado, mensagemErroZepto, normalizarTokenZepto, formatarDataHoraBR };
+exports.__test = { desarmarLinks, rodapeRemetente, MAX_DESTINATARIOS_POR_DIA, emailValido, normalizarDestinatarios, linkPncpValido, montarHtml, montarConteudoEstruturado, mensagemErroZepto, normalizarTokenZepto, formatarDataHoraBR };
 
 // Reaproveitado por enviar-duvida.js: mesmo remetente verificado e mesma normalização do token.
 exports.compartilhado = { ZEPTOMAIL_URL, REMETENTE_PADRAO, NOME_REMETENTE, RESPONDER_PARA, emailValido, normalizarTokenZepto, mensagemErroZepto };

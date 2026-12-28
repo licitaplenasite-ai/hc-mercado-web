@@ -44,8 +44,9 @@ test('logo: plano usa direto o que o servidor aceita, reduz o resto e recusa for
   assert.deepEqual(P.planoDaLogo(u8(png(10, 10, 600 * 1024))), { reduzir: 'png' });
   assert.deepEqual(P.planoDaLogo(u8(png(4000, 3000))), { reduzir: 'png' });
   assert.deepEqual(P.planoDaLogo(u8(Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBPVP8 '), Buffer.alloc(20)]))), { reduzir: 'webp' });
-  assert.deepEqual(P.planoDaLogo(u8(Buffer.from('﻿<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"></svg>'))), { reduzir: 'svg' });
-  assert.match(P.planoDaLogo(u8(Buffer.from('GIF89a......'))).erro, /PNG, JPG, WEBP ou SVG/);
+  // Auditoria 28/12, B2: o bucket recusa SVG; a tela também recusa (antes reduzia).
+  assert.match(P.planoDaLogo(u8(Buffer.from('﻿<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).erro, /não é uma imagem aceita/);
+  assert.match(P.planoDaLogo(u8(Buffer.from('GIF89a......'))).erro, /PNG, JPG ou WEBP/);
   assert.match(P.planoDaLogo(u8(Buffer.from('<html><body>svg</body></html>'))).erro, /não é uma imagem aceita/);
   assert.match(P.planoDaLogo(u8(png(10, 10, 10 * 1024 * 1024))).erro, /10 MB/);
 });
@@ -191,4 +192,10 @@ test('logo clara: branca ou transparente avisa; logo com traço escuro não', ()
   assert.equal(P.logoClara(px(100, 0, 0, 0, 0)), true);
   const azul = px(100, 255, 255, 255, 0); azul.set([34, 85, 224, 255], 0); azul.set([34, 85, 224, 255], 4);
   assert.equal(P.logoClara(azul), false);
+});
+
+// Auditoria 28/12, B2: o seletor de arquivo da logo não oferece SVG (o bucket recusa).
+test('logo: seletor de arquivo sem SVG', () => {
+  const fonte = require('node:fs').readFileSync(require.resolve('./perfil-empresa'), 'utf8');
+  assert.doesNotMatch(fonte, /svg\+xml|\.svg"/);
 });

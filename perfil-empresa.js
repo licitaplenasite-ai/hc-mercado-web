@@ -46,18 +46,17 @@
     return [...new Uint8Array(await subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
   }
   const caminhoLogo = (org, empresa, hash, ext) => `${org}/${empresa}/perfil/logo-${hash}.${ext}`;
-  // O servidor e o banco só guardam PNG/JPEG de até 512 KB e 2000 px. A tela aceita mais (WEBP, SVG, arquivo grande)
-  // e converte no navegador para PNG/JPEG menor; o SVG nunca é guardado como SVG, só a imagem desenhada dele.
+  // O servidor e o banco só guardam PNG/JPEG de até 512 KB e 2000 px. A tela aceita mais (WEBP, arquivo grande)
+  // e converte no navegador para PNG/JPEG menor. SVG fica de fora (auditoria 28/12, B2): o bucket recusa.
   const LOGO_ORIGINAL_BYTES = 10 * 1024 * 1024, LOGO_LADO_REDUZIDO = 1200;
-  const MIME_LOGO = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml' };
-  const LOGO_FORMATOS = 'PNG, JPG, WEBP ou SVG, com até 10 MB';
+  const MIME_LOGO = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+  const LOGO_FORMATOS = 'PNG, JPG ou WEBP, com até 10 MB';
   // Formato pelo conteúdo do arquivo, não pelo nome.
   function formatoDoArquivo(b) {
     if (b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'png';
     if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
     if (b.length >= 12 && String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP') return 'webp';
-    const inicio = String.fromCharCode(...b.subarray(0, 2048)).replace(/^\uFEFF|^\xEF\xBB\xBF/, '').trimStart();
-    return inicio.startsWith('<') && /<svg[\s>]/i.test(inicio) ? 'svg' : null;
+    return null;
   }
   // { usar, ext } quando já cabe nas regras do servidor; { reduzir: formato } quando dá para converter; { erro } quando não.
   function planoDaLogo(bytes) {
@@ -72,7 +71,7 @@
   async function reduzirLogo(bytes, formato, doc, Imagem) {
     const img = await new Promise((ok, falha) => { const i = new Imagem(); i.onload = () => ok(i); i.onerror = () => falha(new Error('ler')); i.src = dataUrlLogo(bytes, formato); });
     const w = img.naturalWidth || img.width || 1000, h = img.naturalHeight || img.height || 1000;
-    let lado = formato === 'svg' ? LOGO_LADO_REDUZIDO : Math.min(LOGO_LADO_REDUZIDO, Math.max(w, h));
+    let lado = Math.min(LOGO_LADO_REDUZIDO, Math.max(w, h));
     const exportar = (c, tipo) => new Promise(ok => c.toBlob(ok, tipo, 0.9));
     for (let tentativa = 0; tentativa < 5; tentativa++, lado = Math.round(lado * 0.7)) {
       const k = lado / Math.max(w, h), c = doc.createElement('canvas');
@@ -230,7 +229,7 @@
         const botaoCpf = k === 'cpf_representante' && gestor ? '<button type="button" class="link" id="perfil-mostrar-cpf">Mostrar CPF completo</button>' : '';
         return `<div><label for="${id}">${ROTULOS[k]}</label>${entrada}${botaoCpf}</div>`;
       };
-      const logo = '<div class="perfil-logo"><img id="perfil-logo-previa" alt="Logo da empresa" hidden><label for="perfil-logo" class="btn">Enviar logo</label><input id="perfil-logo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" class="perfil-arquivo"><span class="nota">' + LOGO_FORMATOS + '. Se for grande, a gente reduz.</span><div id="perfil-logo-aviso" class="aviso" role="status"></div></div>';
+      const logo = '<div class="perfil-logo"><img id="perfil-logo-previa" alt="Logo da empresa" hidden><label for="perfil-logo" class="btn">Enviar logo</label><input id="perfil-logo" type="file" accept="image/png,image/jpeg,image/webp" class="perfil-arquivo"><span class="nota">' + LOGO_FORMATOS + '. Se for grande, a gente reduz.</span><div id="perfil-logo-aviso" class="aviso" role="status"></div></div>';
       if (alvoCabeca) alvoCabeca.innerHTML = logo;
       alvo.innerHTML = `
         ${alvoCabeca ? '' : `<div class="perfil-cabeca"><div><h2>Perfil da empresa</h2><p>Preencha uma vez. A proposta e as declarações usam estes dados.</p><p class="nota" id="perfil-identidade"></p></div>${logo}</div>`}
