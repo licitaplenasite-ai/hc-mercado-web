@@ -91,3 +91,28 @@ test("desarmarLinks não mexe em e-mail, valores e numeração", () => {
   assert.equal(__test.desarmarLinks(t), t);
   assert.equal(__test.desarmarLinks("https://gov.br.evil.com/x"), "hxxps://gov[.]br[.]evil[.]com/x");
 });
+
+// Revisão do 92b7211.
+test("domínio sem http com qualquer terminação é desarmado; siglas de empresa e plataformas de licitação não", () => {
+  assert.equal(__test.desarmarLinks("evil.ai evil.tk/x evil.store"), "evil[.]ai evil[.]tk/x evil[.]store");
+  const mantido = "Fulano LTDA.ME, Construtora.EPP, Empresa S.A., bll.org.br/a, https://portaldecompraspublicas.com.br/x, licitanet.com.br, bnc.org.br, licitacoes-e.com.br, https://www.compras.gov.br";
+  assert.equal(__test.desarmarLinks(mantido), mantido);
+});
+
+test("assunto e nome do destinatário: controle vira espaço e link de fora é desarmado no assunto", async () => {
+  cotas.clear();
+  const enviados = ambiente();
+  await chamar({ destinos: "a@b.com.br", texto: "Resumo", assunto: "Oi\r\nBcc: x@y.com veja evil.ai", nomeDestino: "Ana\nSouza" });
+  assert.equal(enviados[0].subject, "Oi  Bcc: x@y.com veja evil[.]ai");
+  assert.equal(enviados[0].to[0].email_address.name, "Ana Souza");
+});
+
+test("sem chave de envio a cota de destinatários não é consumida", async () => {
+  cotas.clear();
+  ambiente();
+  delete process.env.ZEPTOMAIL_TOKEN;
+  try {
+    assert.equal((await chamar({ destinos: lista(5, "s-"), texto: "Resumo" })).statusCode, 503);
+    assert.equal(cotas.get("u1|enviar_resumo_destinatarios"), undefined);
+  } finally { process.env.ZEPTOMAIL_TOKEN = "chave-de-teste"; }
+});

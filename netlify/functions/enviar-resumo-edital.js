@@ -15,9 +15,14 @@ const MAX_DESTINATARIOS_POR_ENVIO = 10;
 // shortcut: 30 para todos; o _auth.js não expõe se a conta está no teste (a sugestão era 10/dia no teste).
 // Quando consumir_uso_plano devolver "em teste", usar o teto menor para essas contas.
 const MAX_DESTINATARIOS_POR_DIA = 30;
-// Links no texto livre só ficam clicáveis para estes domínios (pncp.gov.br entra por gov.br).
-const DOMINIOS_LINK_PERMITIDOS = ["gov.br", "licitaplena.com.br"];
-const PADRAO_LINK = /(?:\bhttps?:\/\/|\bwww\.)[^\s<>"']+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|br|io|info|biz|xyz|top|site|online|app|dev|me|co|ly|link|click|shop|ru|cn)\b(?:\/[^\s<>"']*)?/gi;
+// Links no texto livre só ficam clicáveis para estes domínios (pncp.gov.br e compras.gov.br entram por gov.br;
+// os demais são plataformas de licitação que o cliente cita no resumo).
+const DOMINIOS_LINK_PERMITIDOS = ["gov.br", "licitaplena.com.br", "portaldecompraspublicas.com.br", "bll.org.br",
+  "licitanet.com.br", "bnc.org.br", "licitacoes-e.com.br"];
+// Com http(s):// ou www., qualquer coisa; sem eles, rótulo de 2+ caracteres antes de uma terminação de 2–24 letras.
+const PADRAO_LINK = /(?:\bhttps?:\/\/|\bwww\.)[^\s<>"']+|(?<![@\w.-])(?:[a-z0-9-]+\.)*[a-z0-9][a-z0-9-]*[a-z0-9]\.[a-z]{2,24}(?![a-z0-9\u00c0-\u024f])(?:\/[^\s<>"']*)?/gi;
+// Sigla de empresa colada ao nome ("Fulano LTDA.ME", "Construtora.EPP") não é domínio.
+const SIGLAS_EMPRESA = new Set(["me", "epp", "sa", "ltda", "eireli", "mei"]);
 
 // Corpo HTML compartilhado com a impressão do painel (resumo-email.js): uma fonte só.
 const ResumoEmail = require("../../resumo-email");
@@ -81,6 +86,7 @@ function normalizarDestinatarios(destinos) {
 // Link de fora vira texto que nenhum leitor de e-mail transforma em link ("hxxps://site[.]com"). O HTML segue escapado.
 function desarmarLinks(texto) {
   return String(texto).replace(PADRAO_LINK, (link) => {
+    if (!/^(?:https?:\/\/|www\.)/i.test(link) && SIGLAS_EMPRESA.has(link.split(".").pop().toLowerCase())) return link;
     let host = "";
     try { host = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.toLowerCase(); } catch { host = ""; }
     if (host && DOMINIOS_LINK_PERMITIDOS.some((d) => host === d || host.endsWith(`.${d}`))) return link;
@@ -172,8 +178,10 @@ exports.handler = async (event) => {
   // Aceita o formato antigo (`destino`) e o novo (`destinos`). A separação por
   // vírgula ou ponto e vírgula permite colar uma lista vinda do cliente.
   const destinos = normalizarDestinatarios(dados.destinos || dados.destino);
-  const nomeDestino = String(dados.nomeDestino || "").trim().slice(0, 100);
-  const assunto = String(dados.assunto || "Oportunidade para análise").trim().slice(0, 180);
+  // Caractere de controle vira espaço (quebra de linha no assunto/nome não vira cabeçalho nem texto escondido).
+  const linhaUnica = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  const nomeDestino = linhaUnica(dados.nomeDestino || "").slice(0, 100);
+  const assunto = desarmarLinks(linhaUnica(dados.assunto || "Oportunidade para análise").slice(0, 180));
   const texto = String(dados.texto || "").trim().slice(0, 25000);
   const linkEdital = String(dados.linkEdital || "").trim().slice(0, 500);
   const resumoEstruturado = dados.resumoEstruturado && typeof dados.resumoEstruturado === "object" ? dados.resumoEstruturado : null;
@@ -187,6 +195,12 @@ exports.handler = async (event) => {
   }
   if (!texto) return resposta(event, 400, { erro: "Não há conteúdo para enviar." });
 
+  // Antes da cota: sem chave de envio, nada é contado.
+  const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
+  if (!token) {
+    return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
+  }
+
   // Um contador por destinatário; para no primeiro barrado e envia só aos liberados (cota não é gasta à toa).
   const liberados = [];
   let barrado = null;
@@ -199,10 +213,6 @@ exports.handler = async (event) => {
     return resposta(event, barrado.status, { erro: barrado.status === 429 ? "Você chegou ao limite de destinatários por hoje. O envio volta amanhã." : barrado.erro });
   }
 
-  const token = normalizarTokenZepto(process.env.ZEPTOMAIL_TOKEN);
-  if (!token) {
-    return resposta(event, 503, { erro: "Não foi possível enviar agora. Tente de novo em instantes." });
-  }
 
   try {
     // O e-mail exibido para o usuário e o e-mail transmitido precisam ser o mesmo.
@@ -210,6 +220,8 @@ exports.handler = async (event) => {
     // domínio não verificado e fazer o ZeptoMail rejeitar toda a mensagem.
     const remetente = REMETENTE_PADRAO;
     const rodape = rodapeRemetente(await nomeDoRemetente(event, usuario));
+    // Desarma uma vez só, fora do laço (CPU limitada no Cloudflare).
+    const textoSeguro = desarmarLinks(texto), resumoSeguro = desarmarTudo(resumoEstruturado), editalSeguro = desarmarTudo(edital);
     // Cada chamada recebe apenas um destinatário, para que e-mails de clientes
     // nunca apareçam uns para os outros no cabeçalho da mensagem.
     for (const destino of liberados) {
@@ -228,8 +240,8 @@ exports.handler = async (event) => {
           to: [{ email_address: { address: destino, ...(nomeDestino ? { name: nomeDestino } : {}) } }],
           reply_to: [{ address: RESPONDER_PARA, name: NOME_REMETENTE }],
           subject: assunto,
-          htmlbody: montarHtml(texto, linkEdital, resumoEstruturado, edital, tokenDecisao, rodape.html),
-          textbody: desarmarLinks(texto) + `\n\n${rodape.texto}` + (tokenDecisao ? `\n\nInforme se deseja participar: https://licitaplena.com.br/responder-oportunidade.html#token=${tokenDecisao}` : ""),
+          htmlbody: ResumoEmail.montarHtml(textoSeguro, linkEdital, resumoSeguro, editalSeguro, rodape.html + blocoDecisao(tokenDecisao)),
+          textbody: textoSeguro + `\n\n${rodape.texto}` + (tokenDecisao ? `\n\nInforme se deseja participar: https://licitaplena.com.br/responder-oportunidade.html#token=${tokenDecisao}` : ""),
         }),
       }); } catch (erro) { await marcarEnvio(tokenDecisao, usuario.userId, 'incerto'); throw erro; }
       await marcarEnvio(tokenDecisao, usuario.userId, api.ok ? 'enviado' : 'falhou');

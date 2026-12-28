@@ -4393,12 +4393,17 @@
       });
       const dados = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(dados.erro || "Não foi possível enviar o e-mail.");
-      const contatoSalvo = window.ContatosResumo?.registrarEnvio({usuarioId: usuarioEnvio, destinos, nome: nomeDestino});
-      aviso.className = "aviso aviso-sucesso";
+      // Teto diário de destinatários: o servidor pode enviar só a parte deles (naoEnviados). Só os enviados viram contato.
+      const naoEnviados = Array.isArray(dados.naoEnviados) ? dados.naoEnviados.map((e) => String(e).toLowerCase()) : [];
+      const enviados = destinos.split(/[;,]/).map((e) => e.trim()).filter((e) => e && !naoEnviados.includes(e.toLowerCase())).join(", ");
+      const contatoSalvo = enviados ? window.ContatosResumo?.registrarEnvio({usuarioId: usuarioEnvio, destinos: enviados, nome: nomeDestino}) : undefined;
+      aviso.className = naoEnviados.length ? "aviso" : "aviso aviso-sucesso";
       const quantidade = Number(dados.quantidade || 1);
-      aviso.textContent = quantidade > 1
-        ? `E-mails enviados com sucesso a ${quantidade} destinatários pelo LicitaPlena.`
-        : "E-mail enviado com sucesso pelo LicitaPlena.";
+      aviso.textContent = naoEnviados.length
+        ? (dados.mensagem || `E-mail enviado para ${quantidade} destinatário(s). Os demais passaram do limite de hoje.`)
+        : quantidade > 1
+          ? `E-mails enviados com sucesso a ${quantidade} destinatários pelo LicitaPlena.`
+          : "E-mail enviado com sucesso pelo LicitaPlena.";
       if (contatoSalvo === false) aviso.textContent += " Não foi possível salvar o contato neste navegador.";
       aviso.style.display = "block";
       // O formulário permanece aberto justamente para permitir trocar somente o
