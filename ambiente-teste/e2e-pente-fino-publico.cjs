@@ -66,7 +66,7 @@ async function main() {
         exigir(await p.$$eval('#perguntas details[open]', (d) => d.length) === 6, 'perguntas não abriram');
         exigir(/Lance com 1 clique/.test(await p.innerText('#perguntas')), 'pergunta do lance incoerente com a extensão');
         exigir(await semRolagemLateral(p), 'rolagem lateral depois da busca');
-        return res.split('\n')[0];
+        return 'tema e perguntas ok';
       });
 
       if (comBanco) await passo(`${tam} login: avisos, esqueci a senha sem e-mail e com e-mail`, p, async () => {

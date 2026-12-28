@@ -12,9 +12,12 @@
 //   começo de palavra: é assim que os segmentos do cadastro foram escritos (SEGMENTO_PARA_PALAVRAS_CHAVE);
 // - sinônimos: termo igual ao nome ou a um gatilho de um tema de termos-mercado.js também procura os termos do tema
 //   ("escritório" acha "material de expediente", "uniforme" acha "fardamento");
-// - a busca do PNCP (api/search) procura também nos itens; o achado dela é aceito quando o termo é de uma palavra só
-//   e tem 3+ letras (confiaNaBusca). Com várias palavras a busca do PNCP traz edital com qualquer uma delas, e termo
-//   curto ("ti") bate em sigla e pedaço de palavra lá; nos dois casos vale só a regra acima.
+// - a busca do PNCP (api/search) procura também nos itens; o achado dela é aceito quando o termo tem uma palavra com
+//   3+ letras (confiaNaBusca). Termo só curto ("ti") bate em sigla e pedaço de palavra lá: vale só a regra acima.
+//   Com várias palavras a busca do PNCP exige TODAS (27/12: "papel xyzqwk" = 0 e "papel a4" = 8 de 23 "papel" no AM);
+//   antes se achava que era "qualquer uma" e "papel A4"/"material de escritório" nunca entravam pelos itens.
+// - item da compra conta mesmo sendo minoria quando o nome dele traz a expressão de 2+ palavras do cliente na ordem
+//   (frase): "Papel sulfite A4, resma" numa compra de 74 itens é venda para quem procura "papel sulfite".
 (function (raiz) {
   "use strict";
   const T = typeof module !== "undefined" && module.exports ? require("./termos-mercado.js") : raiz.TermosMercado;
@@ -104,12 +107,23 @@
     return ps.every((p) => palavraCasa(p, doTexto, lista));
   }
   const umaPalavra = (termo) => palavras(termo).length === 1;
-  const confiaNaBusca = (termo) => { const ps = palavras(termo); return ps.length === 1 && ps[0].length >= 3; };
+  const confiaNaBusca = (termo) => palavras(termo).some((p) => p.length >= 3);
+  // Algum termo de 2+ palavras aparece no texto com as palavras juntas e na ordem (sem sinônimos). Usado no nome do
+  // item: "Mesa de escritório ... material" não é "material de escritório"; "Papel sulfite A4" é "papel sulfite".
+  function frase(texto, termos) {
+    const lista = palavras(texto);
+    return (termos || []).some((termo) => {
+      const ps = palavras(termo);
+      return ps.length > 1 && lista.some((_, i) => i + ps.length <= lista.length
+        && ps.every((p, k) => lista[i + k] === p || (ehRadical(p) && lista[i + k].startsWith(p))));
+    });
+  }
 
   // Modo linha de comando (boletim em Python): lê JSON do stdin e escreve JSON no stdout.
   //   { termos, editais: [{ texto, numero }], achados: { termo: [numero] } } -> { indices: [i, ...], buscar: [termo] }
   //   indices: editais que casam pelo texto ou que a busca do PNCP achou por um termo DESTE cliente (confiaNaBusca);
   //   buscar: termos que vale procurar na busca do PNCP.
+  //   Com "frase": true devolve também frases: [i, ...], os editais (nomes de item) com a expressão inteira (frase()).
   // O boletim monta um só "achados" para todos os clientes: achado de termo que não é do cliente não pode entrar.
   function executar(entrada) {
     const termos = preparar(entrada.termos);
@@ -122,7 +136,9 @@
     (entrada.editais || []).forEach((e, i) => {
       if ((e.numero && achados.has(e.numero)) || casa(e.texto, termos)) indices.push(i);
     });
-    return { indices, buscar: termos.map((t) => t.termo).filter(confiaNaBusca) };
+    const saida = { indices, buscar: termos.map((t) => t.termo).filter(confiaNaBusca) };
+    if (entrada.frase) saida.frases = (entrada.editais || []).flatMap((e, i) => (frase(e.texto, entrada.termos) ? [i] : []));
+    return saida;
   }
 
   // Etiquetas de mercado do card (painel, "Encontrar Licitações"). 02/12: a regra antiga achava "obra" dentro de
@@ -199,7 +215,7 @@
       .filter((e, i, l) => l.indexOf(e) === i).slice(0, MAX_ETIQUETAS);
   }
 
-  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, contem, umaPalavra, confiaNaBusca, executar, etiquetas };
+  const api = { palavras, sinonimos, preparar, termoQueCasa, casa, contem, umaPalavra, confiaNaBusca, frase, executar, etiquetas };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     if (require.main === module) {

@@ -583,7 +583,8 @@ def test_palavras_usam_a_regra_unica_do_painel():
     # a caldeira do edital 4 está só nos itens: vale o achado da busca do PNCP
     achados = {"caldeira": [eds[3]["numeroControlePNCP"]]}
     assert ids(be.filtrar_por_palavra_chave(eds, ["caldeira"], achados)) == ["000001", "000004"]
-    assert be.termos_para_buscar(["caldeira", "material de limpeza"]) == ["caldeira"]
+    # 27/12: a busca do PNCP exige todas as palavras; termo de várias palavras também é procurado (só "ti" curto não)
+    assert be.termos_para_buscar(["caldeira", "material de limpeza", "ti"]) == ["caldeira", "material de limpeza"]
 
 
 def test_ainda_abertas_ordena_pelo_prazo_e_resume_so_com_numeros():
@@ -720,6 +721,18 @@ def test_conferir_achados_so_aceita_termo_no_texto_ou_no_nome_de_um_item():
 
     achados = {"evento": ["A", "B", "C", "D", "E", "FORA-DO-POOL"]}
     assert be.conferir_achados(achados, pool, ler_nomes=ler) == {"evento": ["A", "C"]}
+
+
+def test_conferir_achados_aceita_item_minoritario_com_a_expressao_inteira_do_cliente():
+    # 27/12, RYMO (AM): papel sulfite A4 era 3 de 74 itens de São Gabriel da Cachoeira e saía pela regra dos 20%.
+    pool = {"AM": [
+        {"numeroControlePNCP": "A", "objetoCompra": "Eventual aquisição de itens para a rede municipal de ensino"},
+        {"numeroControlePNCP": "B", "objetoCompra": "Registro de preço para material permanente da saúde"},
+    ]}
+    nomes = {"A": "Papel sulfite A4, 75 g/m², resma com 500 folhas | " + " | ".join(["Arroz tipo 1"] * 70),
+             "B": "Mesa de Escritório Especificação técnica: MATERIAL MDF | " + " | ".join(["Maca hospitalar"] * 69)}
+    achados = {"papel sulfite": ["A"], "material de escritório": ["B"]}
+    assert be.conferir_achados(achados, pool, ler_nomes=nomes.get) == {"papel sulfite": ["A"], "material de escritório": []}
 
 
 # ---- Agenda: boletim só de segunda a sexta, sem rodada atrasada nem repetida (dono, 14/12/2026) ----

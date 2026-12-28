@@ -6941,7 +6941,7 @@
     function processarPagina(dados, termo) {
       const itens = (dados && dados.items) || [];
       // A busca do PNCP procura também nos itens: "caldeira" acha "Lenha para o secador" porque a caldeira está num item.
-      // Esse achado vale quando o termo é de uma palavra com 3+ letras (com várias, o PNCP traz edital com qualquer uma).
+      // Esse achado vale quando o termo tem palavra de 3+ letras (com várias, o PNCP exige todas: CasarTermos.confiaNaBusca).
       const confiaNaBusca = Boolean(termo) && CasarTermos.confiaNaBusca(termo);
       for (const item of itens) {
         const objeto = item.description || item.title || "";
@@ -7064,8 +7064,10 @@
     // E precisa ser parte relevante da compra: 1 "tenda para eventos" entre 23 itens de EPI e limpeza (Nova Olinda do
     // Norte, 09/12) não é licitação de evento. Abaixo de PARTE_MINIMA_ITENS dos itens, o edital fica de fora.
     const nomes = itensConferidos.get(numeroControle);
+    // Exceção (27/12, RYMO): item com a expressão inteira do cliente ("Papel sulfite A4" para "papel sulfite") vale mesmo
+    // sendo minoria; papel A4 no AM vem em lote de "material de consumo" ou kit escolar. Mesma regra do e-mail.
     const batem = nomes.filter((d) => bateComSegmento(d.slice(0, 80), palavras)).length;
-    return batem > 0 && batem / nomes.length >= PARTE_MINIMA_ITENS;
+    return batem > 0 && (batem / nomes.length >= PARTE_MINIMA_ITENS || nomes.some((d) => CasarTermos.frase(d.slice(0, 80), palavras)));
   }
   const PARTE_MINIMA_ITENS = 0.2;
 
@@ -8581,6 +8583,9 @@
   function precisaAtualizarBoletim(base, cache, ultimaTentativa = 0) {
     const agora = Date.now();
     if (ultimaTentativa && agora - ultimaTentativa < BOL_REVALIDACAO_MS) return false;
+    // Filtro sem lista guardada (palavra nova, empresa nova): a base do robô só casa pelo objeto; o achado nos itens
+    // vem da busca do PNCP. Sem isto "papel A4" só aparecia no dia seguinte, pelo e-mail (27/12, RYMO).
+    if (!cache) return true;
     if (agora - Date.parse(cache?.atualizadoAoVivoEm) < BOL_FRESCOR_MS) return false;
     const cobertura = Object.values(base?.coberturaPorUf || {});
     const datas = cobertura.length ? cobertura : [{ atualizadoEm: base?.atualizadoEm }];
@@ -8706,7 +8711,8 @@
         const registrosCache = (cacheInicial?.resultados || []).filter((registro) => {
           const coleta = Date.parse(cacheOportunidades?.coberturaPorUf?.[registro.uf]?.atualizadoEm);
           // Uma projeção posterior à consulta manual já pode ter retirado editais encerrados.
-          return !registro.numeroControlePNCP || idsRobo.has(registro.numeroControlePNCP)
+          // Achado nos itens nunca está em idsRobo (o robô casa só o objeto): fica até encerrar (filtrarResultadosDoBoletim).
+          return !registro.numeroControlePNCP || idsRobo.has(registro.numeroControlePNCP) || registro.achadoNosItens
             || !(coleta > Date.parse(cacheInicial.atualizadoAoVivoEm));
         });
         // Uma coleta antiga não pode apagar editais encontrados na atualização manual.

@@ -722,8 +722,8 @@ def filtrar_por_palavra_chave(editais, palavras, achados=None):
 
 
 # Busca do PNCP (a mesma do site pncp.gov.br e do painel): procura o termo tambem nos ITENS do edital. "caldeira"
-# so aparece nos itens de 32 dos 37 editais abertos (cobertura de 02/12). Cada termo de uma palavra e procurado por
-# UF; o resultado so marca quais editais do pool contam como achados (UF e publicacao continuam filtradas depois).
+# so aparece nos itens de 32 dos 37 editais abertos (cobertura de 02/12). Cada termo (confiaNaBusca: uma palavra de 3+
+# letras; com varias, o PNCP exige todas) e procurado por UF; o resultado so marca quais editais do pool contam como achados (UF e publicacao continuam filtradas depois).
 URL_BUSCA_PNCP = "https://pncp.gov.br/api/search/"
 PAGINAS_BUSCA_TERMO = int(os.environ.get("PAGINAS_BUSCA_TERMO", "5"))  # 50 por pagina; teto por termo e UF
 BUSCAS_PNCP_SIMULTANEAS = 3
@@ -845,10 +845,15 @@ def conferir_achados(achados, pool, ler_nomes=_nomes_dos_itens):
         no_texto = set(_casar_termos({"termos": [termo], "editais": [{"texto": textos[n]} for n in do_pool]})["indices"])
         # Item solto nao basta: 1 "tenda para eventos" entre 23 itens de EPI e limpeza nao e licitacao de evento (09/12).
         partes = [(i, nome) for i, n in enumerate(do_pool) for nome in nomes.get(n, "").split(" | ") if nome]
-        batem = [partes[j][0] for j in _casar_termos({"termos": [termo], "editais": [{"texto": nome} for _, nome in partes]})["indices"]] if partes else []
+        # Excecao (27/12, RYMO): item com a expressao inteira do cliente ("Papel sulfite A4" para "papel sulfite") conta
+        # mesmo sendo minoria; e assim que o municipio compra papel A4 (lote dentro de "material de consumo", kit escolar).
+        nos_itens = _casar_termos({"termos": [termo], "frase": True, "editais": [{"texto": nome} for _, nome in partes]}) if partes else {}
+        batem = [partes[j][0] for j in nos_itens.get("indices", [])]
+        com_frase = {partes[j][0] for j in nos_itens.get("frases", [])}
         total = [i for i, _ in partes]
         conferidos[termo] = [n for i, n in enumerate(do_pool)
-                             if i in no_texto or (batem.count(i) and batem.count(i) / total.count(i) >= PARTE_MINIMA_ITENS)]
+                             if i in no_texto or i in com_frase
+                             or (batem.count(i) and batem.count(i) / total.count(i) >= PARTE_MINIMA_ITENS)]
         log("Conferencia dos itens para '" + termo + "': " + str(len(conferidos[termo])) + " de " + str(len(do_pool)) + " edital(is) do pool.")
     if sem_conferir:
         log("AVISO: " + str(len(sem_conferir)) + " edital(is) passaram do teto de " + str(MAX_CONFERIR_ITENS)

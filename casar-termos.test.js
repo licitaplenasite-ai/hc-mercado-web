@@ -43,10 +43,25 @@ test("termo vazio ou só de ligação nunca casa tudo", () => {
   assert.equal(C.termoQueCasa("Pneus e caldeiras", ["caneta", "caldeira"]), "caldeira");
 });
 
-test("confiaNaBusca: só termo de uma palavra com 3+ letras usa o achado da busca do PNCP", () => {
+test("confiaNaBusca: termo com uma palavra de 3+ letras usa o achado da busca do PNCP (várias palavras também)", () => {
   assert.ok(C.confiaNaBusca("caldeiras"));
-  assert.equal(C.confiaNaBusca("material de limpeza"), false);
+  // 27/12, RYMO: a busca do PNCP exige todas as palavras; "papel A4" só entrava pelo objeto e o boletim ficava vazio.
+  assert.ok(C.confiaNaBusca("material de limpeza"));
+  assert.ok(C.confiaNaBusca("papel A4"));
   assert.equal(C.confiaNaBusca("TI"), false);
+  assert.equal(C.confiaNaBusca("ti ia"), false);
+});
+
+test("frase: expressão de 2+ palavras juntas e na ordem no nome do item (sem acento/caixa/plural)", () => {
+  const termos = ["papel sulfite", "papel A4", "material de escritório", "papelaria"];
+  assert.ok(C.frase("PAPEL SULFITE A4 tamanho 210x297mm, resma com 500 folhas", termos));
+  assert.ok(C.frase("Pacote de papel A4 branco", termos));
+  assert.ok(C.frase("Materiais de Escritório diversos", termos));
+  // palavras soltas não bastam: a mesa não é "material de escritório"
+  assert.equal(C.frase("Mesa de Escritório Especificação técnica: MATERIAL MDF", termos), false);
+  // termo de uma palavra não vale como frase (fica na regra dos 20% dos itens)
+  assert.equal(C.frase("Papelaria em geral", termos), false);
+  assert.equal(C.frase("", termos), false);
 });
 
 test("plural -óis: lençóis = lençol", () => {
@@ -54,7 +69,7 @@ test("plural -óis: lençóis = lençol", () => {
   assert.ok(C.casa("Lençol de solteiro", ["lençóis"]));
 });
 
-test("linha de comando (boletim em Python): achado do PNCP vale só para termo de uma palavra", () => {
+test("linha de comando (boletim em Python): achado do PNCP vale para termo do cliente com palavra de 3+ letras", () => {
   const entrada = {
     termos: ["caldeira", "material de limpeza"],
     editais: [
@@ -66,7 +81,10 @@ test("linha de comando (boletim em Python): achado do PNCP vale só para termo d
     achados: { caldeira: ["A"], "material de limpeza": ["B"] },
   };
   const saida = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "casar-termos.js")], { input: JSON.stringify(entrada) }));
-  assert.deepEqual(saida, { indices: [0, 2], buscar: ["caldeira"] });
+  assert.deepEqual(saida, { indices: [0, 1, 2], buscar: ["caldeira", "material de limpeza"] });
+  // "frase": true devolve também os textos com a expressão inteira (nomes de item, conferência do boletim em Python)
+  const comFrase = C.executar({ termos: ["papel sulfite"], frase: true, editais: [{ texto: "Papel sulfite A4" }, { texto: "Sulfite e papel" }] });
+  assert.deepEqual(comFrase.frases, [0]);
 });
 
 test("achado de termo de OUTRO cliente não entra (achados é um só para todo o boletim)", () => {

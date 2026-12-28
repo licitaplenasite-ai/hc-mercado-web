@@ -1,4 +1,4 @@
-/* global document, window, navigator, localStorage, sessionStorage, fetch, Image, URL, FileReader, SUPABASE_URL, SUPABASE_ANON_KEY -- script de navegador */
+/* global document, window, navigator, localStorage, sessionStorage, fetch, Image, FileReader, SUPABASE_URL, SUPABASE_ANON_KEY -- script de navegador */
 // Foto do perfil e "puxar para atualizar" (03/12, dono usa o LicitaPlena instalado no iPhone).
 // Painel: <script src="perfil-app.js" defer>; páginas do CRM: menu-lateral.js inclui este arquivo.
 // Foto: "Alterar foto" no menu da conta aceita JPG, PNG ou WEBP de até 5 MB (conferido pelos primeiros bytes, não pela

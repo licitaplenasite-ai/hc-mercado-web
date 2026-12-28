@@ -78,7 +78,35 @@ test("base sem data ou com uma UF antiga pede recuperação; consulta recente e 
   assert.equal(contexto.precisaAtualizarBoletim(atual, { atualizadoAoVivoEm: agora }), false);
   assert.equal(contexto.precisaAtualizarBoletim(atual, null, Date.parse(agora) - 299999), false);
   assert.equal(contexto.precisaAtualizarBoletim(atual, null, Date.parse(agora) - 300000), true);
-  assert.equal(contexto.precisaAtualizarBoletim({ atualizadoEm: "2026-09-11T10:00:01Z" }, null), false);
+  // Base recente e lista já guardada (sem consulta ao vivo de hoje): não consulta.
+  assert.equal(contexto.precisaAtualizarBoletim({ atualizadoEm: "2026-09-11T10:00:01Z" }, { salvoEm: agora, resultados: [] }), false);
+  // 27/12, RYMO: filtro sem lista guardada (palavra nova ou empresa nova) consulta o PNCP já, mesmo com base recente.
+  assert.equal(contexto.precisaAtualizarBoletim({ atualizadoEm: "2026-09-11T10:00:01Z" }, null), true);
+});
+
+test("empresa com palavras novas: base recente sem a palavra no objeto ainda traz o achado nos itens na hora", async () => {
+  // Base do robô recente (o objeto não fala de papel) e nenhuma lista guardada para este filtro.
+  const ambiente = criarContexto({ atualizadoEm: agora, registros: [registro("robo", "Aquisição de kits escolares")] });
+  ambiente.contexto.lerFiltroBoletim = () => ({ ufs: ["AM"], palavrasRaw: "papel sulfite, papel A4" });
+  ambiente.contexto.mesclarComCacheRobo = (lista) => lista;
+  ambiente.contexto.avisoPncpGuardado = () => "";
+  const itens = { ...registro("itens", "Aquisição de kits escolares"), achadoNosItens: true, encerramento: "2026-09-20" };
+  let palavrasBuscadas = null;
+  ambiente.contexto.buscarOportunidadesAbertas = async (_ufs, palavras) => { palavrasBuscadas = palavras; return { encontrados: [itens] }; };
+  await ambiente.contexto.gerarBoletim();
+  assert.deepEqual([...palavrasBuscadas], ["papel sulfite", "papel A4"]); // array do vm: copia para comparar
+  assert.ok(ambiente.renderizacoes.at(-1).some((r) => r.numeroControlePNCP === "itens"));
+  assert.equal(Date.parse(ambiente.gravacoes.at(-1)[2]), Date.parse(agora), "a lista guardada marca a consulta ao vivo: a próxima visita não repete");
+});
+
+test("achado nos itens guardado não some quando o robô coleta de novo (o robô casa só o objeto)", async () => {
+  const itens = { ...registro("itens", "Aquisição de kits escolares"), achadoNosItens: true, encerramento: "2026-09-20" };
+  const ambiente = criarContexto({ atualizadoEm: agora, registros: [] }, {
+    salvoEm: agora, atualizadoAoVivoEm: "2026-09-11T14:00:00Z", resultados: [itens],
+  });
+  await ambiente.contexto.gerarBoletim();
+  assert.ok(ambiente.renderizacoes.at(-1).some((r) => r.numeroControlePNCP === "itens"));
+  assert.equal(ambiente.consultas(), 0);
 });
 
 test("consulta parcial e erro preservam edição anterior sem marcar coleta como atual", async () => {
