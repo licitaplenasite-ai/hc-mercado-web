@@ -31,14 +31,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
         # Sem isso o checkout deixa o GITHUB_TOKEN deste repo como cabeçalho de auth para todo github.com, que passa
         # na frente do DADOS_HISTORICOS_TOKEN da URL: "Repository not found" no repo privado (23/12/2026).
         with:
           persist-credentials: false
 
       - name: Configurar Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
