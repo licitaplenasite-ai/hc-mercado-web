@@ -64,7 +64,8 @@
   // verão) e não pelo relógio do aparelho: em Manaus (-04:00) a sessão das 9h ficava às 10h e o vigia começava 1 h atrasado,
   // com as mensagens da 1ª hora entrando como histórico, sem aviso.
   const brasiliaParaIso = (v) => {
-    const t = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(v || '') ? `${v.length === 16 ? `${v}:00` : v}-03:00` : '');
+    // datetime-local pode trazer segundos e milissegundos ("2026-12-29T09:00:30.5").
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(v || '') ? `${v.length === 16 ? `${v}:00` : v}-03:00` : '');
     return Number.isNaN(t) ? null : new Date(t).toISOString();
   };
 

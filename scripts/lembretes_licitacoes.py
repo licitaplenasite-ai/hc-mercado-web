@@ -47,6 +47,7 @@ SITE_URL = os.environ.get("SITE_URL") or "https://licitaplena.com.br"
 ASSUNTO_LEMBRETE = "Lembrete: prazo de proposta se aproxima"
 # Mudanca mais velha que isto sem e-mail (robo parado, banco novo): fecha sem enviar, como o lembrete expirado.
 AVISO_MUDANCA_MAX_HORAS = 72
+MAX_LINHAS_EMAIL = 20  # mudanças listadas num e-mail; o resto vira "e mais N"
 AVISO_ESCLARECIMENTO = ("Atenção: a resposta a um pedido de esclarecimento vira regra do edital. "
                         "Leia antes de montar a proposta e os documentos.")
 
@@ -419,6 +420,10 @@ def montar_corpo_mudancas(nome_destinatario, processo, empresa_id, processo_id, 
              else "Mudou algo no edital de um processo que você acompanha:")
     tem_esclarecimento = any(m.get("tipo") in ("esclarecimento", "impugnacao") for m in mudancas)
     linhas = [(m.get("resumo") or "").strip() for m in mudancas]
+    # Vigia parado muito tempo pode juntar dezenas de mensagens: o e-mail leva as mais recentes e diz quantas ficaram de fora.
+    if len(linhas) > MAX_LINHAS_EMAIL:
+        sobra = len(linhas) - MAX_LINHAS_EMAIL
+        linhas = linhas[-MAX_LINHAS_EMAIL:] + ["e mais " + str(sobra) + " mensagem(ns) anterior(es): veja todas no LicitaPlena."]
     texto = (
         "Olá, " + nome_destinatario + "!\n\n"
         + intro + "\n"
@@ -444,6 +449,17 @@ def montar_corpo_mudancas(nome_destinatario, processo, empresa_id, processo_id, 
     return texto, html_corpo
 
 
+def _fechar_sem_destino(mudancas, so_registrar):
+    # Sem destino o e-mail nunca vai sair: fecha (avisado_em) como a mudança velha. Antes ficava pendente 72 h e o alarme
+    # do vigia (scripts/vigia_chat_alarme.js) via isso como falha de envio.
+    if so_registrar:
+        return
+    try:
+        reservar_mudancas([m["id"] for m in mudancas])
+    except Exception as e:
+        log("ERRO ao fechar mudanças sem destino de 1 processo: " + str(e))
+
+
 def avisar_mudancas_edital(so_registrar=False, agora=None):
     agora = agora or datetime.now(timezone.utc)
     pendentes = carregar_mudancas_pendentes()
@@ -466,11 +482,13 @@ def avisar_mudancas_edital(so_registrar=False, agora=None):
             continue
         if processo.get("criado_por") and not com_acesso:
             log("AVISO: quem cadastrou 1 processo não tem mais acesso à empresa; a mudança fica só no sistema.")
+            _fechar_sem_destino(mudancas, so_registrar)
             continue
         cliente = buscar_cliente(processo["criado_por"]) if processo.get("criado_por") else None
         email = email_do_chat(processo["criado_por"], cliente) if chat and processo.get("criado_por") else (cliente or {}).get("email")
         if not email:
             log("AVISO: 1 processo sem e-mail de quem cadastrou; a mudança fica só no sistema.")
+            _fechar_sem_destino(mudancas, so_registrar)
             continue
         nome = (cliente or {}).get("empresa") or (cliente or {}).get("nome") or "Cliente"
         if so_registrar:

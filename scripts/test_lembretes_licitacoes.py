@@ -127,11 +127,34 @@ def test_mudancas_um_email_por_processo_so_com_as_reservadas():
 
 
 def test_quem_perdeu_o_acesso_a_empresa_do_processo_nao_recebe_aviso():
-    # Saiu da organização, ou ficou só com outra empresa: nada é reservado nem enviado.
-    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=()) == (0, [])
-    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=({"empresa_id": "E2"},)) == (0, [])
+    # Saiu da organização, ou ficou só com outra empresa: nada é enviado e a mudança é fechada (sem destino), para não
+    # ficar pendente e o alarme do vigia não confundir com falha de envio.
+    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=()) == (0, [("reservar", ["m1"])])
+    assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=({"empresa_id": "E2"},)) == (0, [("reservar", ["m1"])])
     # Vínculo só com a empresa do processo continua recebendo.
     assert _avisar([_mudanca("m1")], ganhas={"m1"}, vinculos=({"empresa_id": "E1"},))[0] == 1
+
+
+def test_sem_email_de_destino_fecha_a_mudanca_sem_enviar():
+    chamadas = []
+    with patch.multiple(
+        lic,
+        carregar_mudancas_pendentes=lambda: [_mudanca("c1", tipo="chat")],
+        ainda_tem_acesso=lambda usuario, org, empresa: True,
+        buscar_cliente=lambda _id: {"nome": "A"},
+        email_do_chat=lambda usuario, cliente: None,
+        reservar_mudancas=lambda ids: chamadas.append(("reservar", sorted(ids))) or ids,
+        enviar_mensagem=lambda *a: chamadas.append(("enviar",)),
+    ):
+        assert lic.avisar_mudancas_edital(agora=AGORA) == 0
+    assert chamadas == [("reservar", ["c1"])]
+
+
+def test_email_com_muitas_mensagens_leva_as_ultimas_e_conta_o_resto():
+    muds = [dict(_mudanca("m%d" % i, tipo="chat"), resumo="msg %d" % i) for i in range(25)]
+    texto, html_corpo = lic.montar_corpo_mudancas("A", PROC, "E1", "P1", muds)
+    assert "msg 24" in texto and "msg 5" in texto and "msg 4\n" not in texto
+    assert "e mais 5 mensagem(ns) anterior(es)" in texto and "e mais 5" in html_corpo
 
 
 def test_mudanca_velha_fecha_sem_enviar():

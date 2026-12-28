@@ -70,6 +70,8 @@ test('vigiaFazSentido: botão no cartão só onde há sessão com chat e a dispu
 test('brasiliaParaIso: a data da janela é horário de Brasília, qualquer que seja o fuso do aparelho (Manaus)', () => {
   assert.equal(V.brasiliaParaIso('2026-12-29T09:00'), '2026-12-29T12:00:00.000Z');
   assert.equal(V.brasiliaParaIso('2026-12-29T09:00:30'), '2026-12-29T12:00:30.000Z');
+  assert.equal(V.brasiliaParaIso('2026-12-29T09:00:30.5'), '2026-12-29T12:00:30.500Z');
+  assert.equal(V.brasiliaParaIso('2026-12-29T09:00:30.123'), '2026-12-29T12:00:30.123Z');
   assert.equal(V.brasiliaParaIso(''), null);
   assert.equal(V.brasiliaParaIso('lixo'), null);
 });

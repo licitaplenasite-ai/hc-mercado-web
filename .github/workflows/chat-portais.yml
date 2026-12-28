@@ -183,7 +183,7 @@ jobs:
           EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node scripts/chat_portais.js --parei "Compras RJ: o vigia do chat parou (status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
+          node scripts/chat_portais_rj.js --parei "o vigia do chat parou (status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
 
   # Revezamento (07/12): 10 min depois de começar, se os vigias seguem rodando, este job já deixa o próximo disparo
   # na fila do grupo "chat-portais"; ele entra quando este acabar. A agenda do GitHub não é confiável neste

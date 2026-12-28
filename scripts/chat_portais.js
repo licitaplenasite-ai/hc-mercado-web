@@ -32,6 +32,7 @@ const INTERVALO_VIGIA_MS = 3 * 60000;
 const LIMITE_MS = Math.max(1, Number(process.env.LIMITE_MINUTOS_CHAT || 4)) * 60000;
 const FALHAS_MAX = Math.max(1, Number(process.env.VIGIA_FALHAS_MAX || 5));
 const JANELA_MS = 30 * 60000; // mensagem mais velha que isto, ao ser vista pela 1ª vez, entra sem alerta (histórico)
+const LEITURA_MAX_MS = 24 * 3600000; // "desde a última leitura" (mudancasDoPortal) só vale com leitura de até 24 h
 const ANTES_MS = 10 * 60000, DEPOIS_MS = 15 * 24 * 3600000; // lê de 10 min antes da sessão até 15 dias depois
 const MAX_BYTES = 3 * 1024 * 1024;
 // O PCP serve a página pública a navegador; UA de robô arrisca bloqueio. Mesmo UA do monitor (monitor_processos.js).
@@ -146,6 +147,8 @@ const citaNome = (texto, nucleos) => {
 function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Date.now(), lidoEm = NaN }) {
   const doOrgao = (lidas || []).filter((m) => ehPregoeiro(m) || ehSistema(m));
   const nucleos = nucleosDoNome(empresa);
+  // Teto: última leitura com mais de 24 h (processo voltando para a janela dias depois) volta à regra de 30 min.
+  const desdeLeitura = Number.isFinite(lidoEm) && agora - lidoEm <= LEITURA_MAX_MS;
   const base = doOrgao.map((m) => ({
     chave: crypto.createHash("md5").update(`${link}|${m.data_hora}|${m.autor}|${m.texto}`).digest("hex"),
     numero_item: 0, data_hora: m.data_hora, texto: m.texto, tipo: null, autor: m.autor,
@@ -153,7 +156,7 @@ function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Da
   return mudancasDoChat(base, cnpj).map((mud, i) => {
     const m = base[i];
     const quando = m.data_hora ? Date.parse(`${m.data_hora}-03:00`) : NaN;
-    const recente = Number.isFinite(quando) && (agora - quando <= JANELA_MS || (Number.isFinite(lidoEm) && quando >= lidoEm - JANELA_MS));
+    const recente = Number.isFinite(quando) && (agora - quando <= JANELA_MS || (desdeLeitura && quando >= lidoEm - JANELA_MS));
     const importa = ehPregoeiro(m) || SISTEMA_IMPORTA.test(m.texto) || citaCnpj(m, cnpj);
     const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleos);
     return { ...mud, fonte: "portal",

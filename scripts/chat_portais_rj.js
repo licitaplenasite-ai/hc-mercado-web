@@ -13,6 +13,7 @@
 // linkSistemaOrigem já é esse link).
 // Uso: node scripts/chat_portais_rj.js                 uma rodada (precisa de SUPABASE_SERVICE_ROLE_KEY)
 //      node scripts/chat_portais_rj.js --vigia [min]   a cada 3 min até acabar o tempo (padrão 350), com avisos
+//      node scripts/chat_portais_rj.js --parei "<motivo>"  só o aviso "parei" a quem acompanha pregão RJ e à equipe
 //      node scripts/chat_portais_rj.js <link>          só lê e imprime (não grava nada)
 // Pré-requisito no banco: supabase/chat_portais_esboco.sql (fonte "portal").
 const { mudancasDoPortal, podeLerPeloRobots, criarLeitor, vigiar, avisarQueParou, executarAvisos } = require("./chat_portais");
@@ -70,12 +71,20 @@ async function conferirRobots(ler) {
 }
 
 // Rodada: processos ativos com link do Compras RJ -> 1 leitura por link (vários clientes no mesmo processo = 1 acesso).
-// Sessão do CRM há mais de 15 dias (a mesma janela do PCP) sai da leitura: sem isso o pregão era lido para sempre.
-async function rodarRj({ rest = require("./supabase_dados").restFetch, ler = criarLeitor(), agora = Date.now } = {}) {
-  const desde = encodeURIComponent(new Date(agora() - DEPOIS_MS).toISOString());
-  const procs = await (await rest(`operacao_processos?status=not.in.(${STATUS_FORA})&url_origem=ilike.${encodeURIComponent("*compras.rj.gov.br/EditaisLicitacoes/detalhar.action*")}` +
+// Processos ativos com link do Compras RJ. Sessão do CRM há mais de 15 dias (a mesma janela do PCP) sai da leitura: sem
+// isso o pregão era lido para sempre.
+async function processosRj(rest, agoraMs) {
+  const desde = encodeURIComponent(new Date(agoraMs - DEPOIS_MS).toISOString());
+  return (await rest(`operacao_processos?status=not.in.(${STATUS_FORA})&url_origem=ilike.${encodeURIComponent("*compras.rj.gov.br/EditaisLicitacoes/detalhar.action*")}` +
     `&or=(data_sessao.is.null,data_sessao.gte.${desde})` +
     `&select=id,organizacao_id,empresa_id,url_origem,criado_por,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)&limit=${MAX_PROCESSOS}`)).json();
+}
+// Quem acompanha pregão do Compras RJ (aviso "parei" do passo de falha do workflow): só esses, nunca os clientes do PCP.
+const usuariosRj = async (rest, agoraMs = Date.now()) =>
+  [...new Set((await processosRj(rest, agoraMs)).filter((p) => linkRj(p.url_origem)).map((p) => p.criado_por).filter(Boolean))];
+
+async function rodarRj({ rest = require("./supabase_dados").restFetch, ler = criarLeitor(), agora = Date.now } = {}) {
+  const procs = await processosRj(rest, agora());
   const porLink = new Map();
   for (const p of procs) {
     const link = linkRj(p.url_origem);
@@ -118,6 +127,9 @@ if (require.main === module) {
       await conferirRobots(ler);
       return vigiar({ minutos, parar: (motivo, usuarios) => avisarQueParou(`Compras RJ: ${motivo}`, usuarios), rodada: async () => { const c = await rodarRj({ ler }); executarAvisos(); return c; } });
     })();
+  } else if (arg === "--parei") {
+    tarefa = (async () => avisarQueParou(`Compras RJ: ${String(valor || "o vigia parou sem dizer o motivo").slice(0, 280)}`,
+      await usuariosRj(require("./supabase_dados").restFetch).catch(() => [])))();
   } else if (arg) {
     tarefa = (async () => {
       const link = linkRj(arg);
@@ -132,4 +144,4 @@ if (require.main === module) {
   tarefa.catch((e) => { console.error(`[chat-rj] ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1; });
 }
 
-module.exports = { linkRj, lerChatRj, rodarRj, conferirRobots };
+module.exports = { linkRj, lerChatRj, rodarRj, conferirRobots, usuariosRj };
