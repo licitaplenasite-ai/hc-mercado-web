@@ -27,3 +27,12 @@ test("Ler aqui confere o tipo antes de mostrar: ZIP sem extensão vira aviso par
   assert.match(V.avisoNaoPdf(erro), /Tente Baixar/);
   assert.match(V.avisoNaoPdf(await V.tipoDoArquivo("/x", async () => { throw new Error("rede"); })), /Tente Baixar/);
 });
+
+test("assinar: pede o link com &assinar=1 e só aceita link do próprio proxy", async () => {
+  let pedido;
+  const resp = (status, corpo) => async (u) => { pedido = u; return { ok: status < 400, status, json: async () => corpo }; };
+  assert.equal(await V.assinar("/api/pncp-baixar?cnpj=1", resp(200, { link: "/api/pncp-baixar?cnpj=1&exp=9&sig=ab" })), "/api/pncp-baixar?cnpj=1&exp=9&sig=ab");
+  assert.equal(pedido, "/api/pncp-baixar?cnpj=1&assinar=1");
+  await assert.rejects(V.assinar("/api/pncp-baixar?cnpj=1", resp(401, { erro: "É preciso estar logado pra usar esta ferramenta." })), /logado/);
+  await assert.rejects(V.assinar("/api/pncp-baixar?cnpj=1", resp(200, { link: "https://evil.com/x" })), /Não foi possível/);
+});

@@ -6,7 +6,15 @@
 // Uso: GET /.netlify/functions/pncp-baixar?cnpj=...&ano=...&sequencial=...&documento=...&nome=...[&ver=1]
 // ver=1 (visualizador-pdf-ui.js, "Ler aqui"): se o arquivo for PDF, devolve inline para abrir dentro da tela do
 // LicitaPlena (iframe do mesmo site). Nada fica guardado no servidor: o arquivo só passa pela função.
-const { limitarPorIp } = require("./_auth");
+//
+// Login (27/12, pedido do dono: nada funcional aberto sem login). Três jeitos de chamar:
+//  - Authorization: Bearer <token> de cliente aprovado: baixa direto (fetch do front, testes).
+//  - &assinar=1 com Bearer: não baixa nada; devolve JSON { link } com &exp=&sig= válido por 5 minutos.
+//  - &exp=&sig= (link assinado): baixa sem cabeçalho. É o que o href, o iframe do leitor de PDF e a aba do celular
+//    usam, já que navegação do navegador não leva o Authorization. Por isso a CSP do site não precisou de blob:.
+// A assinatura é HMAC-SHA256 com chave derivada de SUPABASE_SERVICE_ROLE_KEY (segredo que já existe; nada novo).
+const crypto = require("node:crypto");
+const { limitarPorIp, exigirUsuarioAprovado, cabecalhosPadrao } = require("./_auth");
 const BASE_URL = "https://pncp.gov.br/pncp-api/v1/orgaos";
 
 // Ver nota em pncp-proxy.js: alguns endpoints do PNCP resetam a conexão sem User-Agent de
@@ -14,11 +22,31 @@ const BASE_URL = "https://pncp.gov.br/pncp-api/v1/orgaos";
 const USER_AGENT_NAVEGADOR =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
+const VALIDADE_LINK_S = 300;
+function chaveLink() {
+  const segredo = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return segredo ? crypto.createHmac("sha256", segredo).update("pncp-baixar-link-v1").digest() : null;
+}
+function assinatura(chave, cnpj, ano, sequencial, documento, nome, exp) {
+  return crypto.createHmac("sha256", chave).update([cnpj, ano, sequencial, documento, nome, exp].join("|")).digest("hex");
+}
+function linkAssinadoValido(q, cnpj, ano, sequencial, documento, nome) {
+  const chave = chaveLink();
+  const exp = parseInt(q.exp, 10);
+  const agora = Math.floor(Date.now() / 1000);
+  // Vencido, ou com validade maior que a que o servidor dá (folga de 60 s para relógio), não vale.
+  if (!chave || !exp || exp < agora || exp > agora + VALIDADE_LINK_S + 60 || typeof q.sig !== "string") return false;
+  const esperado = assinatura(chave, cnpj, ano, sequencial, documento, nome, exp);
+  if (q.sig.length !== esperado.length) return false;
+  let dif = 0;
+  for (let i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ q.sig.charCodeAt(i);
+  return dif === 0;
+}
+
 exports.handler = async (event) => {
-  // Continua sem login: é link aberto pelo navegador (href, iframe do leitor de PDF), que não leva o cabeçalho
-  // Authorization. Teto curto por IP: 10 por minuto e 300 por dia (antes, 3.000 por dia; teste de ataque 19/11, M5).
-  const limite = await limitarPorIp(event, "pncp-baixar", 300, 10);
-  if (!limite.ok) return { statusCode: limite.status, headers: { "Content-Type": "text/plain; charset=utf-8" }, body: limite.erro };
+  const cors = cabecalhosPadrao(event);
+  if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: cors, body: "" };
+  const json = (statusCode, obj) => ({ statusCode, headers: cors, body: JSON.stringify(obj) });
   const q = event.queryStringParameters || {};
   const cnpj = (q.cnpj || "").replace(/\D/g, "");
   const ano = parseInt(q.ano, 10);
@@ -27,8 +55,27 @@ exports.handler = async (event) => {
   const nomeArquivo = (q.nome || "edital.pdf").replace(/[^\w.\- ]/g, "_");
 
   if (cnpj.length !== 14 || !ano || !sequencial || !documento) {
-    return { statusCode: 400, headers: { "Content-Type": "text/plain" }, body: "Parâmetros inválidos." };
+    return json(400, { erro: "Parâmetros inválidos." });
   }
+
+  if (!(q.sig && linkAssinadoValido(q, cnpj, ano, sequencial, documento, nomeArquivo))) {
+    // Link assinado vencido cai aqui também: sem Bearer, 401 (a tela pede de novo um link novo ao clicar).
+    const usuario = await exigirUsuarioAprovado(event);
+    if (!usuario.ok) return json(usuario.status, { erro: usuario.erro });
+    if (q.assinar === "1") {
+      const chave = chaveLink();
+      if (!chave) return json(503, { erro: "Não foi possível preparar o arquivo agora. Tente de novo em instantes." });
+      const exp = Math.floor(Date.now() / 1000) + VALIDADE_LINK_S;
+      const sig = assinatura(chave, cnpj, ano, sequencial, documento, nomeArquivo, exp);
+      const nome = encodeURIComponent(q.nome || "edital.pdf");
+      const link = `/api/pncp-baixar?cnpj=${cnpj}&ano=${ano}&sequencial=${sequencial}&documento=${documento}&nome=${nome}&exp=${exp}&sig=${sig}${q.ver === "1" ? "&ver=1" : ""}`;
+      return json(200, { link });
+    }
+  }
+
+  // Teto curto por IP mantido mesmo com login: 10 por minuto e 300 por dia (teste de ataque 19/11, M5).
+  const limite = await limitarPorIp(event, "pncp-baixar", 300, 10);
+  if (!limite.ok) return { statusCode: limite.status, headers: { "Content-Type": "text/plain; charset=utf-8" }, body: limite.erro };
 
   try {
     const ctrl = new AbortController();

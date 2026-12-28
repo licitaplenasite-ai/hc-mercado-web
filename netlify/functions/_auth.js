@@ -193,8 +193,8 @@ async function exigirUsuarioAprovado(event) {
 
 // Teto por IP das rotas sem login (teste de ataque 19/11, M5: script anônimo esgotava a cota do Cloudflare ou fazia
 // o PNCP/Compras.gov bloquear nosso IP de saída). Desde 20/11 os proxies pncp-*/comprasgov-* exigem login aprovado
-// (exigirAprovadoComLimite, que mantém este teto diário por IP); sem login, só com o teto por IP, fica só pncp-baixar
-// (link aberto pelo navegador, sem cabeçalho de token). A landing não chama nenhuma function.
+// (exigirAprovadoComLimite, que mantém este teto diário por IP); desde 27/12 pncp-baixar também (login ou link
+// assinado de 5 min) e mantém o teto curto por IP. A landing não chama nenhuma function.
 // IP: só o cabeçalho que a própria plataforma define (mesma regra de portal-cliente.js): cf-connecting-ip no runtime
 // do Workers, x-nf-client-connection-ip fora dele. O banco recebe HMAC-SHA256(chave de serviço, IP), nunca o IP.
 // Sem IP confiável (ambiente local) ou sem chave de serviço não limita; falha do contador também não bloqueia

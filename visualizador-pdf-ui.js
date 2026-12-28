@@ -3,6 +3,9 @@
 // função /api/pncp-baixar com ver=1 (inline, só para PDF, emoldurável só pelo próprio site) e o navegador mostra no
 // leitor de PDF dele. Nada é guardado no servidor. Qualquer botão com data-ler-pdf="<link do /api/pncp-baixar>" abre.
 // Também: window.LicitaVisualizadorPdf.abrir(link, titulo). Aguarda aprovação do dono (visual).
+// Desde 27/12 a função exige login: antes de abrir, pede com o token da sessão (fetchComSessao) um link assinado de
+// 5 minutos (&assinar=1) e usa esse link no iframe/aba. Todo <a href="/api/pncp-baixar?..."> da página passa pelo
+// mesmo caminho (clique interceptado abaixo). Link assinado em vez de blob: para não abrir blob: na CSP (frame-src).
 (function (global) {
   "use strict";
   if (global.LicitaVisualizadorPdf) return;
@@ -15,6 +18,25 @@
   }
   // Título que já diz outro formato (planilha, zip, Word) não ganha "Ler aqui": esses só baixam.
   const pareceNaoPdf = (titulo) => /\.(zip|rar|7z|docx?|xlsx?|odt|ods|csv|txt)$/i.test(String(titulo || "").trim());
+
+  // Pede ao servidor o link assinado (5 min) com o token da sessão; erro vira mensagem legível.
+  async function assinar(link, buscar = global.fetchComSessao || global.fetch) {
+    let r, d = {};
+    try {
+      r = await buscar(`${link}&assinar=1`, { credentials: "same-origin" });
+      d = await r.json();
+    } catch { /* rede ou resposta sem JSON */ }
+    if (r && r.ok && typeof d.link === "string" && /^\/api\/pncp-baixar\?/.test(d.link)) return d.link;
+    throw new Error(d.erro || "Não foi possível abrir o arquivo agora. Tente de novo em instantes.");
+  }
+  // Baixar: aba aberta já no clique (bloqueador de pop-up), igual ao target=_blank de antes; o link vem depois.
+  function baixarArquivo(link) {
+    const aba = global.open("", "_blank");
+    assinar(link).then((l) => { if (aba) aba.location.href = l; else global.location.href = l; }).catch((e) => {
+      if (aba) aba.close();
+      global.alert(e.message);
+    });
+  }
 
   // Auditoria 27/12: o PNCP chama de "Edital" (sem extensão) arquivos que são ZIP; no quadro ficava cinza vazio.
   // HEAD pela própria API (mesmo cabeçalho do GET) diz o tipo antes de mostrar; nome do arquivo já vem com a extensão certa.
@@ -77,20 +99,34 @@
     nota.textContent = "Conferindo o arquivo...";
     fundo.hidden = false;
     fundo.querySelector(".lp-pdf-fechar").focus();
-    tipoDoArquivo(ver).then((t) => {
+    assinar(ver).then((assinado) => tipoDoArquivo(assinado).then((t) => {
       if (minha !== vez) { if (aba) aba.close(); return; }
-      if (t.pdf && aba) { aba.location.href = ver; fechar(); return; }
+      if (t.pdf && aba) { aba.location.href = assinado; fechar(); return; }
       if (aba) aba.close();
       if (!t.pdf) { nota.textContent = avisoNaoPdf(t); return; }
       nota.textContent = NOTA_PDF;
       moldura.hidden = false;
-      moldura.src = ver;
+      moldura.src = assinado;
+    })).catch((e) => {
+      if (aba) aba.close();
+      if (minha === vez) nota.textContent = e.message;
     });
     return true;
   }
 
-  global.LicitaVisualizadorPdf = { abrir, linkParaVer, pareceNaoPdf, tipoDoArquivo, avisoNaoPdf };
+  global.LicitaVisualizadorPdf = { abrir, baixarArquivo, assinar, linkParaVer, pareceNaoPdf, tipoDoArquivo, avisoNaoPdf };
   if (typeof document !== "undefined") {
+    // Clique normal e do meio (auxclick) em link do proxy: sem isso o navegador abriria o link sem token (401).
+    const aoClicarLink = (e) => {
+      if (e.type === "auxclick" && e.button !== 1) return;
+      const a = e.target.closest?.('a[href^="/api/pncp-baixar?"]');
+      if (!a) return;
+      e.preventDefault();
+      e.stopPropagation();
+      baixarArquivo(a.getAttribute("href"));
+    };
+    document.addEventListener("click", aoClicarLink);
+    document.addEventListener("auxclick", aoClicarLink);
     document.addEventListener("click", (e) => {
       const alvo = e.target.closest?.("[data-ler-pdf]");
       if (!alvo) return;

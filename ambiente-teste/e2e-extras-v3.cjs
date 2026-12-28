@@ -44,7 +44,7 @@ function limpar() {
     await passo('Edital aberto dentro da tela: PDF do PNCP inline, só pelo próprio site', p, async () => {
       await p.goto(SITE + '/painel.html');
       await p.waitForFunction(() => window.LicitaVisualizadorPdf, null, { timeout: 15000 });
-      const h = await p.evaluate(async (u) => { const r = await fetch(`${u}&ver=1`); return { s: r.status, t: r.headers.get('content-type'), d: r.headers.get('content-disposition'), f: r.headers.get('content-security-policy') }; }, PDF);
+      const h = await p.evaluate(async (u) => { const r = await window.fetchComSessao(`${u}&ver=1`); return { s: r.status, t: r.headers.get('content-type'), d: r.headers.get('content-disposition'), f: r.headers.get('content-security-policy') }; }, PDF);
       exigir(h.s === 200 && h.t === 'application/pdf' && /^inline/.test(h.d) && h.f === "frame-ancestors 'self'", `cabeçalhos: ${JSON.stringify(h)}`);
       await p.evaluate((u) => window.LicitaVisualizadorPdf.abrir(u, 'ESCLARECIMENTO PREGAO 106 2026'), PDF);
       await p.waitForSelector('.lp-pdf-fundo:not([hidden]) iframe', { timeout: 10000 });

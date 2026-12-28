@@ -134,9 +134,10 @@ Brasília-time conversion, no DST). Key ones:
 
 Serverless proxies/AI endpoints. Two categories:
 
-- **Unauthenticated proxies** (`pncp-itens.js`, `pncp-arquivos.js`, `pncp-baixar.js`) — exist purely to route
-  around browser CORS restrictions when calling the public PNCP API directly from `painel.html`. No auth, no
-  cost, `Access-Control-Allow-Origin: "*"`.
+- **Government proxies** (`pncp-itens.js`, `pncp-arquivos.js`, `pncp-baixar.js`) — route around browser CORS
+  restrictions when calling the public PNCP API from `painel.html`. Since 20/11 (27/12 for `pncp-baixar.js`) they
+  require an approved login; `pncp-baixar.js` also accepts a 5-minute signed link (`&assinar=1` + Bearer returns it)
+  because href/iframe navigation carries no Authorization header. No `*` CORS.
 - **Cost-bearing / sensitive functions** (`ia-edital.js`, `despesas-fornecedor.js`, `sancoes.js`) — call paid
   or quota-limited external APIs (Groq LLM, Portal da Transparência). These *must* go through
   `_auth.js`'s `exigirUsuarioLogado()` (validates the Supabase session bearer token) and
