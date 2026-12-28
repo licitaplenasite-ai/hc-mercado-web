@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { linkRj, lerChatRj, rodarRj, conferirRobots } = require("./chat_portais_rj");
+const { linkRj, lerChatRj, rodarRj, conferirRobots, usuariosRj } = require("./chat_portais_rj");
 
 const HTML = fs.readFileSync(path.join(__dirname, "fixtures/chat_portais/compras-rj-37600-historico.html"), "utf8");
 const LINK = "https://www.compras.rj.gov.br/EditaisLicitacoes/detalhar.action?idLic=37600";
@@ -74,9 +74,20 @@ test("rodarRj: 1 leitura para 2 clientes no mesmo processo; só órgão gravado;
   assert.equal(de_novo.novas, 0);
 });
 
+test("rodarRj: pregão com sessão do CRM há mais de 15 dias sai da leitura (não fica lido para sempre)", async () => {
+  const { rest, chamadas } = restFalso([]);
+  await rodarRj({ rest, ler: async () => assert.fail("sem processo não lê"), agora: () => Date.parse("2026-12-28T12:00:00Z") });
+  assert.match(decodeURIComponent(chamadas[0].caminho), /&or=\(data_sessao\.is\.null,data_sessao\.gte\.2026-12-13T12:00:00\.000Z\)/);
+});
+
 test("rodarRj: página sem histórico conta falha e não grava", async () => {
   const { rest, chamadas } = restFalso([proc(1)]);
   const c = await rodarRj({ rest, ler: async () => "<html>fora do ar</html>" });
   assert.equal(c.falhas, 1);
   assert.equal(chamadas.some((x) => x.caminho.startsWith("operacao_monitor_mudancas")), false);
+});
+
+test("usuariosRj: o \"parei\" do Compras RJ vai só a quem acompanha pregão RJ (sem repetir, sem link de outro portal)", async () => {
+  const { rest } = restFalso([proc(1), proc(2, { criado_por: "u1" }), proc(3, { url_origem: "https://outro.site/x" }), proc(4, { criado_por: null })]);
+  assert.deepEqual(await usuariosRj(rest), ["u1"]);
 });

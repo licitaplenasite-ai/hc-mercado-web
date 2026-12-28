@@ -145,6 +145,46 @@ jobs:
         run: |
           node scripts/chat_comprasgov_serpro.js --parei "O vigia do chat parou (tempo esgotado ou falha do GitHub, status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
 
+  # Compras RJ (SIGA): página pública do processo, sem captcha (scripts/chat_portais_rj.js). Até 28/12 o robô existia e a
+  # tela dizia "Nuvem: Compras RJ é lido pelo LicitaPlena", mas nenhum workflow o rodava: a mensagem não chegava.
+  # Job próprio: falha do RJ não derruba o vigia do PCP nem o do Compras.gov.
+  comprasrj:
+    if: inputs.compra == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Configurar Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: Vigiar o chat do Compras RJ
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_CHAVE_PUBLICA: ${{ secrets.VAPID_CHAVE_PUBLICA }}
+          VAPID_CHAVE_PRIVADA: ${{ secrets.VAPID_CHAVE_PRIVADA }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MINUTOS: ${{ inputs.minutos }}
+        run: node scripts/chat_portais_rj.js --vigia "$MINUTOS"
+      - name: Avisar que o vigia do Compras RJ caiu
+        if: failure() || cancelled()
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_CHAVE_PUBLICA: ${{ secrets.VAPID_CHAVE_PUBLICA }}
+          VAPID_CHAVE_PRIVADA: ${{ secrets.VAPID_CHAVE_PRIVADA }}
+          ZEPTOMAIL_TOKEN: ${{ secrets.ZEPTOMAIL_TOKEN }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/chat_portais_rj.js --parei "o vigia do chat parou (status ${{ job.status }}). Para religar: GitHub > Actions > Chat do pregoeiro (modo vigia) > Run workflow"
+
   # Revezamento (07/12): 10 min depois de começar, se os vigias seguem rodando, este job já deixa o próximo disparo
   # na fila do grupo "chat-portais"; ele entra quando este acabar. A agenda do GitHub não é confiável neste
   # repositório: em 07/12 ficou 5h30 sem disparar nenhuma vez, e o chat só voltava se alguém ligasse à mão. A agenda

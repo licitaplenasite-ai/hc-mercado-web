@@ -60,6 +60,15 @@
     return e;
   }
 
+  // Campo "Quando é a sessão? (horário de Brasília)" -> ISO. O rótulo diz Brasília, então lê como -03:00 (sem horário de
+  // verão) e não pelo relógio do aparelho: em Manaus (-04:00) a sessão das 9h ficava às 10h e o vigia começava 1 h atrasado,
+  // com as mensagens da 1ª hora entrando como histórico, sem aviso.
+  const brasiliaParaIso = (v) => {
+    // datetime-local pode trazer segundos e milissegundos ("2026-12-29T09:00:30.5").
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(v || '') ? `${v.length === 16 ? `${v}:00` : v}-03:00` : '');
+    return Number.isNaN(t) ? null : new Date(t).toISOString();
+  };
+
   // Mesmo formato aceito pelo banco (definir_email_aviso_chat) e pela rota do e-mail de teste.
   const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim()) && String(e).trim().length <= 254;
 
@@ -99,8 +108,7 @@
       f.addEventListener('submit', (ev) => {
         if (!emailValido(mail.value)) { ev.preventDefault(); retorno.textContent = 'Confira o e-mail: ele parece incompleto.'; return; }
         resposta = { email: mail.value.trim().toLowerCase() };
-        // O navegador está no horário de Brasília (como o formulário do processo): new Date lê a hora local.
-        if (data) resposta.data_sessao = new Date(data.value).toISOString();
+        if (data) resposta.data_sessao = brasiliaParaIso(data.value);
         if (link) resposta.url_origem = link.value.trim();
       });
       d.addEventListener('close', () => { d.remove(); resolver(resposta); });
@@ -208,7 +216,7 @@
     desenhar();
   }
 
-  const api = { sessaoDe, portalDe, faltando, selo, emailValido, convidarCelular, montar, carregarMonitor, alternarVigia, vigiaFazSentido };
+  const api = { sessaoDe, portalDe, faltando, selo, emailValido, brasiliaParaIso, convidarCelular, montar, carregarMonitor, alternarVigia, vigiaFazSentido };
   raiz.LicitaVigiarChat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

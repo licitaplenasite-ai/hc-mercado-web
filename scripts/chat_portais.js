@@ -32,6 +32,7 @@ const INTERVALO_VIGIA_MS = 3 * 60000;
 const LIMITE_MS = Math.max(1, Number(process.env.LIMITE_MINUTOS_CHAT || 4)) * 60000;
 const FALHAS_MAX = Math.max(1, Number(process.env.VIGIA_FALHAS_MAX || 5));
 const JANELA_MS = 30 * 60000; // mensagem mais velha que isto, ao ser vista pela 1ª vez, entra sem alerta (histórico)
+const LEITURA_MAX_MS = 24 * 3600000; // "desde a última leitura" (mudancasDoPortal) só vale com leitura de até 24 h
 const ANTES_MS = 10 * 60000, DEPOIS_MS = 15 * 24 * 3600000; // lê de 10 min antes da sessão até 15 dias depois
 const MAX_BYTES = 3 * 1024 * 1024;
 // O PCP serve a página pública a navegador; UA de robô arrisca bloqueio. Mesmo UA do monitor (monitor_processos.js).
@@ -140,9 +141,14 @@ const citaNome = (texto, nucleos) => {
 
 // Mensagens lidas -> linhas de operacao_monitor_mudancas para UM processo. Mensagem de licitante nunca entra
 // (não é do órgão e não precisamos guardar texto de terceiros). Reaproveita o texto e a regra de CNPJ do monitor.
-function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Date.now() }) {
+// lidoEm (ms): última leitura com sucesso deste processo (chat_lido_em). Com ela, alerta tudo o que apareceu depois dela
+// (com folga de JANELA_MS), mesmo que o vigia tenha ficado parado mais de 30 min: antes a mensagem do período parado
+// entrava como histórico, sem aviso (mensagem perdida). Sem ela (1ª leitura) vale só a janela de 30 min.
+function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Date.now(), lidoEm = NaN }) {
   const doOrgao = (lidas || []).filter((m) => ehPregoeiro(m) || ehSistema(m));
   const nucleos = nucleosDoNome(empresa);
+  // Teto: última leitura com mais de 24 h (processo voltando para a janela dias depois) volta à regra de 30 min.
+  const desdeLeitura = Number.isFinite(lidoEm) && agora - lidoEm <= LEITURA_MAX_MS;
   const base = doOrgao.map((m) => ({
     chave: crypto.createHash("md5").update(`${link}|${m.data_hora}|${m.autor}|${m.texto}`).digest("hex"),
     numero_item: 0, data_hora: m.data_hora, texto: m.texto, tipo: null, autor: m.autor,
@@ -150,7 +156,7 @@ function mudancasDoPortal(lidas, { link, cnpj = null, empresa = null, agora = Da
   return mudancasDoChat(base, cnpj).map((mud, i) => {
     const m = base[i];
     const quando = m.data_hora ? Date.parse(`${m.data_hora}-03:00`) : NaN;
-    const recente = Number.isFinite(quando) && agora - quando <= JANELA_MS;
+    const recente = Number.isFinite(quando) && (agora - quando <= JANELA_MS || (desdeLeitura && quando >= lidoEm - JANELA_MS));
     const importa = ehPregoeiro(m) || SISTEMA_IMPORTA.test(m.texto) || citaCnpj(m, cnpj);
     const peloNome = !mud.detalhe?.cita_cnpj && citaNome(m.texto, nucleos);
     return { ...mud, fonte: "portal",
@@ -236,7 +242,7 @@ async function selecionar(rest, inicio, vigia) {
     `${trechoDosIds(await idsComSessaoNoCrm(rest, ate, desde))})`;
   // Licitação encerrada (homologada, deserta, fracassada, revogada, anulada) sai do vigia: mesma regra do monitor.
   const candidatos = (await (await rest("operacao_monitor_processos?select=processo_id,organizacao_id,empresa_id,numero_controle_pncp,link_portal," +
-    `encerramento_propostas,situacao,itens:retrato->itens,itens_completos:retrato->itens_completos&${filtro}&limit=2000`)).json()).filter((l) => !encerramentoDoVigia(l.situacao, l.itens, l.itens_completos !== false));
+    `encerramento_propostas,situacao,chat_lido_em,itens:retrato->itens,itens_completos:retrato->itens_completos&${filtro}&limit=2000`)).json()).filter((l) => !encerramentoDoVigia(l.situacao, l.itens, l.itens_completos !== false));
   if (!candidatos.length) return { monitor: candidatos, procs: [] };
   const procs = await (await rest(`operacao_processos?id=in.(${candidatos.map((l) => l.processo_id).join(",")})&status=not.in.(${STATUS_FORA})` +
     "&select=id,url_origem,criado_por,data_sessao,operacao_empresas!operacao_processos_empresa_id_fkey(cnpj,razao_social)")).json();
@@ -300,7 +306,7 @@ async function rodar({ rest = require("./supabase_dados").restFetch, ler = criar
       if (!chat) throw new Error("chat não encontrado na página (estrutura mudou?)");
       c.lidos += 1;
       const corpo = linhas.flatMap((l) => mudancasDoPortal(chat.mensagens, { link, cnpj: cnpjDe(l.processo_id),
-        empresa: porId.get(l.processo_id).operacao_empresas?.razao_social, agora: agora() })
+        empresa: porId.get(l.processo_id).operacao_empresas?.razao_social, agora: agora(), lidoEm: Date.parse(l.chat_lido_em || "") })
         .map((m) => ({ organizacao_id: l.organizacao_id, empresa_id: l.empresa_id, processo_id: l.processo_id, chave: m.chave,
           tipo: "chat", resumo: m.resumo.slice(0, 600), detalhe: m.detalhe, fonte: "portal", ocorrido_em: m.ocorrido_em, alerta: m.alerta })));
       if (corpo.length) {
