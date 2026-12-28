@@ -89,9 +89,9 @@ function normalizarDestinatarios(destinos) {
 function desarmarLinks(texto) {
   return String(texto).replace(PADRAO_LINK, (link) => {
     const partes = link.toLowerCase().split("."), fim = partes.pop();
-    // Sigla só passa quando tudo antes também é sigla ("LTDA.ME"); "golpe.me" é domínio e é desarmado.
-    if (!/^(?:https?:\/\/|www\.)/i.test(link)
-      && (EXTENSOES_ARQUIVO.has(fim) || (SIGLAS_EMPRESA.has(fim) && partes.every((x) => SIGLAS_EMPRESA.has(x))))) return link;
+    // .me e .sa também são domínios reais: só passam quando tudo antes é sigla ("LTDA.ME"); "golpe.me" é desarmado.
+    const siglaOk = SIGLAS_EMPRESA.has(fim) && (!["me", "sa"].includes(fim) || partes.every((x) => SIGLAS_EMPRESA.has(x)));
+    if (!/^(?:https?:\/\/|www\.)/i.test(link) && (EXTENSOES_ARQUIVO.has(fim) || siglaOk)) return link;
     let host = "";
     try { host = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.toLowerCase(); } catch { host = ""; }
     if (host && DOMINIOS_LINK_PERMITIDOS.some((d) => host === d || host.endsWith(`.${d}`))) return link;
