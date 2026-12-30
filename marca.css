@@ -294,8 +294,11 @@ header.topo ~ main h1 { color: var(--titulo-cor); font-weight: 700; letter-spaci
 .btn-sec:hover { transform: translateY(-2px); box-shadow: 0 10px 22px -14px rgba(var(--escuro-rgb), 0.5); }
 /* Botão do topo: o brilho passa sozinho de tempos em tempos, como chamada discreta. */
 .topo-acoes .btn-pri::after, header.topo .acoes .btn-pri::after { animation: lp-brilho-pausa 6s 2.5s ease-in-out infinite; }
-@keyframes lp-brilho { from { left: -80%; } to { left: 130%; } }
-@keyframes lp-brilho-pausa { 0%, 72% { left: -80%; } 100% { left: 130%; } }
+/* O brilho anda com transform, não com "left": animar "left" refaz estilo, layout e pintura a cada quadro, para
+   sempre (o do topo é infinito), e trava a rolagem em PC fraco (medido 29/12). Mesmo trajeto: de -80% a 130% do
+   botão = 210% do botão = 420% da largura do próprio brilho (width: 50%). */
+@keyframes lp-brilho { from { transform: translateX(0) skewX(-20deg); } to { transform: translateX(420%) skewX(-20deg); } }
+@keyframes lp-brilho-pausa { 0%, 72% { transform: translateX(0) skewX(-20deg); } 100% { transform: translateX(420%) skewX(-20deg); } }
 
 /* ---- Cartões: suspendem e ganham borda ---- */
 .ferr, .agente, .plano, .publicos li, .grade-blog li, .cartao, .rota, .dif, .passos3 li {
