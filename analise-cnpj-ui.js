@@ -539,29 +539,39 @@
   // Mudou o que foi gravado? (para atualizar sozinho quando o usuário volta da página do governo)
   const assinaturaGravado = (mensagens, propostas) => [...(mensagens || []), ...(propostas || [])].reduce((n, x) => n + leituras(x), 0) + '|' + (mensagens || []).length + '|' + (propostas || []).length;
 
+  // Falha de rede numa leitura opcional vira { error }: a tela segue sem aquela parte, como já faz com a tabela ausente.
+  const suave = (q) => Promise.resolve(q).catch((error) => ({ error }));
   async function lerTudo(sb, cnpj) {
-    const linhas = [];
-    for (let de = 0; de < 10000; de += 1000) {
-      const { data, error } = await sb.rpc('analise_cnpj_participacoes', { p_cnpj: cnpj }).range(de, de + 999);
-      if (error) throw error;
-      linhas.push(...(data || []));
-      if (!data || data.length < 1000) break;
-    }
-    // Contratos: tabela da parte 2 (analise_cnpj_v2.sql); ausente, a tela segue sem contratos.
-    const ct = await sb.from('historico_contratos_fornecedor').select('numero_controle_pncp,numero,objeto,orgao_nome,unidade_nome,municipio,uf,esfera,data_assinatura,vigencia_inicio,vigencia_fim,valor_global,valor_empenhado,valor_liquidado,valor_pago,valor_faturado,contratos_gov_id,link_pncp')
-      .eq('fornecedor_ni', cnpj).order('data_assinatura', { ascending: false, nullsFirst: false }).limit(1000);
-    // Parte 3 (analise_cnpj_v3.sql e pecas_juridicas.sql): ausentes, a tela segue sem esses motivos e marcas declaradas.
-    const [det, pec] = await Promise.all([sb.rpc('analise_cnpj_detalhes', { p_cnpj: cnpj }).range(0, 4999),
-      sb.from('pecas_juridicas').select('tipo,pregao,orgao,item,data,texto,resposta,resultado,url').eq('empresa_cnpj', cnpj)
-        .in('tipo', ['intencao_recurso', 'recurso', 'contrarrazao']).order('data', { ascending: false }).limit(300)]);
-    return { linhas, contratos: ct.error ? [] : ct.data, detalhes: det.error ? [] : det.data || [], pecas: pec.error ? [] : pec.data || [], ...(await lerGravados(sb, cnpj)) };
+    // Participações paginam em série (a próxima página só se a anterior veio cheia) e são obrigatórias: erro derruba a leitura.
+    const participacoes = (async () => {
+      const linhas = [];
+      for (let de = 0; de < 10000; de += 1000) {
+        const { data, error } = await sb.rpc('analise_cnpj_participacoes', { p_cnpj: cnpj }).range(de, de + 999);
+        if (error) throw error;
+        linhas.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return linhas;
+    })();
+    participacoes.catch(() => {}); // se o resto falhar antes do Promise.all, esta rejeição não fica solta (o erro sai por lerTudo)
+    // O resto não depende das participações: tudo começa junto (antes eram 4 idas ao banco seguidas).
+    const [linhas, ct, det, pec, gravados] = await Promise.all([participacoes,
+      // Contratos: tabela da parte 2 (analise_cnpj_v2.sql); ausente, a tela segue sem contratos.
+      suave(sb.from('historico_contratos_fornecedor').select('numero_controle_pncp,numero,objeto,orgao_nome,unidade_nome,municipio,uf,esfera,data_assinatura,vigencia_inicio,vigencia_fim,valor_global,valor_empenhado,valor_liquidado,valor_pago,valor_faturado,contratos_gov_id,link_pncp')
+        .eq('fornecedor_ni', cnpj).order('data_assinatura', { ascending: false, nullsFirst: false }).limit(1000)),
+      // Parte 3 (analise_cnpj_v3.sql e pecas_juridicas.sql): ausentes, a tela segue sem esses motivos e marcas declaradas.
+      suave(sb.rpc('analise_cnpj_detalhes', { p_cnpj: cnpj }).range(0, 4999)),
+      suave(sb.from('pecas_juridicas').select('tipo,pregao,orgao,item,data,texto,resposta,resultado,url').eq('empresa_cnpj', cnpj)
+        .in('tipo', ['intencao_recurso', 'recurso', 'contrarrazao']).order('data', { ascending: false }).limit(300)),
+      lerGravados(sb, cnpj)]);
+    return { linhas, contratos: ct.error ? [] : ct.data, detalhes: det.error ? [] : det.data || [], pecas: pec.error ? [] : pec.data || [], ...gravados };
   }
   async function lerGravados(sb, cnpj) {
     // Tabelas da extensão ausentes (banco sem pregoes_gravados.sql): sem motivos gravados, o resto segue.
     const [msg, prop] = await Promise.all([
-      sb.from('pregoes_gravados_mensagens').select('id_compra,numero_item,data_hora,texto,tipo,motivo,leituras_concordantes,pregoes_gravados(url,orgao,itens)')
-        .eq('fornecedor_chave', cnpj).in('tipo', ['recusa', 'desclassificacao', 'inabilitacao']).order('data_hora', { ascending: false }).limit(500),
-      sb.from('pregoes_gravados_propostas').select('id_compra,numero_item,situacao,leituras_concordantes').eq('cnpj', cnpj).limit(5000),
+      suave(sb.from('pregoes_gravados_mensagens').select('id_compra,numero_item,data_hora,texto,tipo,motivo,leituras_concordantes,pregoes_gravados(url,orgao,itens)')
+        .eq('fornecedor_chave', cnpj).in('tipo', ['recusa', 'desclassificacao', 'inabilitacao']).order('data_hora', { ascending: false }).limit(500)),
+      suave(sb.from('pregoes_gravados_propostas').select('id_compra,numero_item,situacao,leituras_concordantes').eq('cnpj', cnpj).limit(5000)),
     ]);
     return { mensagens: msg.error ? [] : msg.data, propostas: prop.error ? [] : prop.data };
   }
@@ -574,20 +584,32 @@
     const doc = alvo.ownerDocument;
     const status = el(doc, 'div', { class: 'carregando', texto: 'Buscando as licitações e os contratos desta empresa…' });
     alvo.replaceChildren(cabecalho(doc, cnpj, null, ficha), status);
+    // Rodada: outra montagem no mesmo alvo (outra empresa, "Tentar de novo") descarta a resposta desta.
+    const rodada = (alvo.__acnRodada || 0) + 1;
+    alvo.__acnRodada = rodada;
+    const velha = () => alvo.__acnRodada !== rodada;
     const pag = pagamentos ? pagamentos().catch(() => null) : null; // começa já: o Portal demora e não bloqueia o resto
+    // A leitura do banco começa junto com a coleta (antes esperava coletar/cadastro, ~0,8 s). A coleta só grava no banco
+    // quando busca as fontes nesta chamada (guardado !== true, ou erro no meio): aí lê de novo depois dela.
+    const leitura = lerTudo(sb, cnpj);
+    leitura.catch(() => {}); // a falha é tratada abaixo; sem isto vira "unhandled rejection" enquanto a coleta não volta
     const [coleta, sanc, cad] = await Promise.all([requisitar({ acao: 'coletar', cnpj }).catch((e) => ({ erro: String(e.message || e) })), sancoes().catch(() => ({ erro: 'indisponível agora' })),
       requisitar({ acao: 'cadastro', cnpj }).then((x) => (x && x.cadastro) || null).catch(() => null)]);
+    if (velha()) return null;
     let dados;
-    try { dados = await lerTudo(sb, cnpj); } catch {
+    try { dados = await (coleta && coleta.guardado === true ? leitura : lerTudo(sb, cnpj)); } catch {
+      if (velha()) return null;
       status.replaceWith(el(doc, 'div', { class: 'aviso', texto: 'Não foi possível ler o histórico desta empresa agora. Tente de novo em alguns instantes.' }));
       return null;
     }
+    if (velha()) return null;
     const r = resumir(dados.linhas), mot = motivosGravados(dados.mensagens, dados.propostas), ct = resumirContratos(dados.contratos, hoje);
     const vulneraveis = alertasVulnerabilidade({ cadastro: cad, sancoes: sanc && !sanc.erro ? sanc : null, resumo: r, mot, contratos: ct, hoje });
     let selos = null;
     const vencedores = sancoesLote && LicitaSancoes ? cnpjsDosVencedores(r.itensNaoVencidos) : [];
     if (vencedores.length) {
       try { const lote = await sancoesLote(vencedores); if (lote && lote.resultados) selos = { resultados: lote.resultados, hoje: lote.hoje || hoje, LicitaSancoes }; } catch { selos = null; }
+      if (velha()) return null;
     }
     const desenhar = (mot, atualizado) => {
       const motivos = motivosComFonte({ r, mot, detalhes: dados.detalhes, pecas: dados.pecas });
@@ -604,10 +626,11 @@
     if (global.addEventListener) {
       let assin = assinaturaGravado(dados.mensagens, dados.propostas), ocupado = false;
       alvo.__acnVoltar = async () => {
-        if (ocupado || !alvo.isConnected) return;
+        if (velha() || ocupado || !alvo.isConnected) return; // outra empresa já começou a montar neste alvo
         ocupado = true;
         try {
           const novo = await lerGravados(sb, cnpj);
+          if (velha()) return;
           const a = assinaturaGravado(novo.mensagens, novo.propostas);
           if (a !== assin) { assin = a; desenhar(Object.assign(motivosGravados(novo.mensagens, novo.propostas), novo), true); }
         } catch { /* sem rede agora: fica como está */ } finally { ocupado = false; }
