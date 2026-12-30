@@ -67,7 +67,7 @@
     // As ferramentas que aparecem mais abaixo podem esperar o perfil sem depender de uma
     // corrida entre o carregamento do HTML e a consulta assíncrona ao Supabase.
     window.__clientePronto = new Promise((resolve) => { window.__resolverClientePronto = resolve; });
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const sb = window.__lpSb || (window.__lpSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)); // mesmo cliente da trava-sessao.js
     sb.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) {
         if (typeof window.__resolverClientePronto === "function") window.__resolverClientePronto(null);
@@ -6935,6 +6935,7 @@
   async function buscarOportunidadesAbertas(ufs, palavras, maxPaginas, opcoes = {}) {
     const status = opcoes.status || "recebendo_proposta";
     const sinal = opcoes.signal || null; // boletim: carga trocada por outra empresa/filtro para de pedir na hora
+    const simultaneos = opcoes.simultaneos || PEDIDOS_PNCP_SIMULTANEOS; // boletim automático: 3 (não disputa a rede com a tela)
     let temMais = false;
     let pedidos = 0;
     let parcial = false;
@@ -7050,7 +7051,7 @@
 
     const consultasUf = consultasPorUf(ufsSelecionadas, opcoes.ufsJuntas);
     const primeirasConsultas = consultasUf.flatMap((ufConsulta) => consultas.map((termo) => ({ termo, ufConsulta })));
-    const primeirasPaginas = await emLotes(primeirasConsultas.map(({ termo, ufConsulta }) => () => buscarPagina(termo, 1, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
+    const primeirasPaginas = await emLotes(primeirasConsultas.map(({ termo, ufConsulta }) => () => buscarPagina(termo, 1, ufConsulta)), simultaneos);
     const demais = [];
     primeirasPaginas.forEach((dados, i) => {
       if (dados === undefined) return; // passou do teto de pedidos (parcial)
@@ -7061,7 +7062,7 @@
       if (totalPaginas > maxPaginas) temMais = true;
       for (let p = 2; p <= Math.min(totalPaginas, maxPaginas); p++) demais.push({ termo, ufConsulta, p });
     });
-    const resultados = await emLotes(demais.map(({ termo, ufConsulta, p }) => () => buscarPagina(termo, p, ufConsulta)), PEDIDOS_PNCP_SIMULTANEOS);
+    const resultados = await emLotes(demais.map(({ termo, ufConsulta, p }) => () => buscarPagina(termo, p, ufConsulta)), simultaneos);
     resultados.forEach((dados, i) => {
       if (dados === undefined) return;
       if (!dados) { falhaConexao = true; return; }
@@ -7075,7 +7076,7 @@
     await emLotes(aConferir.map(([chave, o], i) => async () => {
       if (sinal && sinal.aborted) return;
       if (i >= MAX_CONFERIR_ITENS || !(await itensBatemComTermos(o.numeroControlePNCP, palavras))) encontradosPorId.delete(chave);
-    }), PEDIDOS_PNCP_SIMULTANEOS);
+    }), simultaneos);
 
     return { encontrados: [...encontradosPorId.values()], falhaConexao, guardadoEm, temMais, parcial };
   }
@@ -8676,13 +8677,29 @@
     bolAtualizacao.emAndamento = false;
   }
 
-  async function gerarBoletim({ atualizarAoVivo = false } = {}) {
+  // Busca automática no PNCP quando a base do robô está atrasada (29/12, lentidão ao abrir o painel): eram 80+ pedidos
+  // já na abertura do Dashboard. Agora só com o Boletim à vista, depois de a página carregar e com o navegador ocioso,
+  // 3 pedidos por vez e uma vez por sessão; até lá vale a lista do robô. "Atualizar boletim" segue buscando na hora.
+  let bolAoVivoPendente = false;
+  const boletimAVista = () => Boolean(document.getElementById("boletim")?.classList.contains("ativa"));
+  const chaveAoVivoSessao = (chave) => "lp_bol_aovivo:" + chave;
+  function jaBuscouAoVivoNaSessao(chave) { try { return Boolean(sessionStorage.getItem(chaveAoVivoSessao(chave))); } catch (e) { return false; } }
+  function agendarBoletimAoVivo() {
+    if (!bolAoVivoPendente || !boletimAVista()) return;
+    bolAoVivoPendente = false;
+    const rodar = () => (window.requestIdleCallback || setTimeout)(() => {
+      if (boletimAVista()) gerarBoletim({ aoVivoAdiado: true }); else bolAoVivoPendente = true;
+    }, { timeout: 3000 });
+    if (document.readyState === "complete") rodar(); else window.addEventListener("load", rodar, { once: true });
+  }
+
+  async function gerarBoletim({ atualizarAoVivo = false, aoVivoAdiado = false } = {}) {
     if (window.__bolEdicaoAberta) return; // edição de um dia anterior na tela
     const filtro = lerFiltroBoletim();
     const palavras = palavrasDoFiltroBoletim(filtro && filtro.palavrasRaw);
     const chaveEdicao = palavras.length ? chaveCacheBoletim(filtro) : null;
     // A mesma carga já está andando (aba clicada de novo): não começa outra.
-    if (bolAtualizacao.emAndamento && !atualizarAoVivo && chaveEdicao === bolAtualizacao.chave) return;
+    if (bolAtualizacao.emAndamento && !atualizarAoVivo && !aoVivoAdiado && chaveEdicao === bolAtualizacao.chave) return;
     cancelarCargaBoletim();
     const geracao = bolGeracao;
     bolCancelamento = new AbortController();
@@ -8741,7 +8758,7 @@
       // Voltou ao painel logo depois (de Processos, Órgãos...): a base lida nesta aba há poucos minutos basta, sem baixar
       // tudo de novo a cada carga de página. "Atualizar boletim" continua buscando na hora.
       const baseLida = window.EstadoTela?.ler("bol-base:" + chaveEdicao);
-      if (!atualizarAoVivo && cacheInicial.resultados.length && baseLida && Date.now() - baseLida.em < BOL_REVALIDACAO_MS) {
+      if (!atualizarAoVivo && !aoVivoAdiado && cacheInicial.resultados.length && baseLida && Date.now() - baseLida.em < BOL_REVALIDACAO_MS) {
         metaEl.textContent = metaBoletim(ufs, palavras, ` · lista salva em ${quando.toLocaleString("pt-BR")}`);
         return;
       }
@@ -8790,17 +8807,20 @@
           salvarCacheResultadoBoletim(filtro, resultados, cacheInicial?.atualizadoAoVivoEm || null);
           renderizarBoletimComCalendario(resultados, "");
         }
-        if (!precisaAtualizarBoletim(cacheOportunidades, cacheInicial, bolAtualizacao.tentativas.get(chaveEdicao))) {
+        const precisa = precisaAtualizarBoletim(cacheOportunidades, cacheInicial, bolAtualizacao.tentativas.get(chaveEdicao));
+        if (!precisa || !aoVivoAdiado || jaBuscouAoVivoNaSessao(chaveEdicao)) {
+          if (precisa && !aoVivoAdiado && !jaBuscouAoVivoNaSessao(chaveEdicao)) { bolAoVivoPendente = true; agendarBoletimAoVivo(); }
           complementarBoletimComSistemaS(filtro, ufs, palavras, resultados, metaEl, sufixo, cacheInicial?.atualizadoAoVivoEm || null);
           return;
         }
+        try { sessionStorage.setItem(chaveAoVivoSessao(chaveEdicao), "1"); } catch (e) { /* sem armazenamento: vale a tentativa desta página */ }
       }
 
       // A edição fica visível durante a recuperação; falhas não apagam o que já havia.
       bolAtualizacao.tentativas.set(chaveEdicao, Date.now());
       metaEl.textContent = metaBoletim(ufs, palavras, `${frescorBaseBoletim(cacheOportunidades)} · buscando editais novos`);
       // O boletim mostra só o que é recente (filtrarResultadosDoBoletim): as 4 páginas mais novas de cada palavra bastam.
-      const resp = await buscarOportunidadesAbertas(ufs, palavras, 4, { signal: sinal });
+      const resp = await buscarOportunidadesAbertas(ufs, palavras, 4, { signal: sinal, simultaneos: atualizarAoVivo ? undefined : 3 });
       if (obsoleta()) return;
       let resultadosBrutos = resp.encontrados;
       if (cacheOportunidades && Array.isArray(cacheOportunidades.registros) && cacheOportunidades.registros.length > 0) {
@@ -8848,6 +8868,7 @@
   document.querySelector('nav button[data-alvo="boletim"]').addEventListener("click", async () => {
     await window.__filtroBoletimPronto;
     if (!bolJaGerado || Date.now() - bolAtualizacao.ultimaLeitura >= BOL_REVALIDACAO_MS) gerarBoletim();
+    else agendarBoletimAoVivo();
   });
 
   document.getElementById("bol-atualizar").addEventListener("click", async () => {
@@ -11093,7 +11114,10 @@
       // igual ao total em consultasMercadoGeral) em vez de baixar a base nacional inteira só pra filtrar
       // uma data no navegador: o payload aqui é zero.
       const hojeIso = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); // dia de Brasília, não UTC
-      const novasHojePromise = window.__sbClient.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", hojeIso);
+      // A faixa "publicadas hoje" do Dashboard (busca-extra-ui.js) conta o mesmo: uma consulta só por dia (window.__lpPublicadasHoje).
+      const memoHoje = window.__lpPublicadasHoje;
+      const novasHojePromise = memoHoje && memoHoje.dia === hojeIso ? memoHoje.p
+        : (window.__lpPublicadasHoje = { dia: hojeIso, p: Promise.resolve(window.__sbClient.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", hojeIso)) }).p;
       const [[totalResp, estadosResp, rankingEstadosResp, rankingSegmentosResp], novasHojeResp] = await Promise.all([
         consultasMercadoGeral(window.__sbClient), novasHojePromise,
       ]);

@@ -235,7 +235,9 @@
   const novidade = (window.__muralNovidades || [])[0];
   if (novidade) $("dash-faixa-novidade").innerHTML = `<span class="mural-tag mural-tag-${esc(novidade.tag)}">Novidade</span> ${esc(novidade.titulo)} <a href="#mural-novidades">ver todas</a>`;
   // Só quando o Dashboard abre (painel.html, carga preguiçosa de 24/11).
-  (window.__quandoAbrirSecao || ((_, fn) => fn()))(['dashboard'], () => sb().then((cliente) => cliente.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", hojeBrasilia()))
+  // O card "Novas hoje" do painel conta o mesmo: uma consulta só por dia (window.__lpPublicadasHoje).
+  const contarHoje = (cliente, dia) => { const m = window.__lpPublicadasHoje; return m && m.dia === dia ? m.p : (window.__lpPublicadasHoje = { dia, p: Promise.resolve(cliente.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", dia)) }).p; };
+  (window.__quandoAbrirSecao || ((_, fn) => fn()))(['dashboard'], () => sb().then((cliente) => contarHoje(cliente, hojeBrasilia()))
     .then(({ count, error }) => { if (!error && typeof count === "number") $("dash-faixa-publicadas").textContent = count.toLocaleString("pt-BR"); })
     .catch(() => { /* faixa fica com "–" */ }));
 

@@ -38,3 +38,14 @@ test("véu de carregamento da casca some de verdade (display:none) e para as ani
   assert.match(app, /#casca-carregando\[hidden\]\{display:none\}/);
   assert.match(app, /prefers-reduced-motion:reduce\)\{\.casca-veu-marca,\.casca-veu-barra::after\{animation:none\}/);
 });
+
+// 29/12: cada createClient liga o seu renovador de token ("Multiple GoTrueClient instances", 3 renovações por tela).
+// Quem roda sozinho ao abrir painel/Hoje/Processos usa o cliente da página, window.__lpSb (trava-sessao.js cria).
+test("um cliente Supabase por página ao abrir painel, Hoje e Processos", () => {
+  const arquivos = ["trava-sessao.js", "painel.html", "processos.html", "app-comercial.js", "monitor-processo-ui.js", "documentos-pastas-ui.js", "avisos-celular.js", "chat-ia-ui.js", "aviso-chat.js"];
+  for (const f of arquivos) {
+    for (const linha of ler(f).split("\n").filter((l) => /supabase\.createClient\(/.test(l))) {
+      assert.match(linha, /__lpSb \|\| \(/, `${f} cria cliente próprio: use window.__lpSb || (window.__lpSb = ...)`);
+    }
+  }
+});
