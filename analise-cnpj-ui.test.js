@@ -200,3 +200,72 @@ test("aviso de coleta: só na primeira coleta; histórico já salvo mostra o sal
   assert.match(salvo, /histórico salvo/);
   assert.equal(texto({ erro: "cota" }), null, "falha da busca não aparece ao cliente");
 });
+
+// ---- Carga em paralelo (29/12): leituras independentes começam juntas; resposta de montagem velha é descartada ----
+const adiado = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+// Supabase falso: cada consulta fica pendente até o teste resolver; registra o nome (tabela/RPC) e o CNPJ pedido.
+function sbFalso() {
+  const chamadas = [];
+  const consulta = (nome, cnpj) => {
+    const d = adiado();
+    chamadas.push({ nome, d, cnpj });
+    const q = { then: (a, b) => d.promise.then(a, b) };
+    for (const m of ["select", "order", "limit", "in", "range"]) q[m] = () => q;
+    q.eq = (_c, v) => { chamadas.at(-1).cnpj ??= v; return q; };
+    return q;
+  };
+  return { chamadas, sb: { rpc: (n, p) => consulta(n, p && p.p_cnpj), from: (t) => consulta(t) } };
+}
+const esvaziar = () => new Promise((r) => setImmediate(r));
+const resolverTudo = (chamadas) => chamadas.forEach((c) => c.d.resolve({ data: [], error: null }));
+function montarFalso({ cnpj = "28786260000153", alvo, coleta }) {
+  const f = sbFalso(), col = adiado();
+  if (!alvo) { alvo = new NoReal("div"); alvo.ownerDocument = docReal; }
+  const p = U.montar({ alvo, cnpj, ficha: null, sb: f.sb, hoje: "2026-12-29", requisitar: (c) => (c.acao === "coletar" ? col.promise : Promise.resolve({ cadastro: null })),
+    sancoes: () => Promise.resolve({ erro: "x" }), pagamentos: () => new Promise(() => {}) });
+  return { p, f, alvo, soltarColeta: () => col.resolve(coleta) };
+}
+const LEITURAS = ["analise_cnpj_participacoes", "historico_contratos_fornecedor", "analise_cnpj_detalhes", "pecas_juridicas", "pregoes_gravados_mensagens", "pregoes_gravados_propostas"];
+
+test("carga: as 6 leituras do banco começam juntas, antes da coleta voltar; histórico guardado não relê", async () => {
+  const m = montarFalso({ coleta: { situacao: "completo", guardado: true } });
+  await esvaziar();
+  assert.deepEqual(m.f.chamadas.map((c) => c.nome).sort(), [...LEITURAS].sort(), "nada resolvido e todas já pedidas");
+  resolverTudo(m.f.chamadas);
+  m.soltarColeta();
+  assert.ok(await m.p, "montou");
+  assert.equal(m.f.chamadas.length, LEITURAS.length, "coleta sem gravação nova: usa a leitura feita em paralelo");
+});
+
+test("carga: coleta que buscou as fontes agora (guardado false) lê o banco de novo depois dela", async () => {
+  const m = montarFalso({ coleta: { situacao: "parcial", guardado: false } });
+  await esvaziar();
+  resolverTudo(m.f.chamadas);
+  m.soltarColeta();
+  await esvaziar();
+  assert.equal(m.f.chamadas.length, LEITURAS.length * 2, "releu tudo depois da gravação");
+  resolverTudo(m.f.chamadas.slice(LEITURAS.length));
+  assert.ok(await m.p);
+});
+
+test("carga: falha numa leitura opcional (contratos) não derruba as outras", async () => {
+  const m = montarFalso({ coleta: { guardado: true } });
+  await esvaziar();
+  for (const c of m.f.chamadas) c.d.resolve(c.nome === "historico_contratos_fornecedor" ? Promise.reject(new Error("rede")) : { data: [], error: null });
+  m.soltarColeta();
+  assert.ok(await m.p, "montou sem os contratos");
+});
+
+test("carga: trocou de empresa no meio, a resposta da empresa antiga é descartada e não desenha por cima", async () => {
+  const velha = montarFalso({ cnpj: "11222333000181", coleta: { guardado: true } });
+  const nova = montarFalso({ cnpj: "28786260000153", alvo: velha.alvo, coleta: { guardado: true } });
+  await esvaziar();
+  resolverTudo(nova.f.chamadas); nova.soltarColeta();
+  assert.ok(await nova.p);
+  const telaNova = velha.alvo.textContent;
+  resolverTudo(velha.f.chamadas); velha.soltarColeta();
+  assert.equal(await velha.p, null, "montagem velha devolve null");
+  assert.equal(velha.alvo.textContent, telaNova, "a tela continua com a empresa nova");
+  assert.match(telaNova, /28\.786\.260\/0001-53/);
+  assert.doesNotMatch(telaNova, /11\.222\.333/);
+});
