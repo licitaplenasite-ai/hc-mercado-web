@@ -44,7 +44,8 @@
   /* Base da página (Design System "Direção A": cores, raios e tipografia de ds-tokens.css). A camada de marca
      (marca.css) e o visual premium da landing (bloco <style> depois dela) vêm por cima. */
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  /* scroll-padding: o topo é fixo (sticky); sem isso o clique em Planos/Perguntas para com o início da seção embaixo dele. */
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scroll-padding-top: 72px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body { margin: 0; font: var(--text-body); color: var(--text-primary); background: var(--surface-page); overflow-wrap: break-word; overflow-x: clip; }
   button, input, select { font: inherit; color: inherit; }
@@ -117,6 +118,7 @@
   .plano-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .plano h3 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0; }
   .plano .para { color: var(--text-secondary); margin: 0 0 20px; }
+  @media (min-width: 1001px) { .plano .para { min-height: 2lh; } } /* 3 colunas: descrição de 1 ou 2 linhas não desalinha o preço */
   .preco { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; }
   .preco b { font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .preco span { color: var(--text-secondary); }
@@ -220,7 +222,6 @@
   .lp-hero-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--claro-sobre-escuro); font-size: 14px; line-height: 20px; }
   .lp-hero-checks li { display: inline-flex; align-items: center; gap: 8px; }
   .lp-hero-checks li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; flex: none; background: center / 10px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='%230a1b4f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"), var(--destaque); }
-  .lp-hero-nota { margin: 14px 0 0; font-size: 13px; line-height: 20px; color: var(--apoio-sobre-escuro); max-width: 52ch; }
   .hero .lp-device { animation: lp-subir 1s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 
   /* Notebook com o painel */
@@ -523,6 +524,10 @@
   .lp-passos h3 { margin: 2px 0 0; font: 600 20px/26px var(--fonte-titulo); color: #ffffff; }
   .lp-passos p { margin: 0; color: var(--claro-sobre-escuro); font-size: 14px; line-height: 22px; }
 
+  /* Linha do rodapé na largura do conteúdo, como a linha dos contatos acima (a borda pegava também o recuo lateral). */
+  footer .rodape-inner { border-top: 0; padding-top: 0; }
+  footer .rodape-inner::before { content: ""; flex: 0 0 100%; height: 1px; margin-bottom: 8px; background: rgba(184, 196, 234, 0.2); }
+
   @media (prefers-reduced-motion: reduce) {
     .bt, .ag, .pq-foto img { transition: none; }
     .bt:hover, .pq:hover .pq-foto img { transform: none; }
@@ -663,13 +668,12 @@
         <a href="cadastro.html" class="btn btn-pri btn-grande">Testar grátis por 14 dias</a>
         <a href="#ferramentas" class="btn btn-sec btn-grande">Conhecer as ferramentas</a>
       </div>
+      <!-- Cadastro não pede cartão e entra já aprovado (aprovação automática ligada pelo dono em 25/11). -->
       <ul class="lp-hero-checks">
         <li>Sem cartão de crédito</li>
         <li>Preço público</li>
         <li>PNCP e +20 fontes oficiais</li>
       </ul>
-      <!-- Cadastro não pede cartão e entra já aprovado (aprovação automática ligada pelo dono em 25/11). -->
-      <p class="lp-hero-nota">Cadastro rápido, sem cartão e sem precisar falar com vendedor.</p>
     </div>
 
     <figure class="lp-device" role="img" aria-label="Ilustração do painel do LicitaPlena com dados fictícios: 12 licitações novas no boletim, 4 processos em disputa, 1 certidão vencendo, lista de licitações com prazo de encerramento, aviso do chat do pregoeiro e certidão estadual que vence em 7 dias.">
