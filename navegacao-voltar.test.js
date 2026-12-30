@@ -125,3 +125,64 @@ test('o painel liga o voltar em todos os modais, na gaveta do menu e no diálogo
   }
   assert.match(html, /porId\("menu-principal"\), gaveta = porId\("nav-gaveta-fundo"\), etapas = porId\("etapas-dialogo"\)/);
 });
+
+// Regressão 29/12 (dono): fechar o Resumo no meio da lista (fundo, Esc, ✕ ou voltar) jogava a tela para o 1º edital.
+// O Chrome restaurava a rolagem guardada da entrada de baixo ao consumir a entrada do modal; e o foco ficava perdido.
+// A prova no navegador real está em ambiente-teste/e2e-resumo-rolagem.cjs.
+test('abrir modal desliga a restauração de rolagem do navegador antes de empilhar a entrada', () => {
+  const { criarPilhaVoltar } = require('./voltar-fecha-modal.js');
+  const win = janelaFalsa(), resumo = janela('resumo');
+  let modoAoEmpilhar = null;
+  win.history.scrollRestoration = 'auto';
+  const empilhar = win.history.pushState;
+  win.history.pushState = (s) => { modoAoEmpilhar = win.history.scrollRestoration; empilhar(s); };
+  const p = criarPilhaVoltar(win, [resumo.item]);
+  resumo.aberto = true; p.mudou(resumo.item);
+  assert.equal(modoAoEmpilhar, 'manual');
+});
+
+function documentoFalso() {
+  const body = { nome: 'body' };
+  const doc = { body, activeElement: body };
+  const elemento = (nome, dentroDe) => ({ nome, isConnected: true, focos: [], focus(op) { this.focos.push(op); doc.activeElement = this; }, contains: (e) => e === dentroDe });
+  return { doc, elemento };
+}
+
+test('fechar devolve o foco ao botão que abriu, sem rolar a tela', () => {
+  const { criarPilhaVoltar } = require('./voltar-fecha-modal.js');
+  const win = janelaFalsa(), resumo = janela('resumo');
+  const { doc, elemento } = documentoFalso();
+  win.document = doc;
+  const botaoResumo = elemento('botão Resumo');
+  const fecharX = elemento('✕');
+  resumo.item.el = { contains: (e) => e === fecharX };
+  const p = criarPilhaVoltar(win, [resumo.item]);
+  doc.activeElement = botaoResumo;
+  resumo.aberto = true; p.mudou(resumo.item);
+  doc.activeElement = fecharX; // clicou no ✕, que some com o modal
+  resumo.aberto = false; p.mudou(resumo.item);
+  assert.equal(doc.activeElement, botaoResumo);
+  assert.deepEqual(botaoResumo.focos, [{ preventScroll: true }]);
+  // Fechado pelo voltar com o foco no corpo da página: também volta ao botão.
+  resumo.aberto = true; p.mudou(resumo.item);
+  doc.activeElement = doc.body;
+  win.history.back();
+  p.mudou(resumo.item);
+  assert.equal(doc.activeElement, botaoResumo);
+});
+
+test('fechar não tira o foco de quem já o pôs em outro lugar (gaveta devolve ao botão Menu)', () => {
+  const { criarPilhaVoltar } = require('./voltar-fecha-modal.js');
+  const win = janelaFalsa(), gaveta = janela('gaveta');
+  const { doc, elemento } = documentoFalso();
+  win.document = doc;
+  const itemMenu = elemento('item do menu'), botaoMenu = elemento('botão Menu');
+  gaveta.item.el = { contains: () => false };
+  const p = criarPilhaVoltar(win, [gaveta.item]);
+  doc.activeElement = itemMenu;
+  gaveta.aberto = true; p.mudou(gaveta.item);
+  doc.activeElement = botaoMenu;
+  gaveta.aberto = false; p.mudou(gaveta.item);
+  assert.equal(doc.activeElement, botaoMenu);
+  assert.deepEqual(itemMenu.focos, []);
+});
