@@ -445,14 +445,14 @@ header.topo ~ main h1 { color: var(--titulo-cor); font-weight: 700; letter-spaci
   background-size: 24px 24px, auto, auto, auto;
 }
 [data-theme="dark"] .hero::before { background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.3px), var(--degrade-hero); }
-.hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: var(--grao); opacity: 0.18; mix-blend-mode: overlay; }
+.hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: var(--grao); opacity: 0.03; /* sem modo de mistura (overlay): ele obrigava a GPU a recompor a tela inteira a cada quadro (Chrome+Intel: 1 em 3 quadros travado); 0.03 normal ≈ mesmo visual */ }
 .hero .sobretitulo { color: var(--claro-sobre-escuro); }
 .hero h1 .segunda { color: var(--destaque-sobre-escuro); }
 
 /* Seções escuras (setores, rodapé): degradê em várias camadas + grão leve. */
 .bloco-escuro, footer { position: relative; isolation: isolate; }
 section.bloco.bloco-escuro { background-color: var(--fundo-escuro); background-image: var(--degrade-escuro); color: #ffffff; border: 0; }
-.bloco-escuro::after, footer::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.16; mix-blend-mode: overlay; }
+.bloco-escuro::after, footer::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.03; /* sem modo de mistura (overlay): ele obrigava a GPU a recompor a tela inteira a cada quadro (Chrome+Intel: 1 em 3 quadros travado); 0.03 normal ≈ mesmo visual */ }
 .bloco-escuro h2.titulo { color: #ffffff; }
 .bloco-escuro .sobretitulo { color: var(--claro-sobre-escuro); }
 .bloco-escuro .sobretitulo::before { background: var(--destaque); }
@@ -559,7 +559,7 @@ footer .mapa-titulo { color: var(--destaque-sobre-escuro); font-size: 13px; lett
   border: 1px solid var(--border-default); background: var(--surface-default); box-shadow: var(--sombra-cartao);
 }
 .rota + .rota { border: 0; background-color: var(--fundo-escuro); background-image: var(--degrade-escuro); color: #ffffff; }
-.rota + .rota::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.16; mix-blend-mode: overlay; }
+.rota + .rota::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.03; /* sem modo de mistura (overlay): ele obrigava a GPU a recompor a tela inteira a cada quadro (Chrome+Intel: 1 em 3 quadros travado); 0.03 normal ≈ mesmo visual */ }
 .rota h3 { font-size: 26px; line-height: 32px; }
 .rota + .rota h3, .rota + .rota .beneficios strong { color: #ffffff; }
 .rota + .rota > p, .rota + .rota .beneficios span { color: var(--claro-sobre-escuro); }

@@ -181,7 +181,7 @@ main:is(:focus, :focus-visible) { outline: none !important; }
     background-color: var(--fundo-escuro); background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.3px), var(--degrade-escuro);
     background-size: 22px 22px, auto, auto, auto; background-position: 0 0, 0 0, 0 0, 0 0; background-repeat: repeat, no-repeat, no-repeat, no-repeat; color: #ffffff; box-shadow: var(--sombra-cartao);
   }
-  .dash-boas-vindas::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.14; mix-blend-mode: overlay; }
+  .dash-boas-vindas::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.03; /* sem modo de mistura (overlay): ele obrigava a GPU a recompor a tela inteira a cada quadro (Chrome+Intel: 1 em 3 quadros travado); 0.03 normal ≈ mesmo visual */ }
   .dash-boas-vindas h2 { color: #ffffff; font-size: 30px; line-height: 38px; }
   .dash-boas-vindas h2 #dash-nome { color: var(--destaque-sobre-escuro); }
   .dash-boas-vindas p { color: var(--claro-sobre-escuro) !important; }

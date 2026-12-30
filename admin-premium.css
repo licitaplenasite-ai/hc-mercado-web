@@ -46,7 +46,7 @@
     background-color: var(--fundo-escuro); background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.3px), var(--degrade-escuro);
     background-size: 22px 22px, auto, auto, auto; background-repeat: repeat, no-repeat, no-repeat, no-repeat; box-shadow: var(--sombra-cartao);
   }
-  .admin-boas-vindas::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.14; mix-blend-mode: overlay; }
+  .admin-boas-vindas::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: var(--grao); opacity: 0.03; /* sem modo de mistura (overlay): ele obrigava a GPU a recompor a tela inteira a cada quadro (Chrome+Intel: 1 em 3 quadros travado); 0.03 normal ≈ mesmo visual */ }
   .admin-boas-vindas .titulo-tela { color: #ffffff; }
   .admin-boas-vindas .frase-tela { margin: 0; color: var(--claro-sobre-escuro); }
 
