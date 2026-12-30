@@ -30,6 +30,7 @@ const PROPRIO = "auditoria-robos.yml";
 const REDISPARO_MS = Number(process.env.REDISPARO_HORAS || 6) * 3600000;
 const ALERTA_MS = Number(process.env.ALERTA_HORAS || 6) * 3600000;
 const FOLGA_MIN_MS = 2 * 3600000;
+const COBRE_ANTES_MS = 30 * 60000;
 const FOLGA_MAX_MS = 3 * 3600000;
 const CONCLUSAO_FALHA = new Set(["failure", "timed_out", "startup_failure"]);
 const IGNORAR = new Set(["cancelled", "skipped"]);
@@ -126,7 +127,8 @@ function classificarEstado({ crons, runs = [], agora, ativo = true }) {
   // 29/12: só "perdeu os 2 últimos" deixava um diário 8 h atrasado como ok. Agora o último horário sem rodada também
   // conta, passada a folga: 2× o intervalo do cron, entre 2 h (fila do GitHub) e 3 h (diários).
   const folga = penultimo === undefined ? 0 : Math.max(FOLGA_MIN_MS, Math.min(FOLGA_MAX_MS, 2 * (ultimoHorario - penultimo)));
-  const perdeuUltimo = !emAndamento && penultimo !== undefined && atividade < ultimoHorario && agora - ultimoHorario > folga;
+  // Rodada até 30 min antes do horário (pg_cron do boletim sai :00, o GitHub :07+) cobre aquele horário.
+  const perdeuUltimo = !emAndamento && penultimo !== undefined && atividade < ultimoHorario - COBRE_ANTES_MS && agora - ultimoHorario > folga;
   if (perdeuDois) return { estado: "atrasado", motivo: atividade ? "perdeu os 2 últimos horários" : "nunca rodou", emAndamento, ultima: ultima?.created_at || null };
   if (perdeuUltimo) return { estado: "atrasado", motivo: `sem rodada desde o horário de ${new Date(ultimoHorario).toISOString().slice(11, 16)} UTC`, emAndamento, ultima: ultima?.created_at || null };
   return { estado: "ok", motivo: "", emAndamento, ultima: ultima?.created_at || null };

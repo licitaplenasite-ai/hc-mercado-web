@@ -36,6 +36,8 @@ test("classificar: ok, falhando, atrasado, nunca rodou, em andamento, cancelada 
   // Perdeu só o último horário (hoje 09:00) e já passaram 6 h: atrasado desde 29/12 (antes ficava ok até o dia seguinte).
   assert.deepEqual([classificarWorkflow({ ...diario, runs: [run(29.8)] }).estado, classificarWorkflow({ ...diario, runs: [run(29.8)] }).motivo],
     ["atrasado", "sem rodada desde o horário de 09:00 UTC"]);
+  // pg_cron sai alguns minutos antes do cron do GitHub (boletim :00 x :07): rodada até 30 min antes cobre o horário.
+  assert.equal(classificarWorkflow({ crons: ["7 9 * * *"], agora: AGORA, runs: [run(6)] }).estado, "ok");
   assert.deepEqual(classificarWorkflow({ ...diario, runs: [run(50)] }).estado, "atrasado");
   assert.equal(classificarWorkflow({ ...diario, runs: [] }).motivo, "nunca rodou");
   // Rodada em andamento conta como atividade e sinaliza para não redisparar.

@@ -67,14 +67,3 @@ test("esperaRetryAfter: segundos ou data do 429, 30 s sem cabeçalho, teto de 2 
   assert.equal(V.esperaRetryAfter("Tue, 22 Dec 2026 10:00:45 GMT", agora), 45000);
   assert.equal(V.esperaRetryAfter("Tue, 22 Dec 2026 09:00:00 GMT", agora), 1000, "data no passado espera o mínimo");
 });
-
-test("deveReprovarRodada: falha isolada só avisa; reprova pela maioria ou pela mesma fonte 2 rodadas seguidas", () => {
-  // TCU com 429 nesta rodada, SEGES ok, sem falha anterior: aviso, não reprova.
-  assert.equal(V.deveReprovarRodada({ falhas: 1, total: 2, repetidas: 0 }), false);
-  assert.equal(V.deveReprovarRodada({ falhas: 1, total: 3, repetidas: 0 }), false);
-  assert.equal(V.deveReprovarRodada({ falhas: 2, total: 3, repetidas: 0 }), true);
-  assert.equal(V.deveReprovarRodada({ falhas: 2, total: 2, repetidas: 0 }), true);
-  // Mesma fonte falhou na rodada anterior também (estado guardado): reprova mesmo sozinha.
-  assert.equal(V.deveReprovarRodada({ falhas: 1, total: 2, repetidas: 1 }), true);
-  assert.equal(V.deveReprovarRodada({ falhas: 0, total: 2, repetidas: 0 }), false);
-});

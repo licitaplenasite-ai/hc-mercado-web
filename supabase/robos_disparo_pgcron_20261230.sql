@@ -67,7 +67,7 @@ begin
     -- só UMA rodada pendente por fila e cancela a anterior. Por isso fica fora das 08h-10h (o principal começa às 09:00
     -- e roda ~2 h: uma recuperação chegando com ele pendente o cancelaria) e das horas do boletim (01h, 10h, 15h-16h,
     -- 20h-21h UTC), que consulta o mesmo /contratacoes/proposta do PNCP.
-    ('robo-recuperar-ufs',              '47 0,2-7,11-14,17-19,22,23 * * *', 'recuperar-oportunidades-pncp.yml'),
+    ('robo-recuperar-ufs',              '47 0,2-6,11-14,17-19,22,23 * * *', 'recuperar-oportunidades-pncp.yml'),
     ('robo-atualizar-dados',            '0 9 * * *',               'atualizar-dados.yml'),
     ('robo-auditoria',                  '7,37 * * * *',            'auditoria-robos.yml'),
     ('robo-diarios-am',                 '23 9,14 * * *',           'coletar-diarios-am.yml'),

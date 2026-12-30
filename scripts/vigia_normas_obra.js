@@ -14,9 +14,8 @@
 //   SEGES gov.br/compras: instruções normativas e decretos vigentes (Lei 14.133). Novidade = item novo na lista.
 // Na primeira execução (sem estado) só entra o que tiver até VIGIA_DIAS_INICIAIS dias; o resto vira "já visto".
 // Alarme no padrão dos robôs: estado em dados_robo "vigia_normas_estado" (saudeFonte por fonte, ultimoErro,
-// ultimoSucessoEm, falhasSeguidas). Fonte que falha sozinha numa rodada só gera aviso; a saída com erro vem quando a
-// maioria das fontes falha ou quando a MESMA fonte falha 2 rodadas seguidas (deveReprovarRodada). Novidade já gravada
-// nunca é apagada.
+// ultimoSucessoEm, falhasSeguidas). Saída com erro só quando a MESMA fonte falha FALHAS_SEGUIDAS_ALERTA rodadas
+// seguidas ou quando todas falham (scripts/tolerancia_fontes.js). Novidade já gravada nunca é apagada.
 //
 // Variáveis:
 //   SUPABASE_SERVICE_ROLE_KEY  obrigatória
@@ -27,7 +26,7 @@
 const { restFetch, buscarBlob, salvarBlob } = require("./supabase_dados");
 const bp = require("./bases_preco");
 const { pedir } = require("./coletar_sinapi");
-const { buscar, contarFalha } = require("./tolerancia_fontes");
+const { buscar, contarFalha, deveReprovar } = require("./tolerancia_fontes");
 
 const num = (v, padrao) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : padrao);
 const DIAS_INICIAIS = num(process.env.VIGIA_DIAS_INICIAIS, 90);
@@ -199,10 +198,6 @@ async function gravarNovidades(novas) {
 
 const FONTES = { TCU: vigiarTcu, "CAIXA-SINAPI": vigiarCaixa, SEGES: vigiarSeges };
 
-// 29/12: com 2-3 fontes, um 429 isolado do TCU reprovava a rodada inteira. Falha isolada vira aviso; reprova quando a
-// maioria falha ou quando alguma fonte já falhou na rodada anterior (falhasSeguidas no estado; sem estado, só a maioria).
-const deveReprovarRodada = ({ falhas, total, repetidas }) => repetidas > 0 || falhas * 2 > total;
-
 async function main() {
   const estado = (await buscarBlob("dados_robo", CHAVE_ESTADO)) || {};
   estado.saude ||= {};
@@ -210,7 +205,7 @@ async function main() {
   const fontes = Object.entries(FONTES).filter(([nome]) => !pular.includes(nome));
   if (pular.length) console.log(`Puladas neste ambiente (VIGIA_PULAR): ${pular.join(", ")}.`);
   const falhas = [];
-  let repetidas = 0;
+  let alertas = 0;
   for (const [nome, vigiar] of fontes) {
     try {
       const r = await vigiar(estado);
@@ -220,16 +215,16 @@ async function main() {
       console.log(`${nome}: ${r.novas.length} novidade(s) para revisar.`);
     } catch (e) {
       const f = contarFalha(estado.saude[nome]);
-      if (f.seguidas >= 2) repetidas += 1;
+      if (f.alerta) alertas += 1;
       estado.saude[nome] = { ...(estado.saude[nome] || {}), saudeFonte: e.robots ? "robots" : e.formato ? "formato_mudou" : "indisponivel", ultimoErro: String(e.message).slice(0, 500), falhasSeguidas: f.seguidas };
-      console.error(`${nome} (${f.seguidas}ª rodada seguida${f.seguidas >= 2 ? "" : "; aviso, ainda não reprova"}): ${e.message}`);
+      console.error(`${nome} (${f.seguidas}ª rodada seguida${f.alerta ? "" : "; ainda não reprova"}): ${e.message}`);
       falhas.push(nome);
     }
   }
   await salvarBlob("dados_robo", CHAVE_ESTADO, { ...estado, atualizadoEm: new Date().toISOString() });
-  if (deveReprovarRodada({ falhas: falhas.length, total: fontes.length, repetidas })) throw new Error(`Fontes com falha: ${falhas.join(", ")}.`);
+  if (deveReprovar({ alertas, falhas: falhas.length, total: fontes.length })) throw new Error(`Fontes com falha: ${falhas.join(", ")}.`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { termosDe, dataDe, novidadeTcu, linksCaixa, itensSeges, esperaRetryAfter, deveReprovarRodada };
+module.exports = { termosDe, dataDe, novidadeTcu, linksCaixa, itensSeges, esperaRetryAfter };
