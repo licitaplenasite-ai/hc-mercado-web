@@ -367,12 +367,12 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   global.LicitaMonitorProcesso = api;
 
-  // painel.html: liga sozinho no Funil com um cliente próprio (mesma sessão salva no navegador).
+  // painel.html: liga sozinho no Funil com o cliente da página (window.__lpSb, trava-sessao.js), mesma sessão.
   if (typeof document !== 'undefined' && global.supabase && typeof SUPABASE_URL === 'string') {
     const iniciar = () => {
       const raiz = document.getElementById('kanban-quadro');
       if (!raiz) return;
-      try { marcarFunil({ raiz, cliente: global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) }); } catch { /* selo é opcional */ }
+      try { marcarFunil({ raiz, cliente: global.__lpSb || (global.__lpSb = global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)) }); } catch { /* selo é opcional */ }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
   }

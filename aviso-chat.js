@@ -323,7 +323,7 @@ font:500 15px/1.35 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;animation
     }
     try {
       // Painel expõe o cliente dele; nas outras páginas um cliente próprio lê a mesma sessão salva no navegador.
-      cliente = window.__sbClient || (typeof SUPABASE_URL === "string" ? global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null);
+      cliente = window.__sbClient || window.__lpSb || (typeof SUPABASE_URL === "string" ? (window.__lpSb = global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)) : null);
       const usuario = (await cliente?.auth.getSession())?.data?.session?.user?.id;
       if (!usuario) return; // página pública ou sessão vencida: a guarda da página cuida do login
       chaveLidas = `lp-aviso-chat-lidas:${usuario}`;

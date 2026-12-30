@@ -195,7 +195,9 @@
   async function conferir() {
     try {
       /* global SUPABASE_URL, SUPABASE_ANON_KEY */
-      var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      // Um cliente por página (window.__lpSb): cada createClient liga o seu renovador de token, e eram 3 renovações
+      // em paralelo por tela (29/12, "Multiple GoTrueClient instances"). Painel, Hoje e Processos usam o mesmo.
+      var sb = window.__lpSb || (window.__lpSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY));
       var r = await sb.auth.getSession();
       var sessao = r && r.data && r.data.session;
       if (!sessao) { irParaLogin(); return; }

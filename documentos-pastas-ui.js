@@ -60,7 +60,7 @@
     const corpo = document.getElementById("lista-documentos");
     const empresaSel = document.getElementById("empresa-atual");
     if (!corpo || !empresaSel || !global.supabase || typeof SUPABASE_URL === "undefined") return;
-    const cliente = global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const cliente = global.__lpSb || (global.__lpSb = global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)); // um cliente por página (trava-sessao.js)
     let docs = new Map(), pastas = new Map(), filtro = "", geracao = 0;
 
     const lista = criar("datalist", { id: "lp-pastas-lista" });

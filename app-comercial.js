@@ -15,7 +15,7 @@
   if (doc.documentElement.dataset.modo === 'producao') {
     try {
       if (globalThis.supabase && typeof SUPABASE_URL === 'string' && typeof SUPABASE_ANON_KEY === 'string') {
-        cliente = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        cliente = globalThis.__lpSb || (globalThis.__lpSb = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)); // mesmo cliente da trava-sessao.js
       }
     } catch { cliente = null; }
     autenticacao = C.criarAutenticacaoSupabase({ cliente, fetch: (...args) => globalThis.fetch(...args) });
