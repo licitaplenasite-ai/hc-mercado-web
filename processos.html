@@ -177,7 +177,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary);opacity:1}
 
 <script>
 (() => {
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const sb = window.__lpSb || (window.__lpSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)); // mesmo cliente da trava-sessao.js
   const estado = { orgId:null, empresaId:null, empresas:[], processos:[], documentos:[], prazos:[], empenhos:[], itens:[], ocorrencias:[], contratos:[], anexos:[], detalhesCarregados:false, erroDetalhes:false };
   let usuarioSessao;
   const itensOficiais = new Map();

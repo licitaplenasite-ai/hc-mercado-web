@@ -108,7 +108,7 @@ test('menu da casca tem os mesmos itens, na mesma ordem, do menu das telas, e ca
 test('pré-carga: próxima tela fora das vivas, só 2 no celular, e para antes de encher o limite', () => {
   const vivas = (...t) => new Map(t.map((x) => [x, {}]));
   assert.equal(C.proximaPreCarga(vivas('painel'), false), 'sistema');
-  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), false), 'prospeccao');
+  assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), false), null, '29/12: Prospecção e Processos fora da pré-carga (rede/CPU)');
   assert.equal(C.proximaPreCarga(vivas('sistema', 'painel'), true), null);
   assert.equal(C.proximaPreCarga(vivas(...C.PRE_CARREGAR), false), null);
   assert.equal(C.proximaPreCarga(vivas('a', 'b', 'c', 'd', 'e', 'f', 'g'), false), null);

@@ -31,7 +31,9 @@
   // Pré-carga (26/12, dono: "clicou no menu, abriu; sem lag"): medido com CPU 4x mais lenta, o 1º clique em Hoje levava
   // ~1,3 s e o painel ~2,2 s (baixar e montar a página, trava, consultas). Depois que a 1ª tela aparece, estas abrem uma
   // por vez, escondidas, quando o navegador está ocioso; o 1º clique só mostra. No celular só as duas primeiras (memória).
-  const PRE_CARREGAR = ['sistema', 'painel', 'prospeccao', 'processos'];
+  // 29/12 (lentidão): Prospecção (/api/prospeccao, 183 KB) e Processos (17 consultas no 1º segundo) saíram da pré-carga:
+  // disputavam rede e CPU com o painel logo depois de abrir. Abrem no 1º clique, como as outras telas.
+  const PRE_CARREGAR = ['sistema', 'painel'];
 
   // "/painel.html" e "/painel" -> "painel"; "/" -> "index"; caminho com pasta -> "" (não é tela).
   function telaDe(caminho) {

@@ -256,7 +256,7 @@
   // Painel expõe o cliente dele; nas outras páginas um cliente próprio lê a mesma sessão salva no navegador.
   let sbProprio = null;
   async function sessao() {
-    if (!window.__sbClient && !sbProprio && window.supabase && typeof SUPABASE_URL !== "undefined") sbProprio = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    if (!window.__sbClient && !sbProprio && window.supabase && typeof SUPABASE_URL !== "undefined") sbProprio = window.__lpSb || (window.__lpSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY));
     const r = await (window.__sbClient || sbProprio)?.auth.getSession();
     return r?.data?.session || null;
   }
