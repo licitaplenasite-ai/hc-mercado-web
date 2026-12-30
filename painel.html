@@ -1525,7 +1525,7 @@
   .aviso-sincronizacao-operacional.erro:not(:empty) { border-color: var(--vermelho); }
 
 </style>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
+<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="painel-design.css?v=12">
 <link rel="stylesheet" href="busca-extra.css">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet"><link rel="stylesheet" href="interno-premium.css">
@@ -4632,17 +4632,28 @@
 
   // Preenche um <select class="select-municipio"> com os municípios de uma UF específica —
   // ou com a lista nacional inteira, se nenhuma UF estiver selecionada no select irmão.
-  function renderOpcoesMunicipio(sel, ufs, municipios) {
+  // Lista nacional (~5.570) só quando a pessoa abre o select (29/12, lentidão): eram 2 selects × 5.570 <option> montados
+  // a cada carga do painel, 85% de todos os elementos da página. Até abrir, ficam "Todos os municípios" e a escolhida.
+  function renderOpcoesMunicipio(sel, ufs, municipios, valorRestaurar = "", completa = false) {
     const selecionadas = normalizarUfs(ufs);
     const lista = selecionadas.length ? municipios.filter((m) => selecionadas.includes(m.uf)) : municipios;
     const sufixo = selecionadas.length === 1 ? " de " + escapeHtml(selecionadas[0]) : "";
+    const valorAtual = valorRestaurar || sel.value;
+    const adiar = !selecionadas.length && !completa;
     let opcoes = `<option value="">Todos os municípios${sufixo}</option>`;
-    for (const m of lista) {
+    for (const m of adiar ? lista.filter((x) => x.nome === valorAtual).slice(0, 1) : lista) {
       opcoes += `<option value="${escapeHtml(m.nome)}">${escapeHtml(m.nome)}${!selecionadas.length && m.uf ? " — " + escapeHtml(m.uf) : ""}</option>`;
     }
-    const valorAtual = sel.value;
     sel.innerHTML = opcoes;
     sel.dataset.populado = "1";
+    if (!adiar) delete sel.dataset.municipiosAdiados;
+    else {
+      sel.dataset.municipiosAdiados = "1";
+      if (!sel.__abrirMunicipios) {
+        sel.__abrirMunicipios = () => { if (sel.dataset.municipiosAdiados) renderOpcoesMunicipio(sel, [], municipios, "", true); };
+        ["pointerdown", "focus", "keydown"].forEach((tipo) => sel.addEventListener(tipo, sel.__abrirMunicipios));
+      }
+    }
     // Só mantém o valor anterior se ele ainda existir na lista filtrada (ex: trocou de UF).
     if (valorAtual && lista.some((m) => m.nome === valorAtual)) sel.value = valorAtual;
   }
@@ -9758,7 +9769,7 @@
       try {
         const municipios = await carregarTodosMunicipios();
         if (empresaAlvo !== opEmpresaDoFormulario) return; // trocou de empresa enquanto a lista carregava
-        renderOpcoesMunicipio(document.getElementById("op-municipio"), ufsRestauradas, municipios);
+        renderOpcoesMunicipio(document.getElementById("op-municipio"), ufsRestauradas, municipios, filtro.municipio);
         document.getElementById("op-municipio").value = filtro.municipio;
       } catch (e) { /* segue sem restaurar o município se a lista não carregar a tempo */ }    } else if (explicito) {
       document.getElementById("op-municipio").value = "";
@@ -10930,7 +10941,7 @@
     if (filtro.municipio) {
       try {
         const municipios = await carregarTodosMunicipios();
-        renderOpcoesMunicipio(document.getElementById("cv-municipio"), filtro.ufs || filtro.uf, municipios);
+        renderOpcoesMunicipio(document.getElementById("cv-municipio"), filtro.ufs || filtro.uf, municipios, filtro.municipio);
         document.getElementById("cv-municipio").value = filtro.municipio;
       } catch (e) { /* segue sem restaurar o município */ }
     }
