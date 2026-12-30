@@ -235,7 +235,7 @@
 
   async function sairDaConta() {
     try {
-      await window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY).auth.signOut();
+      await (window.__lpSb || window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)).auth.signOut(); // cliente da página (trava-sessao.js)
     } catch (e) {
       console.warn('Sair: falha ao encerrar no servidor; limpando a sessão deste navegador', e);
     }

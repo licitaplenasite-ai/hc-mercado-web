@@ -235,9 +235,10 @@
   const novidade = (window.__muralNovidades || [])[0];
   if (novidade) $("dash-faixa-novidade").innerHTML = `<span class="mural-tag mural-tag-${esc(novidade.tag)}">Novidade</span> ${esc(novidade.titulo)} <a href="#mural-novidades">ver todas</a>`;
   // Só quando o Dashboard abre (painel.html, carga preguiçosa de 24/11).
-  // O card "Novas hoje" do painel conta o mesmo: uma consulta só por dia (window.__lpPublicadasHoje).
-  const contarHoje = (cliente, dia) => { const m = window.__lpPublicadasHoje; return m && m.dia === dia ? m.p : (window.__lpPublicadasHoje = { dia, p: Promise.resolve(cliente.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", dia)) }).p; };
-  (window.__quandoAbrirSecao || ((_, fn) => fn()))(['dashboard'], () => sb().then((cliente) => contarHoje(cliente, hojeBrasilia()))
+  // O card "Novas hoje" do painel conta o mesmo: quem chega em até 1 min reaproveita a consulta (window.__lpPublicadasHoje);
+  // erro não fica guardado. Mesma linha em painel.html.
+  const contarPublicadasHoje = (cliente, dia) => { const m = window.__lpPublicadasHoje; if (m && m.dia === dia && Date.now() - m.em < 60000) return m.p; const novo = { dia, em: Date.now() }; novo.p = Promise.resolve(cliente.from("oportunidades_abertas").select("chave", { count: "exact", head: true }).eq("publicacao", dia)).then((r) => { if (r && r.error && window.__lpPublicadasHoje === novo) window.__lpPublicadasHoje = null; return r; }, (e) => { if (window.__lpPublicadasHoje === novo) window.__lpPublicadasHoje = null; throw e; }); window.__lpPublicadasHoje = novo; return novo.p; };
+  (window.__quandoAbrirSecao || ((_, fn) => fn()))(['dashboard'], () => sb().then((cliente) => contarPublicadasHoje(cliente, hojeBrasilia()))
     .then(({ count, error }) => { if (!error && typeof count === "number") $("dash-faixa-publicadas").textContent = count.toLocaleString("pt-BR"); })
     .catch(() => { /* faixa fica com "–" */ }));
 

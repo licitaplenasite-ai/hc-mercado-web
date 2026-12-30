@@ -10,13 +10,14 @@ const ini = html.indexOf("  let bolAoVivoPendente = false;");
 const fim = html.indexOf("  async function gerarBoletim(", ini);
 assert.ok(ini > 0 && fim > ini, "agendamento da busca ao vivo do boletim sumiu");
 
-function montar({ visivel = false, carregada = true, buscou = false } = {}) {
+function montar({ visivel = false, carregada = true, marca = null } = {}) {
   const chamadas = [], ociosas = [], aoCarregar = [];
   const estado = { visivel };
   const ctx = {
     document: { readyState: carregada ? "complete" : "loading", getElementById: () => ({ classList: { contains: () => estado.visivel } }) },
     window: { requestIdleCallback: (fn) => ociosas.push(fn), addEventListener: (t, fn) => aoCarregar.push(fn) },
-    sessionStorage: { getItem: () => (buscou ? "1" : null) },
+    BOL_FRESCOR_MS: 6 * 60 * 60 * 1000,
+    sessionStorage: { getItem: () => marca },
     gerarBoletim: (op) => chamadas.push(op),
   };
   vm.runInNewContext(`${html.slice(ini, fim)}\nthis.agendar = agendarBoletimAoVivo; this.pender = () => { bolAoVivoPendente = true; }; this.jaBuscou = jaBuscouAoVivoNaSessao;`, ctx);
@@ -59,9 +60,16 @@ test("saiu do Boletim antes do ocioso: fica pendente para a próxima abertura", 
   assert.equal(chamadas.length, 1);
 });
 
-test("marca de sessão e limite de 3 pedidos na busca automática", () => {
-  assert.equal(montar({ buscou: true }).ctx.jaBuscou("x"), true);
-  assert.equal(montar({ buscou: false }).ctx.jaBuscou("x"), false);
+test("marca de sessão vale 6 h, só é gravada depois de busca que deu certo, e limite de 3 pedidos", () => {
+  assert.equal(montar({ marca: String(Date.now() - 60000) }).ctx.jaBuscou("x"), true);
+  assert.equal(montar({ marca: String(Date.now() - 7 * 36e5) }).ctx.jaBuscou("x"), false, "aba aberta de um dia para o outro volta a buscar");
+  assert.equal(montar({ marca: "1" }).ctx.jaBuscou("x"), false, "marca antiga sem hora não trava");
+  assert.equal(montar({ marca: null }).ctx.jaBuscou("x"), false);
+  const busca = html.indexOf("const resp = await buscarOportunidadesAbertas(ufs, palavras, 4,");
+  const grava = html.indexOf("sessionStorage.setItem(chaveAoVivoSessao(chaveEdicao)");
+  assert.ok(busca > 0 && grava > busca, "a marca só é gravada depois da busca");
+  assert.equal(html.indexOf("sessionStorage.setItem(chaveAoVivoSessao("), grava, "um ponto só grava a marca");
+  assert.match(html.slice(busca, grava + 80), /if \(obsoleta\(\)\) return;\n[^\n]*\n\s*if \(!resp\.falhaConexao\) \{ try \{ sessionStorage\.setItem\(chaveAoVivoSessao\(chaveEdicao\), String\(Date\.now\(\)\)\)/);
   assert.match(html, /buscarOportunidadesAbertas\(ufs, palavras, 4, \{ signal: sinal, simultaneos: atualizarAoVivo \? undefined : 3 \}\)/);
   assert.match(html, /if \(!precisa \|\| !aoVivoAdiado \|\| jaBuscouAoVivoNaSessao\(chaveEdicao\)\)/);
 });
