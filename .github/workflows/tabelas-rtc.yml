@@ -6,6 +6,12 @@ on:
     - cron: "20 8 * * *"
   workflow_dispatch: {}
 
+# Uma rodada por vez (29/12): o pg_cron do Supabase (robos_disparo_pgcron_20261230.sql) dispara no mesmo horário do
+# cron do GitHub, que atrasa horas; a segunda espera a primeira em vez de ler e regravar o mesmo blob em paralelo.
+concurrency:
+  group: tabelas-rtc
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

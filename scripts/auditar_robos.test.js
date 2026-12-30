@@ -33,8 +33,11 @@ test("classificar: ok, falhando, atrasado, nunca rodou, em andamento, cancelada 
   assert.equal(classificarWorkflow({ ...diario, runs: [run(6)] }).estado, "ok");
   assert.equal(classificarWorkflow({ ...diario, runs: [run(6, "failure"), run(30)] }).estado, "falhando");
   assert.equal(classificarWorkflow({ ...diario, runs: [run(6, "timed_out")] }).estado, "falhando");
-  // Perdeu só o último horário: ainda ok (o penúltimo foi ontem 09:00, a rodada de ontem 09:10 vale).
-  assert.equal(classificarWorkflow({ ...diario, runs: [run(29.8)] }).estado, "ok");
+  // Perdeu só o último horário (hoje 09:00) e já passaram 6 h: atrasado desde 29/12 (antes ficava ok até o dia seguinte).
+  assert.deepEqual([classificarWorkflow({ ...diario, runs: [run(29.8)] }).estado, classificarWorkflow({ ...diario, runs: [run(29.8)] }).motivo],
+    ["atrasado", "sem rodada desde o horário de 09:00 UTC"]);
+  // pg_cron sai alguns minutos antes do cron do GitHub (boletim :00 x :07): rodada até 30 min antes cobre o horário.
+  assert.equal(classificarWorkflow({ crons: ["7 9 * * *"], agora: AGORA, runs: [run(6)] }).estado, "ok");
   assert.deepEqual(classificarWorkflow({ ...diario, runs: [run(50)] }).estado, "atrasado");
   assert.equal(classificarWorkflow({ ...diario, runs: [] }).motivo, "nunca rodou");
   // Rodada em andamento conta como atividade e sinaliza para não redisparar.
@@ -52,6 +55,18 @@ test("classificar: ok, falhando, atrasado, nunca rodou, em andamento, cancelada 
   // Semanal: rodou há 6 dias, ok; há 15 dias, atrasado.
   assert.equal(classificarWorkflow({ crons: ["0 13 * * 1"], agora: AGORA, runs: [run(26)] }).estado, "ok");
   assert.equal(classificarWorkflow({ crons: ["0 13 * * 1"], agora: AGORA, runs: [run(15 * 24)] }).estado, "atrasado");
+});
+
+test("classificar: diário atrasado no último horário só depois da folga de 3 h; frequente usa 2× o intervalo (mín. 2 h)", () => {
+  const diario = { crons: ["0 9 * * *"], runs: [{ created_at: "2026-12-21T09:05:00Z", status: "completed", conclusion: "success" }] };
+  assert.equal(classificarWorkflow({ ...diario, agora: Date.parse("2026-12-22T11:30:00Z") }).estado, "ok");
+  assert.equal(classificarWorkflow({ ...diario, agora: Date.parse("2026-12-22T12:30:00Z") }).estado, "atrasado");
+  // Rodada de hoje (pelo pg_cron ou pelo GitHub atrasado) zera o atraso.
+  assert.equal(classificarWorkflow({ ...diario, agora: Date.parse("2026-12-22T17:00:00Z"), runs: [{ created_at: "2026-12-22T16:40:00Z", status: "completed", conclusion: "success" }] }).estado, "ok");
+  // De hora em hora: último horário 14:00 sem rodada; às 15:30 ainda dentro dos 2 h, às 16:05 o das 15:00 também passou.
+  const horario = { crons: ["0 * * * *"], runs: [{ created_at: "2026-12-22T13:02:00Z", status: "completed", conclusion: "success" }] };
+  assert.equal(classificarWorkflow({ ...horario, agora: Date.parse("2026-12-22T14:30:00Z") }).estado, "ok");
+  assert.equal(classificarWorkflow({ ...horario, agora: Date.parse("2026-12-22T16:05:00Z") }).estado, "atrasado");
 });
 
 test("classificar: guarda a conclusão e o link da última rodada concluída (o admin mostra)", () => {
