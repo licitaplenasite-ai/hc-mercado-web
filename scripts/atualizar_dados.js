@@ -848,6 +848,8 @@ async function coletarOportunidadesAbertas(caminhoArquivo) {
     if (falhouUf && progresso) paginasPendentesPorUf[uf] = progresso;
     else delete paginasPendentesPorUf[uf];
     if (falhouUf) {
+      // 29/12: as falhas por UF não diziam o motivo (sem 429/timeout no log); esta linha separa orçamento de tempo de página ruim.
+      console.log(`[oportunidades] ${uf} parou na página ${pagina}/${totalPaginas}${tempoRestanteMs() < 8000 ? " (orçamento de tempo esgotado)" : ""}; retoma na próxima rodada.`);
       ufsComFalha.push(uf);
       if (ufsOk.length === 0) {
         falhasAntesDoPrimeiroSucesso += 1;

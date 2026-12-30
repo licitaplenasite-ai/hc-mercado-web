@@ -2,7 +2,8 @@
 // frescor dos dados, sem depender de alguém abrir o admin.
 //   - Para cada workflow com "cron": ok / atrasado / falhando / desativado, pela API do GitHub.
 //     atrasado = nenhuma rodada concluída (ou em andamento) desde o penúltimo horário do cron, e a última há mais de
-//     2 h (a fila do GitHub atrasa e descarta horários). Com cron "*/20" isso é ~2× o intervalo; com cron semanal
+//     2 h (a fila do GitHub atrasa e descarta horários); ou nenhuma desde o último horário, passada a folga de
+//     2× o intervalo do cron (mínimo 2 h, máximo 3 h). Com cron "*/20" isso é ~2× o intervalo; com cron semanal
 //     ou só em dia útil, conta os horários de verdade (fim de semana não vira atraso).
 //     falhando = última rodada concluída (sem contar cancelada/pulada) terminou em failure/timed_out/startup_failure.
 //   - Frescor no Supabase: o mesmo dado da aba "Saúde do sistema" do admin (robos_batimento + a última gravação em
@@ -29,6 +30,7 @@ const PROPRIO = "auditoria-robos.yml";
 const REDISPARO_MS = Number(process.env.REDISPARO_HORAS || 6) * 3600000;
 const ALERTA_MS = Number(process.env.ALERTA_HORAS || 6) * 3600000;
 const FOLGA_MIN_MS = 2 * 3600000;
+const FOLGA_MAX_MS = 3 * 3600000;
 const CONCLUSAO_FALHA = new Set(["failure", "timed_out", "startup_failure"]);
 const IGNORAR = new Set(["cancelled", "skipped"]);
 // Os 2 que não podem ficar vermelhos sem o dono saber: workflows e batimentos de cada um.
@@ -117,11 +119,16 @@ function classificarEstado({ crons, runs = [], agora, ativo = true }) {
   if (!ativo) return { estado: "desativado", motivo: "desligado no GitHub", emAndamento, ultima: ultima?.created_at || null };
   if (ultima && CONCLUSAO_FALHA.has(ultima.conclusion)) return { estado: "falhando", motivo: `última rodada: ${ultima.conclusion}`, emAndamento, ultima: ultima.created_at };
   const atividade = Math.max(0, ...runs.filter((r) => r.status !== "completed" || !IGNORAR.has(r.conclusion)).map((r) => Date.parse(r.created_at) || 0));
-  const [, penultimo] = ultimosHorarios(crons, agora);
+  const [ultimoHorario, penultimo] = ultimosHorarios(crons, agora);
   // Rodada em andamento = robô trabalhando (o vigia do chat roda horas seguidas): não é atraso.
   // shortcut: uma rodada presa na fila para sempre também conta como "andando"; olhar a idade dela se isso acontecer.
-  const atrasado = !emAndamento && penultimo !== undefined && (!atividade || (atividade < penultimo && agora - atividade > FOLGA_MIN_MS));
-  if (atrasado) return { estado: "atrasado", motivo: atividade ? "perdeu os 2 últimos horários" : "nunca rodou", emAndamento, ultima: ultima?.created_at || null };
+  const perdeuDois = !emAndamento && penultimo !== undefined && (!atividade || (atividade < penultimo && agora - atividade > FOLGA_MIN_MS));
+  // 29/12: só "perdeu os 2 últimos" deixava um diário 8 h atrasado como ok. Agora o último horário sem rodada também
+  // conta, passada a folga: 2× o intervalo do cron, entre 2 h (fila do GitHub) e 3 h (diários).
+  const folga = penultimo === undefined ? 0 : Math.max(FOLGA_MIN_MS, Math.min(FOLGA_MAX_MS, 2 * (ultimoHorario - penultimo)));
+  const perdeuUltimo = !emAndamento && penultimo !== undefined && atividade < ultimoHorario && agora - ultimoHorario > folga;
+  if (perdeuDois) return { estado: "atrasado", motivo: atividade ? "perdeu os 2 últimos horários" : "nunca rodou", emAndamento, ultima: ultima?.created_at || null };
+  if (perdeuUltimo) return { estado: "atrasado", motivo: `sem rodada desde o horário de ${new Date(ultimoHorario).toISOString().slice(11, 16)} UTC`, emAndamento, ultima: ultima?.created_at || null };
   return { estado: "ok", motivo: "", emAndamento, ultima: ultima?.created_at || null };
 }
 
