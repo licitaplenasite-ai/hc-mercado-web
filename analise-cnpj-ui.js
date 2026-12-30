@@ -626,10 +626,11 @@
     if (global.addEventListener) {
       let assin = assinaturaGravado(dados.mensagens, dados.propostas), ocupado = false;
       alvo.__acnVoltar = async () => {
-        if (ocupado || !alvo.isConnected) return;
+        if (velha() || ocupado || !alvo.isConnected) return; // outra empresa já começou a montar neste alvo
         ocupado = true;
         try {
           const novo = await lerGravados(sb, cnpj);
+          if (velha()) return;
           const a = assinaturaGravado(novo.mensagens, novo.propostas);
           if (a !== assin) { assin = a; desenhar(Object.assign(motivosGravados(novo.mensagens, novo.propostas), novo), true); }
         } catch { /* sem rede agora: fica como está */ } finally { ocupado = false; }
